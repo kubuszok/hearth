@@ -298,6 +298,13 @@ final class AnonymousInstanceSpec extends MacroSuite {
           testAnonymousInstanceConstruct[examples.anonymous_instances.TraitWithEmbedded] <==> "success"
         }
 
+        test("an alias applied to a witness constructor is constructed through the class it stands for") {
+          import examples.anonymous_instances.AlgebraWithExtra
+          AnonymousInstanceFixtures.testAnonymousInstanceConstructNamingReturnTypes[
+            AlgebraWithExtra.FixedString[AlgebraWithExtra.Witness]
+          ] <==> "success"
+        }
+
         test("trait with methods using an inner type of the trait, with bodies naming the return type") {
           AnonymousInstanceFixtures.testAnonymousInstanceConstructNamingReturnTypes[
             examples.anonymous_instances.TraitWithEmbedded

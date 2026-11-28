@@ -184,3 +184,12 @@ trait TraitWithEmbedded {
   def referencesEmbedded(): Embedded
   def takesEmbedded(embedded: Embedded): Int
 }
+
+/** A higher-kinded algebra with an extra type parameter, used through an alias fixing it and applied to a witness. */
+trait AlgebraWithExtra[F[_], T] {
+  def a(i: Int): F[T]
+}
+object AlgebraWithExtra {
+  type FixedString[F[_]] = AlgebraWithExtra[F, String]
+  type Witness[A] = Any
+}
