@@ -140,6 +140,16 @@ final class TypesJvmSpec extends MacroSuite {
               "VALUE2" -> Data("hearth.examples.enums.ExampleJavaEnumWithMethods.VALUE2.type")
             )
           )
+          testChildren[examples.enums.ExampleJavaEnumWithConstantBodies] <==> Data.map(
+            "Type.directChildren" -> Data.map(
+              "VALUE1" -> Data("hearth.examples.enums.ExampleJavaEnumWithConstantBodies.VALUE1.type"),
+              "VALUE2" -> Data("hearth.examples.enums.ExampleJavaEnumWithConstantBodies.VALUE2.type")
+            ),
+            "Type.exhaustiveChildren" -> Data.map(
+              "VALUE1" -> Data("hearth.examples.enums.ExampleJavaEnumWithConstantBodies.VALUE1.type"),
+              "VALUE2" -> Data("hearth.examples.enums.ExampleJavaEnumWithConstantBodies.VALUE2.type")
+            )
+          )
         }
       }
 
