@@ -89,6 +89,25 @@ final class VersionsJvmSpec extends MacroSuite {
       }
     }
   }
+
+  group("object LibraryJar") {
+
+    test("jarNameInUrl reads the jar name from a class file URL of a URLClassLoader") {
+      LibraryJar.jarNameInUrl("jar:file:/home/u/.cache/coursier/hearth_3-0.4.5.jar!/hearth/HearthVersion$.class") ==>
+        Some("hearth_3-0.4.5.jar")
+    }
+
+    test("jarNameInUrl reads the jar name from a class file URL of the Scala 3.10.2+ macro class loader") {
+      LibraryJar.jarNameInUrl("memory:/home/u/.cache/coursier/hearth_3-0.4.5.jar(hearth/HearthVersion$.class)") ==>
+        Some("hearth_3-0.4.5.jar")
+      LibraryJar.jarNameInUrl("memory:/home/u/.cache/coursier/hearth_3-0.4.5.jar/hearth/HearthVersion$.class") ==>
+        Some("hearth_3-0.4.5.jar")
+    }
+
+    test("jarNameInUrl finds nothing for a class directory") {
+      LibraryJar.jarNameInUrl("file:/home/u/project/target/classes/hearth/HearthVersion$.class") ==> None
+    }
+  }
 }
 
 /** Marker object used to feed `byScalaLibrary` an object that lives outside any Scala library jar. */

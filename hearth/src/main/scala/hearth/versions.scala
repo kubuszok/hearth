@@ -12,7 +12,7 @@ final case class HearthVersion(version: String, languageVersion: LanguageVersion
 }
 object HearthVersion {
 
-  def byHearthLibrary: Option[HearthVersion] = libraryJarName(HearthVersion) match {
+  def byHearthLibrary: Option[HearthVersion] = libraryJarName(HearthVersion).flatMap {
     case s"hearth_2.13-$version.jar"        => Some(HearthVersion(version, LanguageVersion.Scala2_13, Platform.Jvm))
     case s"hearth_3-$version.jar"           => Some(HearthVersion(version, LanguageVersion.Scala3, Platform.Jvm))
     case s"hearth_sjs1_2.13-$version.jar"   => Some(HearthVersion(version, LanguageVersion.Scala2_13, Platform.Js))
@@ -22,10 +22,34 @@ object HearthVersion {
     case _                                  => None
   }
 
-  private def libraryJarName(ctx: Any): String = {
-    val library = ctx.getClass.getProtectionDomain.getCodeSource.getLocation.toString
-    library.substring(library.lastIndexOf('/') + 1)
-  }
+  private def libraryJarName(ctx: Any): Option[String] = LibraryJar.nameOf(ctx)
+}
+
+private[hearth] object LibraryJar {
+
+  /** File name of the jar that the class of `ctx` was loaded from, if it can be told.
+    *
+    * Since Scala 3.10.2 the macro class loader defines classes without a `CodeSource` location, so the URL of the class
+    * file itself (`memory:/.../name.jar...` there, `jar:file:/.../name.jar!/...` elsewhere) is the fallback.
+    */
+  def nameOf(ctx: Any): Option[String] = scala.util
+    .Try {
+      val cls = ctx.getClass
+      val fromCodeSource = Option(cls.getProtectionDomain)
+        .flatMap(domain => Option(domain.getCodeSource))
+        .flatMap(source => Option(source.getLocation))
+        .map(_.toString)
+        .map(library => library.substring(library.lastIndexOf('/') + 1))
+      def fromClassFile = Option(cls.getResource("/" + cls.getName.replace('.', '/') + ".class"))
+        .flatMap(url => jarNameInUrl(url.toString))
+      fromCodeSource.orElse(fromClassFile)
+    }
+    .toOption
+    .flatten
+
+  def jarNameInUrl(url: String): Option[String] = jarFileName.findFirstIn(url)
+
+  private val jarFileName = "[^/\\\\:(!]+\\.jar".r
 }
 
 /** Exact JDK version.
@@ -155,19 +179,15 @@ object ScalaVersion extends ScalaVersionsCompanionCompat {
     matchScala3Library
       .orElse(matchScala2Library)
       .applyOrElse(
-        libraryJarName(ctx),
+        libraryJarName(ctx).getOrElse("<unknown location>"),
         (library: String) => throw new RuntimeException(s"Cannot resolve Scala version from library: $library")
       )
 
   /** Pass blackbox.Context or something from Scala 2 standard library to resolve the version. */
-  def resolveByScala2Library(ctx: Any): Option[ScalaVersion] = Option(
-    matchScala2Library.applyOrElse(libraryJarName(ctx), (_: String) => null)
-  )
+  def resolveByScala2Library(ctx: Any): Option[ScalaVersion] = libraryJarName(ctx).flatMap(matchScala2Library.lift)
 
   /** Pass Quotes or something from Scala 3 standard library to resolve the version. */
-  def resolveByScala3Library(ctx: Any): Option[ScalaVersion] = Option(
-    matchScala3Library.applyOrElse(libraryJarName(ctx), (_: String) => null)
-  )
+  def resolveByScala3Library(ctx: Any): Option[ScalaVersion] = libraryJarName(ctx).flatMap(matchScala3Library.lift)
 
   /** Resolves the runtime Scala version. It does not have to be the same as the compiler version. */
   lazy val byJVMRuntime: ScalaVersion =
@@ -191,10 +211,7 @@ object ScalaVersion extends ScalaVersionsCompanionCompat {
     digits.toInt
   }
 
-  private def libraryJarName(ctx: Any): String = {
-    val library = ctx.getClass.getProtectionDomain.getCodeSource.getLocation.toString
-    library.substring(library.lastIndexOf('/') + 1)
-  }
+  private def libraryJarName(ctx: Any): Option[String] = LibraryJar.nameOf(ctx)
 
   private val matchScala2Library: PartialFunction[String, ScalaVersion] = {
     // when using e.g. blackbox.Context
