@@ -807,7 +807,7 @@ trait UntypedTypesScala3 extends UntypedTypes { this: MacroCommonsScala3 =>
             // A reference through the type's prefix (`Obj.Companion`) has to come with the type seen from that prefix,
             // not with the module class seen from its owner (`Trait.this.Companion`), or the two do not match.
             val companionTpe = ref.tpe match {
-              case TermRef(qualifier: TermRef, _) if !qualifier.termSymbol.flags.is(Flags.Package) => ref.tpe.widen
+              case TermRef(qualifier: TermRef, _) if isObjectPath(qualifier) => ref.tpe.widen
               case _ => subtypeTypeOf(untyped, module.moduleClass)
             }
             (companionTpe, ref)
@@ -857,7 +857,29 @@ trait UntypedTypesScala3 extends UntypedTypes { this: MacroCommonsScala3 =>
     // `Ref(module)` goes through the module's owner (`Trait.this.Companion`), which compiles only inside that owner. A
     // class declared in a trait and used through an object extending it (`Obj.Companion`) has to be reached through
     // the stable prefix of the type instead.
-    private def companionRef(untyped: UntypedType, module: Symbol, isOpaque: Boolean): UntypedExpr = {
+    // A path through an object that is not a package and not local: a local object (owned by a method or a block)
+    // must not be named from inside its own initializer, which would re-enter its initialization, so `Ref(module)`
+    // (through its `this`) is kept for it.
+    private def isObjectPath(prefix: TermRef): Boolean = {
+      val sym = prefix.termSymbol
+      !sym.flags.is(Flags.Package) && !sym.maybeOwner.isTerm
+    }
+
+    // Inside a local object (owned by a method or a block), a member of that object is referred to through the
+    // object's `this`: even `Ref(member)` would name the object, re-entering its initialization.
+    private def insideLocalOwnerObject(member: Symbol): Boolean = {
+      val owner = member.owner
+      @scala.annotation.tailrec
+      def enclosedBy(sym: Symbol): Boolean =
+        !sym.isNoSymbol && (sym == owner || (!sym.flags.is(Flags.Package) && enclosedBy(sym.owner)))
+      owner.flags.is(Flags.Module) && owner.isClassDef && owner.maybeOwner.isTerm && enclosedBy(Symbol.spliceOwner)
+    }
+
+    private def companionRef(untyped: UntypedType, module: Symbol, isOpaque: Boolean): UntypedExpr =
+      if insideLocalOwnerObject(module) then This(module.owner).select(module)
+      else companionRefThroughPrefix(untyped, module, isOpaque)
+
+    private def companionRefThroughPrefix(untyped: UntypedType, module: Symbol, isOpaque: Boolean): UntypedExpr = {
       val typeRef = untyped.dealias match {
         case AppliedType(tycon, _) => tycon
         case other                 => other
@@ -865,7 +887,7 @@ trait UntypedTypesScala3 extends UntypedTypes { this: MacroCommonsScala3 =>
       typeRef match {
         case tr: TypeRef =>
           tr.qualifier match {
-            case prefix: TermRef if isOpaque || !prefix.termSymbol.flags.is(Flags.Package) =>
+            case prefix: TermRef if isOpaque || isObjectPath(prefix) =>
               Ref.term(TermRef(prefix, module.name))
             case _ => Ref(module)
           }

@@ -245,13 +245,42 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
       Block(List(ValDef(name, Some(expr.asTerm.changeOwner(name)))), Ref(name)).asExprOf[A]
     }
 
+    // A package needs no rewriting, and a local object (owned by a method or a block) must not be named from inside its
+    // own initializer, which would re-enter its initialization.
+    // Naming a local object (owned by a method or a block) from inside its own initializer would re-enter its
+    // initialization, so inside it the object is referred to as `this`.
+    private def isInsideLocalOwnerObject(module: quotes.reflect.Symbol): Boolean = {
+      import quotes.reflect.*
+      val owner = module.owner
+      @scala.annotation.tailrec
+      def enclosedBy(sym: Symbol): Boolean =
+        !sym.isNoSymbol && (sym == owner || (!sym.flags.is(Flags.Package) && enclosedBy(sym.owner)))
+      owner.flags.is(Flags.Module) && owner.isClassDef && owner.maybeOwner.isTerm && enclosedBy(Symbol.spliceOwner)
+    }
+
+    private def isStablePath(prefix: quotes.reflect.TermRef): Boolean = {
+      import quotes.reflect.*
+      val sym = prefix.termSymbol
+      !sym.flags.is(Flags.Package) && sym.owner.isClassDef
+    }
+
     override def singletonOf[A: Type]: Option[Expr[A]] = {
       import quotes.reflect.*
       val repr = TypeRepr.of[A]
       val sym = repr.typeSymbol
       val termSym = repr.termSymbol
-      if sym.flags.is(Flags.Module) then Some(Ref(sym.companionModule).asExprOf[A])
-      else if !termSym.isNoSymbol then Some(Ref(termSym).asExprOf[A])
+      // `Ref(module)` goes through the module's owner (`Trait.this.Companion`), valid only inside it; an object reached
+      // through a stable path (`Obj.Companion` for a companion declared in a trait) is referred to through that path.
+      if sym.flags.is(Flags.Module) then {
+        val module = sym.companionModule
+        val ref = repr.dealias match {
+          case _ if isInsideLocalOwnerObject(module)               => This(module.owner).select(module)
+          case TermRef(prefix: TermRef, _) if isStablePath(prefix) => Ref.term(TermRef(prefix, module.name))
+          case TypeRef(prefix: TermRef, _) if isStablePath(prefix) => Ref.term(TermRef(prefix, module.name))
+          case _                                                   => Ref(module)
+        }
+        Some(ref.asExprOf[A])
+      } else if !termSym.isNoSymbol then Some(Ref(termSym).asExprOf[A])
       // A Java enum nested in a class is a static nested class, so the flags alone do not tell it from a constant.
       else if sym.flags.is(Flags.Enum) && (sym.flags.is(Flags.JavaStatic) || sym.flags.is(Flags.StableRealizable)) &&
       !sym.isClassDef
