@@ -617,10 +617,13 @@ trait UntypedTypesScala3 extends UntypedTypes { this: MacroCommonsScala3 =>
         (ovr, methodSym, memberType, isValTarget, isThisTypeTarget)
       }
 
+      // `new` needs the class itself: an alias of a parent (`type L[F[_]] = Alg[F, String]` applied to a witness) has no
+      // constructor of its own.
+      val classParentTypes = parentTypes.map(_.dealias)
       val effectiveParents =
-        if parentTypes.headOption.exists(_.typeSymbol.flags.is(Flags.Trait)) then TypeRepr.of[AnyRef] :: parentTypes
-        else
-          parentTypes
+        if classParentTypes.headOption.exists(_.typeSymbol.flags.is(Flags.Trait)) then TypeRepr
+          .of[AnyRef] :: classParentTypes
+        else classParentTypes
 
       val cls = experimentalReflect.newClass(
         owner,
