@@ -22,6 +22,10 @@ final class ExprsJvmSpec extends MacroSuite {
           "VALUE1" -> Data("found"),
           "VALUE2" -> Data("found")
         )
+        testChildrenSingletonOf[examples.enums.ExampleJavaEnumWithConstantBodies] <==> Data.map(
+          "VALUE1" -> Data("found"),
+          "VALUE2" -> Data("found")
+        )
       }
 
       group("method Expr.semiEval of Java static members") {

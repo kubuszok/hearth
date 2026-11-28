@@ -1000,6 +1000,10 @@ trait UntypedTypesScala3 extends UntypedTypes { this: MacroCommonsScala3 =>
       * constant's info is completed, so `children` lists only the constants the compiled code has referred to so far,
       * in the order it referred to them. Completing every constant (the static fields of the companion) first, and then
       * ordering by those fields, gives all of them in declaration order.
+      *
+      * javac compiles an enum whose constants have bodies into a sealed class permitting the anonymous classes of those
+      * bodies, and some compiler versions register those classes as children too - but only the constants can be
+      * matched on.
       */
     private def javaEnumChildrenInDeclarationOrder(enumClass: Symbol): List[Symbol] = {
       val statics = enumClass.companionModule
@@ -1009,7 +1013,11 @@ trait UntypedTypesScala3 extends UntypedTypes { this: MacroCommonsScala3 =>
       val staticsType = if statics.isTerm then statics.termRef else statics.typeRef
       constants.foreach(constant => staticsType.memberType(constant))
       val declarationIndex = constants.map(_.name).zipWithIndex.toMap
-      enumClass.children.sortBy(child => declarationIndex.getOrElse(child.name, Int.MaxValue))
+      if declarationIndex.isEmpty then enumClass.children
+      else
+        enumClass.children
+          .filter(child => declarationIndex.contains(child.name))
+          .sortBy(child => declarationIndex(child.name))
     }
 
     /** How a generated pattern match would dispatch on a particular union member. */
