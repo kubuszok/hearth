@@ -7,7 +7,7 @@ This document provides guidelines for AI agents (like Claude Code, GitHub Copilo
 **Hearth** is the first Scala macros' standard library, designed to make macro development easier and more maintainable across Scala 2.13 and Scala 3.
 
 - **Language**: Scala (pure Scala library)
-- **Scala Versions**: 2.13.16, 3.3.9 (primary/LTS); 2.13.18, 3.9.0 (Next-LTS regression); 3.10.1 (Next regression)
+- **Scala Versions**: 2.13.16, 3.3.9 (primary/LTS); 2.13.18, 3.9.0 (Next-LTS regression); 3.10.2-RC2 (Next regression)
 - **Platforms**: JVM, Scala.js, Scala Native
 - **Build Tool**: SBT (but see restrictions below)
 - **License**: Apache 2.0
@@ -370,7 +370,7 @@ versions but link against LTS-compiled library artifacts (binary compatible).
 |----------|-----------------|------------------------|-------------------------------------------|
 | LTS      | 2.13.16 + 3.3.9 | (none) / `2`           | Published versions, all platforms         |
 | Next-LTS | 2.13.18 + 3.9.0 | `NextLts` / `2NextLts` | Last cross-compiling generation, JVM-only |
-| Next     | 3.10.1      | `Next`                 | Forward-looking, no 2.13, JVM-only        |
+| Next     | 3.10.2-RC2  | `Next`                 | Forward-looking, no 2.13, JVM-only        |
 
 **Project naming convention:** Scala 3 is the default (no suffix). Scala 2.13 gets the `2` suffix.
 Examples: `hearth` = Scala 3, `hearth2` = Scala 2.13, `hearthTestsNextLts` = tests at 3.9.

@@ -50,7 +50,7 @@ however there are exceptions:
      |----------|-----------------|--------------------------------------------------------------|
      | LTS      | 2.13.16 + 3.3.9 | `hearthTests2`, `hearthTests` (all platforms)                 |
      | Next-LTS | 2.13.18 + 3.9.0 | `hearthTests2NextLts`, `hearthTestsNextLts` (JVM only)        |
-     | Next     | 3.10.1          | `hearthTestsNext` (JVM only, no Scala 2.13)                   |
+     | Next     | 3.10.2-RC2      | `hearthTestsNext` (JVM only, no Scala 2.13)                   |
 
    Which tiers compile a source directory:
 
@@ -515,7 +515,7 @@ The Next-LTS and Next tiers are ordinary subprojects, so no environment variable
 
 ```bash
 sbt --client "quick-clean-next-lts ; quick-test-next-lts" # 2.13.18 and 3.9.0
-sbt --client "quick-clean-next ; quick-test-next"         # 3.10.1
+sbt --client "quick-clean-next ; quick-test-next"         # 3.10.2-RC2
 # or a single suite:
 sbt --client "hearthTestsNextLts/testOnly hearth.demo.allfeatures.FastShowPrettySpec"
 ```
