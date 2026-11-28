@@ -86,7 +86,9 @@ trait UntypedTypesScala2 extends UntypedTypes { this: MacroCommonsScala2 =>
         * valid wherever the class is - e.g. where a macro expands for a sealed trait declared inside a class.
         */
       def throughModulePaths(tpe: UntypedType): UntypedType = tpe match {
-        case ThisType(cls) if cls.isModuleClass && !cls.isStatic =>
+        // A local object (owned by a method or a block) has no path through its owner, and naming it from inside its
+        // own initializer would re-enter its initialization - so its `this` stays.
+        case ThisType(cls) if cls.isModuleClass && !cls.isStatic && cls.owner.isClass =>
           c.internal.singleType(throughModulePaths(c.internal.thisType(cls.owner)), cls.asClass.module)
         case TypeRef(prefix, sym, args) =>
           val rewritten = throughModulePaths(prefix)

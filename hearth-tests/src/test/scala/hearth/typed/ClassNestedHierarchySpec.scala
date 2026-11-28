@@ -29,6 +29,20 @@ final class ClassNestedHierarchySpec extends MacroSuite {
     testSingletonRoundTrip[Shape.Empty.type] <==> "Empty"
   }
 
+  // Declared in a method body: the companion is a local object, which has no path through its owner.
+  private def localHierarchySingletons(): String = {
+    sealed trait LocalShape
+    object LocalShape {
+      case object LocalEmpty extends LocalShape
+      val singletons: String = ClassesFixtures.testEnumChildrenSingletonsRoundTrip[LocalShape]
+    }
+    LocalShape.singletons
+  }
+
+  test("SingletonValue[A] of a child listed by Enum[A] should refer to a case object of a local companion") {
+    localHierarchySingletons() <==> "LocalEmpty"
+  }
+
   test("SingletonValue[A] of a child listed by Enum[A] should refer to a case object of a companion inside a class") {
     import ClassesFixtures.testEnumChildrenSingletonsRoundTrip
 

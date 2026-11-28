@@ -979,6 +979,14 @@ trait TypesFixturesImpl { this: MacroCommons =>
     Type[A].companionObject.fold(Data("<none>"))(companion => Data(companion.Underlying.plainPrint))
   )
 
+  /** How many overloads named `unapply` the companion's own `Class` view lists - the view of the companion's type. */
+  def testCompanionUnapplyCount[A: Type]: Expr[Data] = Expr(
+    Type[A].pseudoCompanionObject.fold(Data("<none>")) { companion =>
+      import companion.Underlying as Companion
+      Data(Class[Companion].method("unapply").size)
+    }
+  )
+
   def testCompanionObjectValue[A: Type]: Expr[Any] = {
     implicit val AnyType: Type[Any] = Type.of[Any]
     Type[A].companionObject.fold(Expr.quote(null: Any)) { companion =>

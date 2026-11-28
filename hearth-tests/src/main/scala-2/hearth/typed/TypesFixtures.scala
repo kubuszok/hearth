@@ -89,6 +89,7 @@ final private class TypesFixtures(val c: blackbox.Context) extends MacroCommonsS
   def testChildrenListImpl[A: c.WeakTypeTag]: c.Expr[Data] = testChildrenList[A]
   def testExhaustiveChildrenImpl[A: c.WeakTypeTag]: c.Expr[Data] = testExhaustiveChildren[A]
   def testCompanionObjectImpl[A: c.WeakTypeTag]: c.Expr[Data] = testCompanionObject[A]
+  def testCompanionUnapplyCountImpl[A: c.WeakTypeTag]: c.Expr[Data] = testCompanionUnapplyCount[A]
   def testCompanionObjectValueImpl[A: c.WeakTypeTag]: c.Expr[Any] = testCompanionObjectValue[A]
   def testJavaBeanVisibilityImpl[A: c.WeakTypeTag]: c.Expr[Data] = testJavaBeanVisibility[A]
   def testTypeCacheAndLazyImpl: c.Expr[Data] = testTypeCacheAndLazy
@@ -170,6 +171,7 @@ object TypesFixtures {
   def testChildrenList[A]: Data = macro TypesFixtures.testChildrenListImpl[A]
   def testExhaustiveChildren[A]: Data = macro TypesFixtures.testExhaustiveChildrenImpl[A]
   def testCompanionObject[A]: Data = macro TypesFixtures.testCompanionObjectImpl[A]
+  def testCompanionUnapplyCount[A]: Data = macro TypesFixtures.testCompanionUnapplyCountImpl[A]
   def testCompanionObjectValue[A]: Any = macro TypesFixtures.testCompanionObjectValueImpl[A]
   def testJavaBeanVisibility[A]: Data = macro TypesFixtures.testJavaBeanVisibilityImpl[A]
   def testTypeCacheAndLazy: Data = macro TypesFixtures.testTypeCacheAndLazyImpl

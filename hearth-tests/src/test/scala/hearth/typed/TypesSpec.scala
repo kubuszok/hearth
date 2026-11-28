@@ -10,6 +10,15 @@ import scala.math.Ordering.Implicits.infixOrderingOps
 /** Macro implementation is in [[TypesFixturesImpl]] */
 final class TypesSpec extends MacroSuite {
 
+  // The object is local to the method, so it has no path through its owner.
+  private def localObjectCompanion(): Boolean = {
+    object LocalHolder {
+      final case class Local(i: Int)
+      val companion: Any = TypesFixtures.testCompanionObjectValue[Local]
+    }
+    LocalHolder.companion == LocalHolder.Local
+  }
+
   group("trait typed.Types") {
 
     group("type Type") {
@@ -3005,6 +3014,11 @@ final class TypesSpec extends MacroSuite {
         testCompanionObject[CaseClassesInTrait.UserInTrait] <==>
           Data("hearth.examples.classesedge.CaseClassesInTrait.UserInTrait.type")
         testCompanionObjectValue[CaseClassesInTrait.UserInTrait] ==> CaseClassesInTrait.UserInTrait
+        TypesFixtures.testCompanionUnapplyCount[CaseClassesInTrait.UserInTrait] <==> Data(1)
+      }
+
+      test("a case class declared in an object local to a method gives its companion") {
+        localObjectCompanion() ==> true
       }
     }
 

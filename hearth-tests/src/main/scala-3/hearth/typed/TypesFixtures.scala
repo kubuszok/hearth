@@ -276,6 +276,9 @@ object TypesFixtures {
   inline def testCompanionObject[A]: Data = ${ testCompanionObjectImpl[A] }
   private def testCompanionObjectImpl[A: Type](using q: Quotes): Expr[Data] =
     new TypesFixtures(q).testCompanionObject[A]
+  inline def testCompanionUnapplyCount[A]: Data = ${ testCompanionUnapplyCountImpl[A] }
+  private def testCompanionUnapplyCountImpl[A: Type](using q: Quotes): Expr[Data] =
+    new TypesFixtures(q).testCompanionUnapplyCount[A]
 
   inline def testCompanionObjectValue[A]: Any = ${ testCompanionObjectValueImpl[A] }
   private def testCompanionObjectValueImpl[A: Type](using q: Quotes): Expr[Any] =
