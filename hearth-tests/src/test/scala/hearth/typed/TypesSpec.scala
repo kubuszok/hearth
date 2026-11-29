@@ -32,6 +32,51 @@ final class TypesSpec extends MacroSuite {
           testShortName[examples.refined.WithTypeMember.Aux[Int]] <==> "WithTypeMember"
         }
 
+        test("for refined types, with their members as declared in sources") {
+          def refined(members: String*): Data = refinedOf("WithTypeMember", members*)
+          def refinedOf(parent: String, members: String*): Data = {
+            val printed = s"hearth.examples.refined.$parent {\n${members.map(m => s"  $m\n").mkString}}"
+            Data.map(
+              "Type.shortName" -> Data(parent),
+              "Type.fqcn" -> Data(s"hearth.examples.refined.$parent"),
+              "Type.plainPrint" -> Data(printed),
+              "Type.prettyPrint" -> Data(printed)
+            )
+          }
+          testNamesPrinters[examples.refined.WithTypeMember { type T = String }] <==> refined(
+            "type T = java.lang.String"
+          )
+          testNamesPrinters[examples.refined.WithTypeMember.Aux[Int]] <==> refined("type T = scala.Int")
+          testNamesPrinters[examples.refined.WithTypeMember { type T <: AnyVal }] <==> refined("type T <: scala.AnyVal")
+          testNamesPrinters[examples.refined.WithTypeMember { type T >: Int <: AnyVal }] <==> refined(
+            "type T >: scala.Int <: scala.AnyVal"
+          )
+          testNamesPrinters[
+            examples.refined.WithMembers {
+              type T = Int
+              def pick[B <: AnyVal](b: B, i: Int): List[B]
+              def size: Int
+              val label: String
+            }
+          ] <==> refinedOf(
+            "WithMembers",
+            "type T = scala.Int",
+            "def pick[B <: scala.AnyVal](b: B, i: scala.Int): scala.collection.immutable.List[B]",
+            "def size: scala.Int",
+            "val label: java.lang.String"
+          )
+          testNamesPrinters[Option[examples.refined.WithTypeMember { type T = String }]] <==> Data.map(
+            "Type.shortName" -> Data("Option"),
+            "Type.fqcn" -> Data("scala.Option"),
+            "Type.plainPrint" -> Data(
+              "scala.Option[hearth.examples.refined.WithTypeMember {\n  type T = java.lang.String\n}]"
+            ),
+            "Type.prettyPrint" -> Data(
+              "scala.Option[hearth.examples.refined.WithTypeMember {\n  type T = java.lang.String\n}]"
+            )
+          )
+        }
+
         test("for primitive types") {
           List(
             testNamesPrinters[Boolean] -> "Boolean",

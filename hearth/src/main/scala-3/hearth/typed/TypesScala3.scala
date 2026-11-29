@@ -128,7 +128,7 @@ trait TypesScala3 extends Types { this: MacroCommonsScala3 =>
     override def plainPrint[A: Type]: String = removeAnsiColors(prettyPrint[A])
     override def prettyPrint[A: Type]: String = dealiasAll(TypeRepr.of[A]) match {
       case tl: TypeLambda => typeLambdaPrint(tl, repr => prettyPrintRepr[A](dealiasAll(repr), ansi = true))
-      case repr if containsPolyFunction(repr) => polyFunctionsPrint(repr, prettyPrintRepr[A](_, ansi = true))
+      case repr if needsSourceLikePrint(repr) => sourceLikePrint(repr, prettyPrintRepr[A](_, ansi = true))
       case repr                               => prettyPrintRepr[A](repr, ansi = true)
     }
 
@@ -152,22 +152,30 @@ trait TypesScala3 extends Types { this: MacroCommonsScala3 =>
         }
         .mkString(", ")
 
-    private def containsPolyFunction(repr: TypeRepr): Boolean = repr match {
-      case _ if UntypedType.isPolyFunction(repr) => true
-      case AppliedType(_, args)                  => args.exists(containsPolyFunction)
-      case _                                     => false
+    private def needsSourceLikePrint(repr: TypeRepr): Boolean = repr match {
+      case _: Refinement        => true
+      case AppliedType(_, args) => args.exists(needsSourceLikePrint)
+      case _                    => false
     }
 
-    // The compiler prints a polymorphic function type as its refinement, which Scala 3.10 changed (from
-    // `def apply[A](x: A): R` to `def apply[A]: A => R`), so we print it as in sources instead: `[A <: B] => A => R`.
-    private def polyFunctionsPrint(repr: TypeRepr, print: TypeRepr => String): String =
+    // The compiler prints refinements with their raw member signatures - with the bounds of an alias
+    // (`type T >: String <: String`), and a polymorphic function type as `PolyFunction { def apply... }` (which Scala
+    // 3.10 changed from `def apply[A](x: A): R` to `def apply[A]: A => R`) - so we print them as in sources instead,
+    // the same as on Scala 2: `Parent {\n  type T = String\n}`, `[A <: B] => A => R`.
+    private def sourceLikePrint(repr: TypeRepr, print: TypeRepr => String): String = {
+      // A bare type parameter has its bound as its type symbol, which `print` would use to qualify its name.
+      def printPart(part: TypeRepr): String = part match {
+        case ref: ParamRef =>
+          ref.binder match {
+            case poly: PolyType     => poly.paramNames(ref.paramNum)
+            case method: MethodType => method.paramNames(ref.paramNum)
+            case lambda: TypeLambda => lambda.paramNames(ref.paramNum)
+            case _                  => print(ref)
+          }
+        case other => sourceLikePrint(dealiasAll(other), print)
+      }
       UntypedType.polyFunctionSignature(repr) match {
         case Some((poly, params, result, isContextual)) =>
-          // A bare type parameter has its bound as its type symbol, which `print` would use to qualify its name.
-          def printPart(part: TypeRepr): String = part match {
-            case ref: ParamRef if ref.binder == poly => poly.paramNames(ref.paramNum)
-            case other                               => polyFunctionsPrint(dealiasAll(other), print)
-          }
           val typeParams = typeParamsPrint(poly.paramNames, poly.paramBounds, printPart)
           val valueParams = params match {
             case List(single) => printPart(single)
@@ -176,11 +184,45 @@ trait TypesScala3 extends Types { this: MacroCommonsScala3 =>
           s"[$typeParams] => $valueParams ${if isContextual then "?=>" else "=>"} ${printPart(result)}"
         case None =>
           repr match {
-            case AppliedType(tycon, args) if args.exists(containsPolyFunction) =>
-              s"${print(tycon)}[${args.map(polyFunctionsPrint(_, print)).mkString(", ")}]"
+            case refinement: Refinement                                        => refinementPrint(refinement, printPart)
+            case AppliedType(tycon, args) if args.exists(needsSourceLikePrint) =>
+              s"${print(tycon)}[${args.map(arg => sourceLikePrint(dealiasAll(arg), print)).mkString(", ")}]"
             case _ => print(repr)
           }
       }
+    }
+
+    private def refinementPrint(refinement: Refinement, printPart: TypeRepr => String): String = {
+      val highlight = hearth.treeprinter.SyntaxHighlight.ANSI
+      def collect(tpe: TypeRepr, members: List[(String, TypeRepr)]): (TypeRepr, List[(String, TypeRepr)]) = tpe match {
+        case Refinement(parent, name, info) => collect(parent, (name, info) :: members)
+        case parent                         => (parent, members)
+      }
+      def boundsPrint(bounds: TypeBounds): String =
+        (if bounds.low =:= TypeRepr.of[Nothing] then "" else s" >: ${printPart(bounds.low)}") +
+          (if bounds.hi =:= TypeRepr.of[Any] then "" else s" <: ${printPart(bounds.hi)}")
+      def signaturePrint(info: TypeRepr): String = info match {
+        case poly: PolyType =>
+          s"[${typeParamsPrint(poly.paramNames, poly.paramBounds, printPart)}]${signaturePrint(poly.resType)}"
+        case method: MethodType =>
+          val implicitKeyword = if method.isImplicit then highlight.highlightKeyword("implicit") + " " else ""
+          val params = method.paramNames.zip(method.paramTypes).map { case (name, tpe) => s"$name: ${printPart(tpe)}" }
+          s"($implicitKeyword${params.mkString(", ")})${signaturePrint(method.resType)}"
+        case ByNameType(result) => s": ${printPart(result)}"
+        case result             => s": ${printPart(result)}"
+      }
+      def memberPrint(name: String, info: TypeRepr): String = info match {
+        case bounds: TypeBounds =>
+          val definition = if bounds.low =:= bounds.hi then s" = ${printPart(bounds.hi)}" else boundsPrint(bounds)
+          s"${highlight.highlightKeyword("type")} ${highlight.highlightTypeDef(name)}$definition"
+        case _: MethodType | _: PolyType | _: ByNameType =>
+          s"${highlight.highlightKeyword("def")} ${highlight.highlightValDef(name)}${signaturePrint(info)}"
+        case _ =>
+          s"${highlight.highlightKeyword("val")} ${highlight.highlightValDef(name)}${signaturePrint(info)}"
+      }
+      val (parent, members) = collect(refinement, Nil)
+      s"${printPart(parent)} {\n${members.map { case (name, info) => s"  ${memberPrint(name, info)}\n" }.mkString}}"
+    }
 
     override def runtimePlainPrint[A: Type](overrideForType: ?? => Option[Expr[String]]): Expr[String] =
       runtimeAwareTypePrint(

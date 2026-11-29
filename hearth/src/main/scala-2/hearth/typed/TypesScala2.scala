@@ -100,7 +100,63 @@ trait TypesScala2 extends Types { this: MacroCommonsScala2 =>
           }
         }
         s"[${printedParams.mkString(", ")}] =>> ${printType(body.dealias, highlight)}"
+      case RefinedType(parents, decls) if decls.nonEmpty =>
+        val printedParents = parents.map(parent => printType(parent.dealias, highlight))
+        val printedMembers = decls.toList.map(member => s"  ${refinementMemberPrint(member, highlight)}\n")
+        s"${printedParents.mkString(s" ${highlight.highlightKeyword("with")} ")} {\n${printedMembers.mkString}}"
+      case TypeRef(_, _, args) if args.exists(containsRefinement) =>
+        val printedArgs = args.map(arg => printType(arg.dealias, highlight))
+        s"${printType(tpe.typeConstructor, highlight)}[${printedArgs.mkString(", ")}]"
       case _ => withoutBackQuotes(showCodePretty(tpe, highlight))
+    }
+
+    private def containsRefinement(tpe: c.Type): Boolean = tpe.dealias match {
+      case RefinedType(_, decls) if decls.nonEmpty => true
+      case TypeRef(_, _, args)                     => args.exists(containsRefinement)
+      case _                                       => false
+    }
+
+    // The compiler prints refinement members with their raw signatures (`type T = String`, `def m(x: Int)String`), and
+    // Scala 3 with the bounds of an alias (`type T >: String <: String`), so on both they are printed as declared in
+    // sources, with their types printed (and dealiased) like any other type.
+    private def refinementMemberPrint(member: Symbol, highlight: SyntaxHighlight): String = {
+      def print(tpe: c.Type): String = printType(tpe.dealias, highlight)
+      def boundsPrint(lower: c.Type, upper: c.Type): String =
+        (if (lower =:= definitions.NothingTpe) "" else s" >: ${print(lower)}") +
+          (if (upper =:= definitions.AnyTpe) "" else s" <: ${print(upper)}")
+      def typeParamsPrint(typeParams: List[Symbol]): String =
+        if (typeParams.isEmpty) ""
+        else
+          typeParams
+            .map { param =>
+              param.info match {
+                case TypeBounds(lower, upper) => param.name.decodedName.toString + boundsPrint(lower, upper)
+                case _                        => param.name.decodedName.toString
+              }
+            }
+            .mkString("[", ", ", "]")
+      def signaturePrint(info: c.Type): String = info match {
+        case PolyType(typeParams, result) => typeParamsPrint(typeParams) + signaturePrint(result)
+        case NullaryMethodType(result)    => s": ${print(result)}"
+        case MethodType(params, result)   =>
+          val implicitKeyword = if (params.exists(_.isImplicit)) highlight.highlightKeyword("implicit") + " " else ""
+          val printedParams = params.map(param => s"${param.name.decodedName}: ${print(param.info)}")
+          s"($implicitKeyword${printedParams.mkString(", ")})${signaturePrint(result)}"
+        case result => s": ${print(result)}"
+      }
+      val name = member.name.decodedName.toString
+      if (member.isType) {
+        val definition = member.info match {
+          case _ if member.asType.isAliasType => s" = ${print(member.info)}"
+          case TypeBounds(lower, upper)       => boundsPrint(lower, upper)
+          case _                              => ""
+        }
+        s"${highlight.highlightKeyword("type")} ${highlight.highlightTypeDef(name)}$definition"
+      } else {
+        val isVal = !member.isMethod || member.asMethod.isStable
+        val keyword = highlight.highlightKeyword(if (isVal) "val" else "def")
+        s"$keyword ${highlight.highlightValDef(name)}${signaturePrint(member.info)}"
+      }
     }
 
     override def runtimePlainPrint[A: Type](overrideForType: ?? => Option[Expr[String]]): Expr[String] =

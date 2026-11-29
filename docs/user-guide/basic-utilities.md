@@ -448,6 +448,19 @@ You should prefer `Type[A]` when `A: Type` is present, and only use `Type.of[A]`
 
 (*) `fqcn` is meant for messages and coarse heuristics, not as a type identity: `Box[Int]` and `Box[String]` share
 it. Compare types with `=:=` (or key by them with `Type.Cache`), and constructors with `Type.hasSameTypeConstructor`.
+A refinement's `fqcn` is the one of the type it refines (since 0.4.6).
+
+A refinement is printed the same way on Scala 2 and Scala 3 (since 0.4.6), with its members as they would be declared
+in sources and their types dealiased - an alias member as `type T = java.lang.String` (not `type T >: String <: String`),
+bounds only when declared:
+
+```
+hearth.examples.refined.WithMembers {
+  type T = scala.Int
+  def pick[B <: scala.AnyVal](b: B, i: scala.Int): scala.collection.immutable.List[B]
+  val label: java.lang.String
+}
+```
 
 **Runtime-aware printing** (since 0.3.0):
 
