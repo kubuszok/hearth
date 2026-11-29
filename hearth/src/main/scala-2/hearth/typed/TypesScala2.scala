@@ -57,7 +57,13 @@ trait TypesScala2 extends Types { this: MacroCommonsScala2 =>
           // use the term symbol name instead of dealiasing (which would give "Value")
           val termSym = tpe.termSymbol
           if (termSym != NoSymbol && !termSym.isModule) termSym.name.decodedName.toString
-          else tpe.dealias.typeSymbol.name.decodedName.toString
+          else
+            tpe.dealias match {
+              // The type symbol of a refinement (`Alg { type T = String }`) is a synthetic `<refinement>` class, while
+              // Scala 3 names a refinement after the type it refines.
+              case RefinedType(parent :: _, decls) if decls.nonEmpty => parent.typeSymbol.name.decodedName.toString
+              case dealiased                                         => dealiased.typeSymbol.name.decodedName.toString
+            }
       }
     }
     // The code printer back-quotes names which are not plain identifiers (`` `US/Alaska` ``), while Scala 3 prints

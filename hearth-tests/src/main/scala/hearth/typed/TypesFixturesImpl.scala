@@ -95,6 +95,8 @@ trait TypesFixturesImpl { this: MacroCommons =>
     }*)
   )
 
+  def testShortName[A: Type]: Expr[String] = Expr(Type[A].shortName)
+
   def testFlags[A: Type]: Expr[Data] = Expr(
     Data.map(
       "Type.isPrimitive" -> Data(Type[A].isPrimitive),
