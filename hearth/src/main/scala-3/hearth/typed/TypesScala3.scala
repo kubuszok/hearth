@@ -80,10 +80,10 @@ trait TypesScala3 extends Types { this: MacroCommonsScala3 =>
       }
 
     // `[A1, ..., An] =>> F[A1, ..., An]` -> `F`, only for a PURE eta-expansion: unbounded parameters, applied in order
-    // to a plain type reference. Bounded lambdas (`Ctor.Bounded`) and partial applications (`[B] =>> F[Int, B]`) keep
-    // their shape, as it carries information.
+    // to a plain type reference or to a parameter of an enclosing type lambda. Bounded lambdas (`Ctor.Bounded`) and
+    // partial applications (`[B] =>> F[Int, B]`) keep their shape, as it carries information.
     private def etaReduced(tl: TypeLambda): Option[TypeRepr] = tl.resType match {
-      case AppliedType(tycon @ TypeRef(_, _), args)
+      case AppliedType(tycon @ (TypeRef(_, _) | _: ParamRef), args)
           if args.size == tl.paramNames.size &&
             args.zipWithIndex.forall { case (arg, idx) => arg == tl.param(idx) } &&
             tl.paramBounds.forall(bounds => bounds.low =:= TypeRepr.of[Nothing] && bounds.hi =:= TypeRepr.of[Any]) =>
@@ -126,7 +126,26 @@ trait TypesScala3 extends Types { this: MacroCommonsScala3 =>
         .replace("=>>", "=>")
 
     override def plainPrint[A: Type]: String = removeAnsiColors(prettyPrint[A])
-    override def prettyPrint[A: Type]: String = prettyPrintRepr[A](dealiasAll(TypeRepr.of[A]), ansi = true)
+    override def prettyPrint[A: Type]: String = dealiasAll(TypeRepr.of[A]) match {
+      case tl: TypeLambda => typeLambdaPrint(tl, repr => prettyPrintRepr[A](dealiasAll(repr), ansi = true))
+      case repr           => prettyPrintRepr[A](repr, ansi = true)
+    }
+
+    // Scala 2 has no syntax for type lambdas, and Scala 3 prints every parameter's bounds and kind in full
+    // (`[F >: Nothing <: [_$1 >: Nothing <: Any] => Any] => ...`), so on both a type lambda is printed with its
+    // parameters as they would be declared in sources: `[F[_], A <: Bound] =>> ...`.
+    private def typeLambdaPrint(tl: TypeLambda, print: TypeRepr => String): String = {
+      val params = tl.paramNames.zip(tl.paramBounds).map { case (name, bounds) =>
+        bounds.hi match {
+          case kind: TypeLambda => s"$name[${kind.paramNames.map(_ => "_").mkString(", ")}]"
+          case hi               =>
+            val lower = if bounds.low =:= TypeRepr.of[Nothing] then "" else s" >: ${print(bounds.low)}"
+            val upper = if hi =:= TypeRepr.of[Any] then "" else s" <: ${print(hi)}"
+            name + lower + upper
+        }
+      }
+      s"[${params.mkString(", ")}] =>> ${print(tl.resType)}"
+    }
 
     override def runtimePlainPrint[A: Type](overrideForType: ?? => Option[Expr[String]]): Expr[String] =
       runtimeAwareTypePrint(

@@ -623,6 +623,46 @@ be re-applied to other types, compared, or used to summon a type class for `G`:
     }
     ```
 
+**Building type lambdas** (since 0.4.6):
+
+`UntypedType.lambdaOver(body, params)` is the inverse of applying a type constructor: it turns every occurrence of the
+types in `params` inside `body` into the parameters of a type lambda. It builds type constructors which a macro cannot
+write in its own sources because they are known only during the expansion, e.g. `[F[_]] =>> EitherT[F, E, A]` for some
+`E` and `A`, to look up `FunctorK` for it. The usual way is to build `body` with a marker in place of the parameter,
+then abstract over the marker:
+
+!!! example "Summoning a type class for `[F[_]] =>> EitherT[F, E, A]`"
+
+    ```scala
+    sealed trait Marker[A] // only ever used as a placeholder
+
+    // `nested` is e.g. `EitherT[Marker, E, A]`, the type of a member of `Alg[Marker]`
+    UntypedType.lambdaOver(nested, List(Type.Ctor1.of[Marker].asUntyped)) match {
+      case Right(lambda) =>
+        // Ctor1/CtorK1/CtorN.fromUntyped make it usable in the typed API; AnyAlg is just a static label
+        val ctor = Type.CtorK1.fromUntyped[AnyAlg](lambda)
+        ctor.apply(using Type.Ctor1.of[Option]) // Type of EitherT[Option, E, A]
+        // the lambda can be a type argument of another type
+        val functorK = UntypedType.applyTypeArgs(UntypedType.fromTyped(using functorKOfAnyAlg), List(lambda))
+        Expr.summonImplicit(using functorK.asTyped[Any]) // looks for FunctorK[[F[_]] =>> EitherT[F, E, A]]
+      case Left(error) => // e.g. Marker[Int] was passed instead of the bare Marker
+    }
+    ```
+
+Each param is a named type without type arguments: a proper type (a marker `class Marker`, a type parameter) gives a
+lambda parameter of kind `*`, a type constructor (`Type.Ctor1.of[Marker].asUntyped`) gives `F[_]` (`Ctor2` gives
+`F[_, _]` and so on). Several params give a lambda with several parameters (usable as a `Type.Ctor2`, ...). The lambda
+parameters are unbounded and named after the params, and occurrences are found by the param's symbol, so a param
+hidden behind an alias in `body` is not abstracted over.
+
+The lambda applies (`applyTypeArgs`, `Type.CtorN.fromUntyped(...).apply`) with beta-reduction, so the result is `=:=`
+the type written directly, and implicit search sees it as it would see an equivalent alias (an implicit
+`FunctorK[EitherTOf]` with `type EitherTOf[F[_]] = EitherT[F, E, A]` is found). `Type.CtorN.unapply` of such a lambda
+is not supported.
+
+`plainPrint`/`prettyPrint` print a type lambda the same way on Scala 2 and Scala 3 (since 0.4.6), with its parameters
+as they would be declared: `[Marker[_]] =>> EitherT[Marker, E, A]`.
+
 ### `Type.Cache` and `Type.Lazy`
 
 `Type[A]` has no value-based `equals` (on Scala 3 `==` compares references), so it should not be used as a key of

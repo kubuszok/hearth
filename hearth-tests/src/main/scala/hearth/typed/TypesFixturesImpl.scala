@@ -772,6 +772,90 @@ trait TypesFixturesImpl { this: MacroCommons =>
     }
   }
 
+  def testLambdaOverTypeConstructor[A: Type, AppliedToOption: Type]: Expr[Data] = {
+    import hearth.examples.typelambdas.{AnyAlg, MarkerK}
+    val optionCtor = Type.Ctor1.of[Option]
+    val listCtor = Type.Ctor1.of[scala.collection.immutable.List]
+    val eitherTOfStringIntCtor = Type.CtorK1.of[hearth.examples.typelambdas.AlgTC.EitherTOfStringInt]
+    UntypedType.lambdaOver(UntypedType.fromTyped[A], List(Type.Ctor1.of[MarkerK].asUntyped)) match {
+      case Right(lambda) =>
+        val ctor = Type.CtorK1.fromUntyped[AnyAlg](lambda)
+        val appliedToOption = ctor.apply(using optionCtor)
+        val algTC = UntypedType.applyTypeArgs(UntypedType.fromTyped(using algTCOfAnyAlgType), List(lambda)).asTyped[Any]
+        Expr(
+          Data.map(
+            "lambda" -> Data(lambda.plainPrint),
+            "appliedToOption" -> Data(appliedToOption.plainPrint),
+            "appliedToOption =:= expected" -> Data(
+              UntypedType.fromTyped(using appliedToOption) =:= UntypedType.fromTyped[AppliedToOption]
+            ),
+            "appliedToList" -> Data(ctor.apply(using listCtor).plainPrint),
+            "applyTypeArgs(Option) =:= expected" -> Data(
+              UntypedType.applyTypeArgs(lambda, List(optionCtor.asUntyped)) =:= UntypedType.fromTyped[AppliedToOption]
+            ),
+            "=:= EitherTOfStringInt alias" -> Data(lambda =:= eitherTOfStringIntCtor.asUntyped),
+            "AlgTC instance found" -> Data(Expr.summonImplicit(using algTC).isDefined)
+          )
+        )
+      case Left(error) => Expr(Data.map("error" -> Data(error)))
+    }
+  }
+
+  def testLambdaOverProperType[A: Type, AppliedToInt: Type]: Expr[Data] = {
+    import hearth.examples.typelambdas.CtorTC
+    implicit val IntType: Type[Int] = intType
+    UntypedType.lambdaOver(UntypedType.fromTyped[A], List(UntypedType.fromTyped(using markerType))) match {
+      case Right(lambda) =>
+        val ctor = Type.Ctor1.fromUntyped[AnyK1](lambda)
+        val appliedToInt = ctor.apply[Int]
+        implicit val CtorTCType: Type[CtorTC[AnyK1]] = Type.CtorK1.of[CtorTC].apply(using ctor)
+        Expr(
+          Data.map(
+            "lambda" -> Data(lambda.plainPrint),
+            "appliedToInt" -> Data(appliedToInt.plainPrint),
+            "appliedToInt =:= expected" -> Data(
+              UntypedType.fromTyped(using appliedToInt) =:= UntypedType.fromTyped[AppliedToInt]
+            ),
+            "CtorTC instance found" -> Data(Expr.summonImplicit[CtorTC[AnyK1]].isDefined)
+          )
+        )
+      case Left(error) => Expr(Data.map("error" -> Data(error)))
+    }
+  }
+
+  def testLambdaOverTwoTypes[A: Type, AppliedToIntString: Type]: Expr[Data] = {
+    implicit val IntType: Type[Int] = intType
+    implicit val StringType: Type[String] = stringType
+    val params = List(UntypedType.fromTyped(using markerType), UntypedType.fromTyped(using marker2Type))
+    UntypedType.lambdaOver(UntypedType.fromTyped[A], params) match {
+      case Right(lambda) =>
+        val applied = Type.Ctor2.fromUntyped[AnyK2](lambda).apply[Int, String]
+        Expr(
+          Data.map(
+            "appliedToIntString" -> Data(applied.plainPrint),
+            "appliedToIntString =:= expected" -> Data(
+              UntypedType.fromTyped(using applied) =:= UntypedType.fromTyped[AppliedToIntString]
+            )
+          )
+        )
+      case Left(error) => Expr(Data.map("error" -> Data(error)))
+    }
+  }
+
+  def testLambdaOverInvalidParams: Expr[Data] = {
+    val body = UntypedType.fromTyped(using optionOfMarkerType)
+    val marker = UntypedType.fromTyped(using markerType)
+    def result(params: List[UntypedType]): Data =
+      UntypedType.lambdaOver(body, params).fold(Data(_), lambda => Data(s"<lambda ${lambda.plainPrint}>"))
+    Expr(
+      Data.map(
+        "no params" -> result(Nil),
+        "applied type" -> result(List(UntypedType.fromTyped(using optionOfIntType))),
+        "duplicated param" -> result(List(marker, marker))
+      )
+    )
+  }
+
   /** Every type-constructor primitive applied to `A` - used to check that singleton types (`x.type`) are seen through
     * just like their widened types are.
     */
@@ -1121,6 +1205,12 @@ trait TypesFixturesImpl { this: MacroCommons =>
   private val intType = Type.of[Int]
   private val stringType = Type.of[String]
   private val hasNameType = Type.of[hearth.examples.kinds.HasName]
+  private val markerType = Type.of[hearth.examples.typelambdas.Marker]
+  private val marker2Type = Type.of[hearth.examples.typelambdas.Marker2]
+  private val optionOfMarkerType = Type.of[Option[hearth.examples.typelambdas.Marker]]
+  private val optionOfIntType = Type.of[Option[Int]]
+  private val algTCOfAnyAlgType =
+    Type.of[hearth.examples.typelambdas.AlgTC[hearth.examples.typelambdas.AnyAlg]]
 }
 object TypesFixturesImpl {
 

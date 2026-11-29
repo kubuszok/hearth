@@ -66,10 +66,36 @@ trait TypesScala2 extends Types { this: MacroCommonsScala2 =>
     private def withoutBackQuotes(printed: String): String =
       backQuotedName.replaceAllIn(printed, m => scala.util.matching.Regex.quoteReplacement(m.group(1)))
 
-    override def plainPrint[A: Type]: String =
-      withoutBackQuotes(showCodePretty(Type[A].tpe.dealias, SyntaxHighlight.plain))
-    override def prettyPrint[A: Type]: String =
-      withoutBackQuotes(showCodePretty(Type[A].tpe.dealias, SyntaxHighlight.ANSI))
+    override def plainPrint[A: Type]: String = printType(Type[A].tpe.dealias, SyntaxHighlight.plain)
+    override def prettyPrint[A: Type]: String = printType(Type[A].tpe.dealias, SyntaxHighlight.ANSI)
+
+    // A type lambda has no syntax in Scala 2 (the code printer renders it as a kind-projector-like type projection),
+    // so it is printed in Scala 3 syntax, with its parameters as they would be declared in sources - as on Scala 3.
+    private def isTypeLambdaBody(body: c.Type): Boolean = body match {
+      case _: MethodType | _: NullaryMethodType => false
+      case _                                    => true
+    }
+    private def printType(tpe: c.Type, highlight: SyntaxHighlight): String = tpe match {
+      case PolyType(params, body) if isTypeLambdaBody(body) =>
+        val printedParams = params.map { param =>
+          val name = param.name.decodedName.toString
+          param.asType.typeParams match {
+            case Nil =>
+              param.info match {
+                case TypeBounds(lower, upper) =>
+                  val lowerBound =
+                    if (lower =:= definitions.NothingTpe) "" else s" >: ${printType(lower.dealias, highlight)}"
+                  val upperBound =
+                    if (upper =:= definitions.AnyTpe) "" else s" <: ${printType(upper.dealias, highlight)}"
+                  name + lowerBound + upperBound
+                case _ => name
+              }
+            case typeParams => s"$name[${typeParams.map(_ => "_").mkString(", ")}]"
+          }
+        }
+        s"[${printedParams.mkString(", ")}] =>> ${printType(body.dealias, highlight)}"
+      case _ => withoutBackQuotes(showCodePretty(tpe, highlight))
+    }
 
     override def runtimePlainPrint[A: Type](overrideForType: ?? => Option[Expr[String]]): Expr[String] =
       runtimeAwareTypePrint(
