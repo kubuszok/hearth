@@ -398,6 +398,30 @@ final class AnonymousInstanceSpec extends MacroSuite {
           forwarder.dependentResult(DepFn.intToString)(2) <==> "int:2"
         }
 
+        test("forwarded methods with dependent types see the types mentioning the override's parameters") {
+          AnonymousInstanceFixtures.testAnonymousInstanceForwardedTypes[
+            examples.anonymous_instances.AlgebraWithDependentTypes
+          ](examples.anonymous_instances.AlgebraWithDependentTypes.impl) <==> Data.map(
+            "dependent" -> Data.map(
+              "first parameter" -> Data("f.type"),
+              "returnType" -> Data("scala.collection.immutable.List[scala.Function1[A, f.Out]]"),
+              "forwarded arguments expect" -> Data.map(
+                "f" -> Data("hearth.examples.anonymous_instances.DepFn[A]"),
+                "out" -> Data("f.Out")
+              ),
+              "forwarded call returns" -> Data("scala.collection.immutable.List[scala.Function1[A, f.Out]]")
+            ),
+            "dependentResult" -> Data.map(
+              "first parameter" -> Data("f.type"),
+              "returnType" -> Data("f.Out"),
+              "forwarded arguments expect" -> Data.map(
+                "f" -> Data("hearth.examples.anonymous_instances.DepFn[A]")
+              ),
+              "forwarded call returns" -> Data("f.Out")
+            )
+          )
+        }
+
         test("OverrideContext.returnType of a method with a dependent result type mentions the override's parameter") {
           AnonymousInstanceFixtures.testAnonymousInstanceConstructNamingReturnTypes[
             examples.anonymous_instances.AlgebraWithDependentTypes

@@ -1121,13 +1121,15 @@ trait Classes { this: MacroCommons =>
     *   - `self` — a reference to the `$anon` instance being constructed (`this`),
     *   - `method` — the abstract method being overridden,
     *   - `parameters` — references to the override's own value parameters, typed with their resolved types (on Scala 3
-    *     with the parameter's singleton type, e.g. `s.type`, which conforms to them),
+    *     with the parameter's singleton type, e.g. `s.type`, which conforms to them). A parameter that a later type of
+    *     the method refers to (`f` in `(f: DepFn)(out: f.Out)`) is typed `f.type` on Scala 2 too, so the parameters can
+    *     be forwarded to a method expecting `out: f.Out`,
     *   - `returnType` — the override's result type, fully resolved against the instance type and the method's
     *     (re-bound) type parameters. For a generic method with a concrete declared return (e.g. `def f[T](t: T):
     *     String`) this is the concrete type, NOT `Any`; for `def f[T](t: T): T` it is the re-bound `T`. For a result
-    *     type mentioning a parameter (`def f(dep: Dep): dep.Out`) on Scala 3 it mentions the override's own parameter;
-    *     on Scala 2, where that parameter does not exist until the generated tree is typechecked, the parameter is
-    *     replaced by its type (`Dep#Out`) and the body's result is cast to the override's result type,
+    *     type mentioning a parameter (`def f(dep: Dep): dep.Out`) it mentions that parameter (`dep.Out`); on Scala 2,
+    *     where the override's own parameter does not exist until the generated tree is typechecked, it is the abstract
+    *     method's parameter, as in `parameters`, and the body's result is cast to the override's result type,
     *   - `typeParameters` — the override's own type parameters (re-bound to the synthesized member). A body can use
     *     these to name `T` (e.g. for `null.asInstanceOf[T]`) when no parameter already carries it; empty for a
     *     monomorphic method,
@@ -1431,7 +1433,10 @@ trait Classes { this: MacroCommons =>
                 params: List[UntypedExpr],
                 typeParams: List[UntypedType]
             ): List[Expr_??] = {
-              lazy val declared = declaredParamTypes(self, typeParams)
+              lazy val declared = UntypedType.generatedOverrideParameterTypes(untypedMethod) match {
+                case Some(types) => types.map(_.as_??)
+                case None        => declaredParamTypes(self, typeParams)
+              }
               params.zipWithIndex.map { case (param, idx) =>
                 val typed = param.as_??
                 if (!(typed.Underlying =:= Type.of[Nothing])) typed

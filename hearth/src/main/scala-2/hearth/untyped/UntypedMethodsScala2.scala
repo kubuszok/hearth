@@ -764,7 +764,7 @@ trait UntypedMethodsScala2 extends UntypedMethods { this: MacroCommonsScala2 =>
         // becomes the projection `DepFn#Out`, which every `f.Out` conforms to.
         def stableTypeOf(name: String): Option[c.universe.Type] = {
           val declared = argTypes.get(name).map(_.Underlying.asUntyped).filter(_.isInstanceOf[SingletonTypeApi])
-          def ofTree: Option[c.universe.Type] = args.get(name).flatMap { tree =>
+          def ofTypedTree(tree: Tree): Option[c.universe.Type] = {
             val sym = tree.symbol
             if (sym == null || sym == NoSymbol || !sym.isTerm || !sym.asTerm.isStable) None
             else
@@ -775,6 +775,20 @@ trait UntypedMethodsScala2 extends UntypedMethods { this: MacroCommonsScala2 =>
                   Some(internal.singleType(qualifier.tpe, sym))
                 case _ => None
               }
+          }
+          def isPath(tree: Tree): Boolean = tree match {
+            case Ident(_)          => true
+            case This(_)           => true
+            case Select(prefix, _) => isPath(prefix)
+            case _                 => false
+          }
+          // An argument quoted by Hearth is untyped until the expansion is typechecked. A path (`Instances.f`) is
+          // typechecked here on its own, which cannot have effects, to tell whether it is stable.
+          def ofTree: Option[c.universe.Type] = args.get(name).flatMap {
+            case tree if tree.tpe != null => ofTypedTree(tree)
+            case tree if isPath(tree)     =>
+              Option(c.typecheck(tree.duplicate, silent = true)).filter(_ != EmptyTree).flatMap(ofTypedTree)
+            case _ => None
           }
           declared.orElse(ofTree)
         }

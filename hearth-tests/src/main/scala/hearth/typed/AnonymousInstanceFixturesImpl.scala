@@ -856,13 +856,31 @@ trait AnonymousInstanceFixturesImpl { this: MacroCommons =>
     }
   }
 
-  def testAnonymousInstanceForwardTo[A: Type](source: Expr[A]): Expr[A] =
+  def testAnonymousInstanceForwardTo[A: Type](source: Expr[A]): Expr[A] = forwardTo(source)((_, _) => ())
+
+  /** [[testAnonymousInstanceForwardTo]] reporting, for each forwarded method, the types the override sees
+    * ([[OverrideContext.parameters]] referred to by later types and [[OverrideContext.returnType]]) and the types
+    * [[Method.fold]] expects of the forwarded arguments and gives the call.
+    */
+  def testAnonymousInstanceForwardedTypes[A: Type](source: Expr[A]): Expr[Data] = {
+    implicit val DataType: Type[Data] = Type.of[Data]
+    val reported = List.newBuilder[(String, Data)]
+    val forwarder = forwardTo(source)((methodName, types) => reported += methodName -> types)
+    val reportedData = Expr(Data.map(reported.result().sortBy(_._1)*))
+    Expr.quote {
+      val _ = Expr.splice(forwarder)
+      Expr.splice(reportedData)
+    }
+  }
+
+  private def forwardTo[A: Type](source: Expr[A])(report: (String, Data) => Unit): Expr[A] =
     AnonymousInstance.parse[A] match {
       case ClassViewResult.Compatible(ai) =>
         val overrides: Map[UntypedMethod, OverrideBody] = ai.mustOverride.map { cm =>
           cm.method.asUntyped -> new OverrideBody {
-            def apply(ctx: OverrideContext): Expr_?? =
-              cm.method
+            def apply(ctx: OverrideContext): Expr_?? = {
+              val expected = List.newBuilder[(String, Data)]
+              val forwarded = cm.method
                 .fold(
                   onInstance = _ => source.as_??,
                   onTypes = at => at.typeParams.flatten.zip(ctx.typeParameters).toMap,
@@ -870,6 +888,9 @@ trait AnonymousInstanceFixturesImpl { this: MacroCommons =>
                     val byName = av.totalParameters.flatten.map(_._1).zip(ctx.parameters).toMap
                     av.parameters.flatten.foreach { case (name, param) =>
                       val argument = byName(name)
+                      // An override's own type parameter (`a: A`) prints with its owner on Scala 3.
+                      if (!ctx.typeParameters.exists(_.Underlying =:= param.tpe.Underlying))
+                        expected += name -> Data(param.tpe.plainPrint)
                       if (!(argument.Underlying <:< param.tpe.Underlying))
                         Environment.reportErrorAndAbort(
                           s"${cm.method.name}: `$name` expects ${param.tpe.plainPrint}, " +
@@ -880,6 +901,17 @@ trait AnonymousInstanceFixturesImpl { this: MacroCommons =>
                   }
                 )
                 .fold(error => Environment.reportErrorAndAbort(s"${cm.method.name}: $error"), identity)
+              report(
+                cm.method.name,
+                Data.map(
+                  "first parameter" -> Data(ctx.parameters.headOption.fold("<none>")(_.Underlying.plainPrint)),
+                  "returnType" -> Data(ctx.returnType.plainPrint),
+                  "forwarded arguments expect" -> Data.map(expected.result()*),
+                  "forwarded call returns" -> Data(forwarded.Underlying.plainPrint)
+                )
+              )
+              forwarded
+            }
           }
         }.toMap
         ai.construct(None, Map.empty, overrides) match {

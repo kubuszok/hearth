@@ -590,15 +590,17 @@ trait MethodsFixturesImpl { this: MacroCommons =>
     implicit val AlgebraType: Type[AlgebraWithDependentTypes] = Type.of[AlgebraWithDependentTypes]
     implicit val ListOfFunctionsType: Type[List[Int => String]] = Type.of[List[Int => String]]
     implicit val DepFnType: Type[DepFn[Int] { type Out = String }] = Type.of[DepFn[Int] { type Out = String }]
+    implicit val AbstractOutDepFnType: Type[DepFn[Int]] = Type.of[DepFn[Int]]
 
-    def call(methodName: String, f: Expr_??): (Data, Expr_??) = {
+    // The types are reported also when the call cannot be built (when `out` cannot be given a value of its type).
+    def call(methodName: String, f: Expr_??): (Data, Either[String, Expr_??]) = {
       val values: Map[String, Expr_??] = Map("f" -> f, "out" -> Expr("out").as_??, "a" -> Expr(3).as_??)
       val method = Method
         .unsortedMethodsNamed[AlgebraWithDependentTypes](methodName)
         .headOption
         .getOrElse(Environment.reportErrorAndAbort(s"method `$methodName` not found"))
       val types = List.newBuilder[(String, Data)]
-      def loop(current: Method): Expr_?? = current match {
+      def loop(current: Method): Either[String, Expr_??] = current match {
         case oi: Method.OnInstance  => loop(oi.applyUntyped(Expr.quote(AlgebraWithDependentTypes.impl).asUntyped))
         case at: Method.ApplyTypes  => loop(at(at.typeParams.flatten.map(_ -> Type.of[Int].as_??).toMap))
         case av: Method.ApplyValues =>
@@ -609,29 +611,35 @@ trait MethodsFixturesImpl { this: MacroCommons =>
         case result: Method.Result[?] =>
           import result.Returned
           types += "returns" -> Data(Type[Returned].plainPrint)
-          result.build().fold(error => Environment.reportErrorAndAbort(error), _.as_??)
+          result.build().map(_.as_??)
       }
       val built = loop(method)
       (Data.map(types.result()*), built)
     }
-    def asList(expr: Expr_??): Expr[List[Int => String]] =
+    def asList(built: Either[String, Expr_??]): Expr[List[Int => String]] = {
+      val expr = built.fold(error => Environment.reportErrorAndAbort(error), identity)
       if (expr.Underlying <:< Type[List[Int => String]]) expr.value.asInstanceOf[Expr[List[Int => String]]]
       else Environment.reportErrorAndAbort(s"unexpected result type: ${expr.Underlying.plainPrint}")
-    def asString(expr: Expr_??): Expr[String] =
+    }
+    def asString(built: Either[String, Expr_??]): Expr[String] = {
+      val expr = built.fold(error => Environment.reportErrorAndAbort(error), identity)
       if (expr.Underlying <:< Type[String]) expr.value.asInstanceOf[Expr[String]]
       else Environment.reportErrorAndAbort(s"unexpected result type: ${expr.Underlying.plainPrint}")
+    }
 
     val stable = Expr.quote(DepFn.intToString).as_??
     val unstable = Expr.quote(scala.Predef.identity(DepFn.intToString)).as_??
     val (dependentTypes, dependent) = call("dependent", stable)
     val (dependentResultTypes, dependentResult) = call("dependentResult", stable)
     val (unstableTypes, dependentOfUnstable) = call("dependent", unstable)
+    val (abstractOutTypes, _) = call("dependent", Expr.quote(DepFn.abstractOut).as_??)
     val dependentList = asList(dependent)
     val dependentResultString = asString(dependentResult)
     val dependentOfUnstableList = asList(dependentOfUnstable)
     val dependentTypesData = Expr(dependentTypes)
     val dependentResultTypesData = Expr(dependentResultTypes)
     val unstableTypesData = Expr(unstableTypes)
+    val abstractOutTypesData = Expr(abstractOutTypes)
     Expr.quote {
       Data.map(
         "dependent" -> Data.map(
@@ -645,6 +653,9 @@ trait MethodsFixturesImpl { this: MacroCommons =>
         "dependent with an unstable argument" -> Data.map(
           "types" -> Expr.splice(unstableTypesData),
           "result" -> Data(Expr.splice(dependentOfUnstableList).map(_(1)).mkString(", "))
+        ),
+        "dependent with a stable argument whose Out is abstract" -> Data.map(
+          "types" -> Expr.splice(abstractOutTypesData)
         )
       )
     }

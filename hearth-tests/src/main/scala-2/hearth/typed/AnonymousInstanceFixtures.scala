@@ -88,6 +88,9 @@ final private class AnonymousInstanceFixtures(val c: blackbox.Context)
   def testAnonymousInstanceForwardToImpl[A: c.WeakTypeTag](source: c.Expr[A]): c.Expr[A] =
     testAnonymousInstanceForwardTo[A](source)
 
+  def testAnonymousInstanceForwardedTypesImpl[A: c.WeakTypeTag](source: c.Expr[A]): c.Expr[Data] =
+    testAnonymousInstanceForwardedTypes[A](source)
+
   def testAnonymousInstanceForwardCastingInQuoteImpl: c.Expr[
     hearth.examples.anonymous_instances.AlgWithTypeClassMemberAndOrdering[
       Option
@@ -209,6 +212,9 @@ object AnonymousInstanceFixtures {
 
   def testAnonymousInstanceForwardTo[A](source: A): A =
     macro AnonymousInstanceFixtures.testAnonymousInstanceForwardToImpl[A]
+
+  def testAnonymousInstanceForwardedTypes[A](source: A): Data =
+    macro AnonymousInstanceFixtures.testAnonymousInstanceForwardedTypesImpl[A]
 
   def testAnonymousInstanceForwardCastingInQuote: hearth.examples.anonymous_instances.AlgWithTypeClassMemberAndOrdering[
     Option
