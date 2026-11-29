@@ -853,6 +853,19 @@ On Scala 2 a diverging implicit search is reported as `SummoningResult.NotFound`
 
 It can be used to e.g. prevent the macro from summoning itself, so that recursion will be handled within the same macro expansion by the macro.
 
+The compilers exclude the given implicits only as the candidate for the searched type itself, not in the searches for
+the implicit parameters of a candidate. With an auto-derivation `derived` imported by the user, excluding `derived` while
+searching `Encoder[Page[Item]]` does not stop `Page.enc[A](implicit a: Encoder[A])` from getting `derived[Item]` as its
+`Encoder[Item]` - which expands the macro again:
+
+ - on Scala 2 (since 0.4.6) an excluded implicit that is imported or defined locally at the expansion site is excluded
+   from those nested searches too: Hearth searches in a scope where its name is bound to a value that is not implicit,
+   and the compiler skips an imported implicit whose name no longer refers to it. One that comes from an implicit scope
+   (a companion object) is still a candidate of the nested searches
+ - on Scala 3 an excluded implicit is still a candidate of the nested searches (a macro cannot change the scope of
+   `Implicits.search`). A self-excluding auto-derivation imported by the user can then be expanded again for a
+   dependency (in the cases we tested that nesting ended, as the nested expansion's own search failed)
+
 **Why a search failed** (since 0.4.6): `SummoningResult.reason: Option[String]` is the compiler's explanation of a
 failed search (`None` for `Found`), and `isCandidateMacroFailure` tells whether it failed because the macro of a
 candidate threw an exception during its expansion. A derivation should then fail with the `reason` instead of deriving
@@ -905,7 +918,7 @@ The values of the givens are only needed after the search, so a macro can build 
 expression defines the used givens as local implicit values and summons `A` again where the code ends up
 (`{ implicit val g: Encoder[Item] = ...; implicitly[Encoder[Page[Item]]] }` on Scala 2,
 `{ given Encoder[Item] = ...; summonInline[Encoder[Page[Item]]] }` on Scala 3). That second search does not ignore
-`excluded`.
+`excluded`, except that on Scala 2 it hides the excluded implicits imported at the expansion site (see below).
 
 Use it after `summonImplicit` found nothing. Platform differences:
 
@@ -917,7 +930,10 @@ Use it after `summonImplicit` found nothing. Platform differences:
    `using` clause both work, also for covariant type classes. A non-empty `excluded` needs Scala 3.7.0+
  - on Scala 2 a block defining the givens with placeholders is type-checked at the expansion site, so any givens are
    allowed. `excluded` is honoured by rejecting a found instance that refers to an excluded implicit, rather than by
-   searching for another candidate
+   searching for another candidate. An excluded implicit imported (or defined locally) at the expansion site is hidden
+   from the probe and from the built block by binding its name to a value that is not implicit
+ - with an auto-derivation imported and excluded, on Scala 3 a dependency of the found instance can still use the
+   imported auto-derivation, even instead of a given (see the exclusion caveat above)
  - an instance that needs none of the givens is found with empty `usedGivens` (on Scala 3 only when its type does not
    mention the types of the givens)
 

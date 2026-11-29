@@ -21,6 +21,17 @@ trait Decoder[+A] {
   def decode(value: String): A
 }
 
+/** A type class whose auto-derivation (`hearth.typed.DescribeAuto.derived`) is meant to be imported. */
+trait Describe[A] {
+  def describe(value: A): String
+}
+object Describe {
+
+  def const[A](description: String): Describe[A] = new Describe[A] {
+    def describe(value: A): String = description
+  }
+}
+
 /** Has no instances of its own - a macro would derive them. */
 final case class Item(n: Int)
 
@@ -33,6 +44,10 @@ object Page {
 
   implicit def decoder[A](implicit item: Decoder[A]): Decoder[Page[A]] = new Decoder[Page[A]] {
     def decode(value: String): Page[A] = Page(value.split(',').toList.map(item.decode))
+  }
+
+  implicit def describe[A](implicit item: Describe[A]): Describe[Page[A]] = new Describe[Page[A]] {
+    def describe(value: Page[A]): String = value.items.map(item.describe).mkString("Page(", ",", ")")
   }
 }
 
