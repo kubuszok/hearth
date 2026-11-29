@@ -1099,7 +1099,10 @@ trait Classes { this: MacroCommons =>
     *     with the parameter's singleton type, e.g. `s.type`, which conforms to them),
     *   - `returnType` — the override's result type, fully resolved against the instance type and the method's
     *     (re-bound) type parameters. For a generic method with a concrete declared return (e.g. `def f[T](t: T):
-    *     String`) this is the concrete type, NOT `Any`; for `def f[T](t: T): T` it is the re-bound `T`,
+    *     String`) this is the concrete type, NOT `Any`; for `def f[T](t: T): T` it is the re-bound `T`. For a result
+    *     type mentioning a parameter (`def f(dep: Dep): dep.Out`) on Scala 3 it mentions the override's own parameter;
+    *     on Scala 2, where that parameter does not exist until the generated tree is typechecked, the parameter is
+    *     replaced by its type (`Dep#Out`) and the body's result is cast to the override's result type,
     *   - `typeParameters` — the override's own type parameters (re-bound to the synthesized member). A body can use
     *     these to name `T` (e.g. for `null.asInstanceOf[T]`) when no parameter already carries it; empty for a
     *     monomorphic method,

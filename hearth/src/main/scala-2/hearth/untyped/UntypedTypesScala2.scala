@@ -386,13 +386,32 @@ trait UntypedTypesScala2 extends UntypedTypes { this: MacroCommonsScala2 =>
         case _             => false
       }
       def mentionsParentThis(tpe: UntypedType): Boolean = tpe.exists(isParentThis)
-      def typeTreeInNewInstance(tpe: UntypedType): Tree = tpe match {
-        case TypeRef(prefix, typeSym, args) if isParentThis(prefix) =>
-          val inner = Select(This(typeNames.EMPTY), typeSym.name.toTypeName)
-          if (args.isEmpty) inner else AppliedTypeTree(inner, args.map(typeTreeInNewInstance))
-        case TypeRef(_, _, args) if args.nonEmpty && mentionsParentThis(tpe) =>
-          AppliedTypeTree(TypeTree(tpe.typeConstructor), args.map(typeTreeInNewInstance))
-        case _ => TypeTree(tpe)
+      // A parameter or result type mentioning an earlier parameter (`(f: DepFn)(out: f.Out)`) refers to the abstract
+      // member's parameter symbol, so emitted as is it would not mean the override's own parameter. Such a reference is
+      // emitted by name, to be resolved against the override's parameters.
+      def typeTreeInNewInstance(tpe: UntypedType, ownParams: Set[Symbol]): Tree = {
+        def isOwnParam(prefix: UntypedType): Boolean = prefix match {
+          case SingleType(NoPrefix, param) => ownParams(param)
+          case _                           => false
+        }
+        def paramRef(prefix: UntypedType): Tree = Ident(TermName(prefix.termSymbol.name.toString))
+        def loop(tpe: UntypedType): Tree = tpe match {
+          case SingleType(NoPrefix, _) if isOwnParam(tpe)           => SingletonTypeTree(paramRef(tpe))
+          case TypeRef(prefix, typeSym, args) if isOwnParam(prefix) =>
+            val inner = Select(paramRef(prefix), typeSym.name.toTypeName)
+            if (args.isEmpty) inner else AppliedTypeTree(inner, args.map(loop))
+          case TypeRef(prefix, typeSym, args) if isParentThis(prefix) =>
+            val inner = Select(This(typeNames.EMPTY), typeSym.name.toTypeName)
+            if (args.isEmpty) inner else AppliedTypeTree(inner, args.map(loop))
+          case TypeRef(_, _, args) if args.nonEmpty && mentionsParentThis(tpe) =>
+            AppliedTypeTree(TypeTree(tpe.typeConstructor), args.map(loop))
+          // The typer gives a `TypeTree` without an original in the function position of an `AppliedTypeTree` the
+          // type `Any`, so the type constructor is referred to by its path instead.
+          case TypeRef(prefix, typeSym, args) if args.nonEmpty && tpe.exists(isOwnParam) =>
+            AppliedTypeTree(c.internal.gen.mkAttributedRef(prefix, typeSym), args.map(loop))
+          case _ => TypeTree(tpe)
+        }
+        loop(tpe)
       }
 
       val overrideDefs: List[Tree] = overrides.map { ovr =>
@@ -408,6 +427,7 @@ trait UntypedTypesScala2 extends UntypedTypes { this: MacroCommonsScala2 =>
           if (mentionsInnerTypeOfParent(sym.typeSignature)) sym.asMethod.typeSignatureIn(sym.owner.asClass.thisPrefix)
           else sym.asMethod.typeSignatureIn(targetType)
         val paramLists = rawSig.paramLists
+        val ownParams: Set[Symbol] = paramLists.flatten.toSet
 
         // Reconstruct the method's type parameters (for generic / polymorphic methods like `def f[T](t: T): T`).
         // The parameter types and result type computed from `typeSignatureIn` still reference the ORIGINAL
@@ -429,7 +449,7 @@ trait UntypedTypesScala2 extends UntypedTypes { this: MacroCommonsScala2 =>
           paramList.map { param =>
             val paramName = TermName(param.name.toString)
             val paramType = subst(param.typeSignature)
-            val vd = ValDef(Modifiers(clauseFlags), paramName, typeTreeInNewInstance(paramType), EmptyTree)
+            val vd = ValDef(Modifiers(clauseFlags), paramName, typeTreeInNewInstance(paramType, ownParams), EmptyTree)
             val ref: UntypedExpr = Ident(paramName)
             (vd, ref)
           }.unzip
@@ -453,7 +473,14 @@ trait UntypedTypesScala2 extends UntypedTypes { this: MacroCommonsScala2 =>
         // projection (`Parent#Embedded`) instead, and its result is cast to the member's own type (`this.Embedded`),
         // which is the same class after erasure.
         val resultMentionsParentThis = mentionsParentThis(resultType)
-        val resultTypeForBody =
+        // Likewise the override's own parameters exist only once the generated tree is typechecked, so a result type
+        // mentioning them (`f.Out`) is given to the body with each parameter replaced by its type (`DepFn[A]#Out`), and
+        // the body's result is cast to the member's own result type.
+        val resultMentionsOwnParams = resultType.exists {
+          case SingleType(NoPrefix, param) => ownParams(param)
+          case _                           => false
+        }
+        val resultTypeForBody0 =
           if (!resultMentionsParentThis) resultType
           else
             resultType.map {
@@ -461,11 +488,19 @@ trait UntypedTypesScala2 extends UntypedTypes { this: MacroCommonsScala2 =>
                 c.internal.typeRef(targetType, typeSym, args)
               case other => other
             }
+        val resultTypeForBody =
+          if (!resultMentionsOwnParams) resultTypeForBody0
+          else {
+            val params = paramLists.flatten
+            resultTypeForBody0.substituteTypes(params, params.map(param => subst(param.typeSignature)))
+          }
         val bodyExpr0 = ovr.body(selfIdent, paramRefs.flatten, resultTypeForBody, typeParamTypes, isThisTypeReturn)
 
-        val returnTpt: Tree = if (isThisTypeReturn) tq"this.type" else typeTreeInNewInstance(resultType)
+        val returnTpt: Tree = if (isThisTypeReturn) tq"this.type" else typeTreeInNewInstance(resultType, ownParams)
         val bodyExpr: Tree =
-          if (resultMentionsParentThis && !isThisTypeReturn) q"($bodyExpr0).asInstanceOf[$returnTpt]" else bodyExpr0
+          if ((resultMentionsParentThis || resultMentionsOwnParams) && !isThisTypeReturn)
+            q"($bodyExpr0).asInstanceOf[$returnTpt]"
+          else bodyExpr0
 
         // An abstract `val` must be overridden with a `val`, not a `def` ("stable, immutable value required"). A val
         // member has no parameter lists or type parameters, so emit a plain ValDef carrying the override's body.

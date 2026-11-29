@@ -166,4 +166,8 @@ object AnonymousInstanceFixtures {
   inline def testAnonymousInstanceConstructVar: String = ${ testAnonymousInstanceConstructVarImpl }
   private def testAnonymousInstanceConstructVarImpl(using q: Quotes): Expr[String] =
     new AnonymousInstanceFixtures(q).testAnonymousInstanceConstructVar
+
+  inline def testAnonymousInstanceForwardTo[A](source: A): A = ${ testAnonymousInstanceForwardToImpl[A]('source) }
+  private def testAnonymousInstanceForwardToImpl[A: Type](source: Expr[A])(using q: Quotes): Expr[A] =
+    new AnonymousInstanceFixtures(q).testAnonymousInstanceForwardTo[A](source)
 }

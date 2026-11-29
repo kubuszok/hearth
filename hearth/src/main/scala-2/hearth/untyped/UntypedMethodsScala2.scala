@@ -556,22 +556,22 @@ trait UntypedMethodsScala2 extends UntypedMethods { this: MacroCommonsScala2 =>
       // parameter types are read straight from the member signature (class type parameters resolved as-seen-from
       // `Instance`, method type parameters left abstract) and the applied type arguments are substituted later.
       val methodTypeParamSyms: List[Symbol] = untyped.typeParameters.flatten
-      lazy val rawParamTypesByName: Map[String, c.universe.Type] = {
-        def collect(tpe: c.universe.Type): Map[String, c.universe.Type] = tpe match {
-          case MethodType(params, res) => params.map(p => symbolName(p) -> p.typeSignature).toMap ++ collect(res)
-          case NullaryMethodType(res)  => collect(res)
-          case PolyType(_, res)        => collect(res)
-          case _                       => Map.empty
-        }
-        // A companion's member listed among the class's methods (`andThen` of a case class companion extending
-        // `Function1`) has to be seen from the companion, or its owner's type parameters stay unresolved.
-        val signatureOwner = untyped.invocation match {
-          case Invocation.OnModule(_) if !instanceTpe.baseClasses.contains(untyped.symbol.owner) =>
-            instanceTpe.companionObject.map(_._1).getOrElse(instanceTpe)
-          case _ => instanceTpe
-        }
-        collect(untyped.symbol.typeSignatureIn(signatureOwner))
+      // A companion's member listed among the class's methods (`andThen` of a case class companion extending
+      // `Function1`) has to be seen from the companion, or its owner's type parameters stay unresolved.
+      lazy val signatureOwner: c.universe.Type = untyped.invocation match {
+        case Invocation.OnModule(_) if !instanceTpe.baseClasses.contains(untyped.symbol.owner) =>
+          instanceTpe.companionObject.map(_._1).getOrElse(instanceTpe)
+        case _ => instanceTpe
       }
+      def collectParamTypes(tpe: c.universe.Type): Map[String, c.universe.Type] = tpe match {
+        case MethodType(params, res) =>
+          params.map(p => symbolName(p) -> p.typeSignature).toMap ++ collectParamTypes(res)
+        case NullaryMethodType(res) => collectParamTypes(res)
+        case PolyType(_, res)       => collectParamTypes(res)
+        case _                      => Map.empty
+      }
+      lazy val rawParamTypesByName: Map[String, c.universe.Type] =
+        collectParamTypes(untyped.symbol.typeSignatureIn(signatureOwner))
       def resolveTypeParamClauseValues(up: UntypedParameters, typeArgs: UntypedTypeArguments): Parameters = {
         // Unapplied method type parameters are kept abstract as a BARE `NoPrefix` ref: `internal.typeRef(NoPrefix, ...)`
         // both avoids eta-applying a higher-kinded param (`tp.asType.toType` would turn `F` into `F[_$1]`) and prints
@@ -663,6 +663,85 @@ trait UntypedMethodsScala2 extends UntypedMethods { this: MacroCommonsScala2 =>
             ).as_??
           }
 
+      // The signature of a method whose later parameter types or result type mention its earlier parameters
+      // (`def m(f: DepFn)(out: f.Out): f.Out`); such a type is expected of the argument passed for that parameter, not
+      // of the parameter itself.
+      lazy val dependentSignature: Option[c.universe.Type] =
+        if (untyped.isConstructor || untyped.symbol == NoSymbol) None
+        else {
+          val signature = untyped.symbol.typeSignatureIn(signatureOwner)
+          val params = signature.paramLists.flatten.toSet
+          def mentionsParams(tpe: c.universe.Type): Boolean = tpe.exists {
+            case SingleType(_, sym) => params(sym)
+            case _                  => false
+          }
+          val isDependent = params.exists(p => mentionsParams(p.typeSignature)) ||
+            (params.nonEmpty && mentionsParams(signature.finalResultType))
+          if (isDependent) Some(signature) else None
+        }
+      def resolveForValueArgs(
+          typeArgs: UntypedTypeArguments,
+          args: UntypedArguments,
+          argTypes: Map[String, ??]
+      ): Option[(List[MethodExpectation], Option[() => ??])] = dependentSignature.map { signature =>
+        // A stable argument (a path such as `f` or `Foo.f`) is substituted for its parameter, as the compiler does.
+        // Any other argument (or one whose tree is not typed yet) only tells the type of the parameter, so `f.Out`
+        // becomes the projection `DepFn#Out`, which every `f.Out` conforms to.
+        def stableTypeOf(name: String): Option[c.universe.Type] = {
+          val declared = argTypes.get(name).map(_.Underlying.asUntyped).filter(_.isInstanceOf[SingletonTypeApi])
+          def ofTree: Option[c.universe.Type] = args.get(name).flatMap { tree =>
+            val sym = tree.symbol
+            if (sym == null || sym == NoSymbol || !sym.isTerm || !sym.asTerm.isStable) None
+            else
+              tree match {
+                case Ident(_) if sym.owner.isClass => Some(internal.singleType(sym.owner.asClass.thisPrefix, sym))
+                case Ident(_)                      => Some(internal.singleType(NoPrefix, sym))
+                case Select(qualifier, _) if qualifier.tpe != null && qualifier.tpe.isInstanceOf[SingletonTypeApi] =>
+                  Some(internal.singleType(qualifier.tpe, sym))
+                case _ => None
+              }
+          }
+          declared.orElse(ofTree)
+        }
+        val toReprs = methodTypeParamSyms.map(tp =>
+          typeArgs.get(tp).fold(internal.typeRef(NoPrefix, tp, Nil))(_.Underlying.asUntyped)
+        )
+        def substituteTypeArgs(tpe: c.universe.Type): c.universe.Type =
+          if (methodTypeParamSyms.isEmpty) tpe else tpe.substituteTypes(methodTypeParamSyms, toReprs)
+
+        val clauses = signature.paramLists
+        val (appliedClauses, remainingClauses) =
+          clauses.span(clause => clause.isEmpty || clause.exists(p => args.contains(symbolName(p))))
+        val applied = appliedClauses.flatten
+        val actualTypes = applied.map { p =>
+          val name = symbolName(p)
+          stableTypeOf(name)
+            .orElse(argTypes.get(name).map(_.Underlying.asUntyped).filterNot(_ =:= c.universe.definitions.NothingTpe))
+            .getOrElse(substituteTypeArgs(p.typeSignature))
+        }
+        def resolve(tpe: c.universe.Type): c.universe.Type =
+          substituteTypeArgs(tpe).substituteTypes(applied, actualTypes)
+        val remainingTypesByName: Map[String, c.universe.Type] =
+          remainingClauses.flatten.map(p => symbolName(p) -> resolve(p.typeSignature)).toMap
+        val expectations = resolveExpectations(typeArgs).map {
+          case MethodExpectation.NeedsValues(parameters) =>
+            MethodExpectation.NeedsValues(parameters.map(_.map { case (name, param) =>
+              name -> remainingTypesByName.get(name).fold(param) { tpe =>
+                new Parameter(
+                  asUntyped = param.asUntyped,
+                  untypedInstanceType = instanceTpe,
+                  tpe = normalizeRepeatedParamType(tpe).as_??
+                )
+              }
+            }))
+          case other => other
+        }
+        val returnType: Option[() => ??] =
+          if (remainingClauses.nonEmpty) None
+          else Some(() => normalizeRepeatedParamType(resolve(signature.finalResultType).dealias).as_??)
+        (expectations, returnType)
+      }
+
       val buildExpr: (Option[UntypedExpr], UntypedTypeArguments, UntypedArguments) => Either[String, UntypedExpr] =
         (instance, typeArgs, args) => Right(untyped.unsafeApplyWithTypes(instanceTpe)(typeArgs, instance, args))
 
@@ -676,7 +755,8 @@ trait UntypedMethodsScala2 extends UntypedMethods { this: MacroCommonsScala2 =>
         buildExpr = buildExpr,
         pathDepResolvers = Map.empty,
         resolveExpectationsForTypeArgs = resolveExpectations,
-        resolveReturnTypeForTypeArgs = resolveReturnType
+        resolveReturnTypeForTypeArgs = resolveReturnType,
+        resolveForValueArgs = resolveForValueArgs
       )
     }
 

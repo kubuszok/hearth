@@ -388,6 +388,22 @@ final class AnonymousInstanceSpec extends MacroSuite {
           AnonymousInstanceFixtures.testAnonymousInstanceConstructThisType <==> "true|7"
         }
 
+        test("methods with dependent types can be forwarded to another instance with Method.fold") {
+          import examples.anonymous_instances.{AlgebraWithDependentTypes, DepFn}
+          val forwarder =
+            AnonymousInstanceFixtures.testAnonymousInstanceForwardTo[AlgebraWithDependentTypes](
+              AlgebraWithDependentTypes.impl
+            )
+          forwarder.dependent(DepFn.intToString)("out").map(_(1)).mkString(", ") <==> "out, int:1"
+          forwarder.dependentResult(DepFn.intToString)(2) <==> "int:2"
+        }
+
+        test("OverrideContext.returnType of a method with a dependent result type mentions the override's parameter") {
+          AnonymousInstanceFixtures.testAnonymousInstanceConstructNamingReturnTypes[
+            examples.anonymous_instances.AlgebraWithDependentTypes
+          ] <==> "success"
+        }
+
         test("class parent with trait mixin") {
           testAnonymousInstanceConstructWithMixins[
             examples.anonymous_instances.AbstractClassNoArgs,

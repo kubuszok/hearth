@@ -84,6 +84,9 @@ final private class AnonymousInstanceFixtures(val c: blackbox.Context)
   def testAnonymousInstanceConstructByNameImpl: c.Expr[String] = testAnonymousInstanceConstructByName
 
   def testAnonymousInstanceConstructVarImpl: c.Expr[String] = testAnonymousInstanceConstructVar
+
+  def testAnonymousInstanceForwardToImpl[A: c.WeakTypeTag](source: c.Expr[A]): c.Expr[A] =
+    testAnonymousInstanceForwardTo[A](source)
 }
 
 object AnonymousInstanceFixtures {
@@ -170,4 +173,7 @@ object AnonymousInstanceFixtures {
 
   def testAnonymousInstanceConstructVar: String =
     macro AnonymousInstanceFixtures.testAnonymousInstanceConstructVarImpl
+
+  def testAnonymousInstanceForwardTo[A](source: A): A =
+    macro AnonymousInstanceFixtures.testAnonymousInstanceForwardToImpl[A]
 }

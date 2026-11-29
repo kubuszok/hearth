@@ -2498,6 +2498,21 @@ final class MethodsSpec extends MacroSuite {
         )
       }
 
+      test("fold resolves parameter and result types that depend on an earlier argument") {
+        val dependentTypes = Data.map(
+          "out" -> Data("java.lang.String"),
+          "returns" -> Data("scala.collection.immutable.List[scala.Function1[scala.Int, java.lang.String]]")
+        )
+        MethodsFixtures.testFoldResolvesDependentTypes <==> Data.map(
+          "dependent" -> Data.map("types" -> dependentTypes, "result" -> Data("out, int:1")),
+          "dependentResult" -> Data.map(
+            "types" -> Data.map("a" -> Data("scala.Int"), "returns" -> Data("java.lang.String")),
+            "result" -> Data("int:3")
+          ),
+          "dependent with an unstable argument" -> Data.map("types" -> dependentTypes, "result" -> Data("out, int:1"))
+        )
+      }
+
       test("nullary — nullaryNoParamList returns 42") {
         MethodsFixtures.testCallInstanceViaFold(new examples.methods.NullaryMethods)("nullaryNoParamList")() <==>
           Data("42")

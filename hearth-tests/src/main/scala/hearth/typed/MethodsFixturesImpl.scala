@@ -579,6 +579,77 @@ trait MethodsFixturesImpl { this: MacroCommons =>
     Expr(Data.map("params" -> Data.list(captured.toList.map(Data(_))*), "result" -> Data(built)))
   }
 
+  // `dependent[A](f: DepFn[A])(out: f.Out): List[A => f.Out]` - the type of `out` and the result type mention the
+  // argument passed for `f`, so they are known only after `f` is applied. Each call reports the types its later
+  // parameters and its result have once `f` is applied, and evaluates the built call.
+  def testFoldResolvesDependentTypes: Expr[Data] = {
+    import examples.anonymous_instances.{AlgebraWithDependentTypes, DepFn}
+    implicit val IntType: Type[Int] = this.IntType
+    implicit val StringType: Type[String] = this.StringType
+    implicit val DataType: Type[Data] = Type.of[Data]
+    implicit val AlgebraType: Type[AlgebraWithDependentTypes] = Type.of[AlgebraWithDependentTypes]
+    implicit val ListOfFunctionsType: Type[List[Int => String]] = Type.of[List[Int => String]]
+    implicit val DepFnType: Type[DepFn[Int] { type Out = String }] = Type.of[DepFn[Int] { type Out = String }]
+
+    def call(methodName: String, f: Expr_??): (Data, Expr_??) = {
+      val values: Map[String, Expr_??] = Map("f" -> f, "out" -> Expr("out").as_??, "a" -> Expr(3).as_??)
+      val method = Method
+        .unsortedMethodsNamed[AlgebraWithDependentTypes](methodName)
+        .headOption
+        .getOrElse(Environment.reportErrorAndAbort(s"method `$methodName` not found"))
+      val types = List.newBuilder[(String, Data)]
+      def loop(current: Method): Expr_?? = current match {
+        case oi: Method.OnInstance  => loop(oi.applyUntyped(Expr.quote(AlgebraWithDependentTypes.impl).asUntyped))
+        case at: Method.ApplyTypes  => loop(at(at.typeParams.flatten.map(_ -> Type.of[Int].as_??).toMap))
+        case av: Method.ApplyValues =>
+          av.parameters.flatten.foreach { case (name, param) =>
+            if (name != "f") types += name -> Data(param.tpe.plainPrint)
+          }
+          loop(av(av.parameters.flatten.map { case (name, _) => name -> values(name) }.toMap))
+        case result: Method.Result[?] =>
+          import result.Returned
+          types += "returns" -> Data(Type[Returned].plainPrint)
+          result.build().fold(error => Environment.reportErrorAndAbort(error), _.as_??)
+      }
+      val built = loop(method)
+      (Data.map(types.result()*), built)
+    }
+    def asList(expr: Expr_??): Expr[List[Int => String]] =
+      if (expr.Underlying <:< Type[List[Int => String]]) expr.value.asInstanceOf[Expr[List[Int => String]]]
+      else Environment.reportErrorAndAbort(s"unexpected result type: ${expr.Underlying.plainPrint}")
+    def asString(expr: Expr_??): Expr[String] =
+      if (expr.Underlying <:< Type[String]) expr.value.asInstanceOf[Expr[String]]
+      else Environment.reportErrorAndAbort(s"unexpected result type: ${expr.Underlying.plainPrint}")
+
+    val stable = Expr.quote(DepFn.intToString).as_??
+    val unstable = Expr.quote(scala.Predef.identity(DepFn.intToString)).as_??
+    val (dependentTypes, dependent) = call("dependent", stable)
+    val (dependentResultTypes, dependentResult) = call("dependentResult", stable)
+    val (unstableTypes, dependentOfUnstable) = call("dependent", unstable)
+    val dependentList = asList(dependent)
+    val dependentResultString = asString(dependentResult)
+    val dependentOfUnstableList = asList(dependentOfUnstable)
+    val dependentTypesData = Expr(dependentTypes)
+    val dependentResultTypesData = Expr(dependentResultTypes)
+    val unstableTypesData = Expr(unstableTypes)
+    Expr.quote {
+      Data.map(
+        "dependent" -> Data.map(
+          "types" -> Expr.splice(dependentTypesData),
+          "result" -> Data(Expr.splice(dependentList).map(_(1)).mkString(", "))
+        ),
+        "dependentResult" -> Data.map(
+          "types" -> Expr.splice(dependentResultTypesData),
+          "result" -> Data(Expr.splice(dependentResultString))
+        ),
+        "dependent with an unstable argument" -> Data.map(
+          "types" -> Expr.splice(unstableTypesData),
+          "result" -> Data(Expr.splice(dependentOfUnstableList).map(_(1)).mkString(", "))
+        )
+      )
+    }
+  }
+
   def testCallConstructorViaFold[A: Type](params: VarArgs[Int]): Expr[Data] = {
     implicit val IntType: Type[Int] = this.IntType
     implicit val StringType: Type[String] = this.StringType
