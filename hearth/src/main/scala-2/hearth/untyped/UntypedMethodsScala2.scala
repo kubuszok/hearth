@@ -66,6 +66,18 @@ trait UntypedMethodsScala2 extends UntypedMethods { this: MacroCommonsScala2 =>
         () => resolveTypesByParamName(UntypedType.fromTyped[Instance], untyped.head.head._2.method)
       )
 
+    /** Seen from an instance type, a signature that mentions an abstract type member of the instance (`ev: this.TC[T]`)
+      * or an inner class of it is existentially quantified over the instance (`[T](t: T)(ev: _1.TC[T])... forSome { val
+      * _1 }`). For a polymorphic method the quantifier sits under the `PolyType`, where `paramLists` stops, so the
+      * existentials are removed at every level before the parameter lists are read.
+      */
+    private[hearth] def withoutExistentials(tpe: c.universe.Type): c.universe.Type = tpe match {
+      case ExistentialType(_, underlying) => withoutExistentials(underlying)
+      case PolyType(typeParams, result)   => c.internal.polyType(typeParams, withoutExistentials(result))
+      case MethodType(params, result)     => c.internal.methodType(params, withoutExistentials(result))
+      case other                          => other
+    }
+
     /** Resolves the parameter-name -> parameter-type map for ALL value clauses of `method` as seen from `instanceTpe`.
       * Since the map covers every clause, `UntypedMethod.toTyped` computes it ONCE and shares it between the per-clause
       * expectations and `totalParameters`.
@@ -74,11 +86,7 @@ trait UntypedMethodsScala2 extends UntypedMethods { this: MacroCommonsScala2 =>
         instanceTpe: UntypedType,
         method: UntypedMethod
     ): Map[String, c.universe.Type] = {
-      val rawSig = method.symbol.asMethod.typeSignatureIn(instanceTpe)
-      val sig = rawSig match {
-        case ExistentialType(_, underlying) => underlying
-        case other                          => other
-      }
+      val sig = withoutExistentials(method.symbol.asMethod.typeSignatureIn(instanceTpe))
       val firstListSize = sig.paramLists.headOption.map(_.size).getOrElse(0)
       sig.paramLists.flatten.zipWithIndex.map { case (param, idx) =>
         val rawType = param.typeSignatureIn(instanceTpe)
@@ -247,13 +255,9 @@ trait UntypedMethodsScala2 extends UntypedMethods { this: MacroCommonsScala2 =>
     ): List[UntypedParameters] = {
       if (paramLists.sizeIs <= 1) return List(paramLists)
 
-      // A parameter typed with an inner class of the instance's type makes `typeSignatureIn` existentially quantify
-      // over the instance (`((b: _1.Box)(t: b.T)Int) forSome { val _1 }`), and `paramLists` of that is empty.
       val rawParamLists =
-        if (symbol.isMethod) symbol.asMethod.typeSignatureIn(instanceTpe) match {
-          case ExistentialType(_, underlying) => underlying.paramLists
-          case signature                      => signature.paramLists
-        }
+        if (symbol.isMethod)
+          UntypedParameters.withoutExistentials(symbol.asMethod.typeSignatureIn(instanceTpe)).paramLists
         else Nil
 
       if (rawParamLists.isEmpty) return List(paramLists)
@@ -382,11 +386,7 @@ trait UntypedMethodsScala2 extends UntypedMethods { this: MacroCommonsScala2 =>
         if (hl.TypeDefColor.isEmpty) raw else hl.highlightTypeDef(raw)
       }
 
-      val rawSig = symbol.asMethod.typeSignatureIn(instanceTpe)
-      val sig = rawSig match {
-        case ExistentialType(_, underlying) => underlying
-        case other                          => other
-      }
+      val sig = UntypedParameters.withoutExistentials(symbol.asMethod.typeSignatureIn(instanceTpe))
       @scala.annotation.tailrec
       def collect(
           tpe: c.universe.Type,
@@ -566,7 +566,7 @@ trait UntypedMethodsScala2 extends UntypedMethods { this: MacroCommonsScala2 =>
         case _                      => Map.empty
       }
       lazy val rawParamTypesByName: Map[String, c.universe.Type] =
-        collectParamTypes(untyped.symbol.typeSignatureIn(signatureOwner))
+        collectParamTypes(UntypedParameters.withoutExistentials(untyped.symbol.typeSignatureIn(signatureOwner)))
       def resolveTypeParamClauseValues(up: UntypedParameters, typeArgs: UntypedTypeArguments): Parameters = {
         // Unapplied method type parameters are kept abstract as a BARE `NoPrefix` ref: `internal.typeRef(NoPrefix, ...)`
         // both avoids eta-applying a higher-kinded param (`tp.asType.toType` would turn `F` into `F[_$1]`) and prints
@@ -621,11 +621,7 @@ trait UntypedMethodsScala2 extends UntypedMethods { this: MacroCommonsScala2 =>
       // Option-ness is decided by cheap flags; the expensive `typeSignatureIn` resolution inside `Some` is deferred
       // (memoized via the local lazy val) until someone actually asks the chain for `knownReturning`.
       lazy val resolvedReturnTypeRepr: c.Type = {
-        val rawSig = untyped.symbol.typeSignatureIn(instanceTpe)
-        val sig = rawSig match {
-          case ExistentialType(_, underlying) => underlying
-          case other                          => other
-        }
+        val sig = UntypedParameters.withoutExistentials(untyped.symbol.typeSignatureIn(instanceTpe))
         // `typeSignatureIn` (as-seen-from applied to the whole NullaryMethodType) DROPS type-position annotations
         // (`AnnotatedType`, e.g. `String @Ann` on a case-field getter) from the result on Scala 2.13. The raw
         // `typeSignature` keeps them, so we recover the annotations from ITS result type and re-apply `asSeenFrom` to
@@ -664,7 +660,7 @@ trait UntypedMethodsScala2 extends UntypedMethods { this: MacroCommonsScala2 =>
       lazy val dependentSignature: Option[c.universe.Type] =
         if (untyped.isConstructor || untyped.symbol == NoSymbol) None
         else {
-          val signature = untyped.symbol.typeSignatureIn(signatureOwner)
+          val signature = UntypedParameters.withoutExistentials(untyped.symbol.typeSignatureIn(signatureOwner))
           val params = signature.paramLists.flatten.toSet
           def mentionsParams(tpe: c.universe.Type): Boolean = tpe.exists {
             case SingleType(_, sym) => params(sym)
