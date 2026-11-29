@@ -45,7 +45,15 @@ final private class EnvironmentFixtures(val c: blackbox.Context)
           case MacroCommonsScala2(platformCommons) => Data(platformCommons.c.universe ne null)
           case _                                   => Data(false)
         }),
-        "not commons" -> Data(MacroCommonsScala2.unapply(notCommons).isDefined)
+        "not commons" -> Data(MacroCommonsScala2.unapply(notCommons).isDefined),
+        "std extensions" -> matches(std.StdExtensions.unapply(commons)),
+        "nested in platform" -> (commons match {
+          case MacroCommonsScala2(std.StdExtensions(withStd)) =>
+            val typed: MacroCommons with MacroCommonsScala2 with std.StdExtensions = withStd
+            Data(typed.IsCollection ne null)
+          case _ => Data(false)
+        }),
+        "std extensions of not commons" -> Data(std.StdExtensions.unapply(notCommons).isDefined)
       )
     )
   }
