@@ -72,10 +72,33 @@ trait UntypedMethodsScala2 extends UntypedMethods { this: MacroCommonsScala2 =>
       * existentials are removed at every level before the parameter lists are read.
       */
     private[hearth] def withoutExistentials(tpe: c.universe.Type): c.universe.Type = tpe match {
-      case ExistentialType(_, underlying) => withoutExistentials(underlying)
-      case PolyType(typeParams, result)   => c.internal.polyType(typeParams, withoutExistentials(result))
-      case MethodType(params, result)     => c.internal.methodType(params, withoutExistentials(result))
-      case other                          => other
+      // The quantified instance (`_1`) cannot be named outside the signature, so its members are read from its type
+      // (`Alg[F]#TC[T]`), which every instance's members conform to.
+      case ExistentialType(quantified, underlying) =>
+        def withoutSingleton(bound: c.universe.Type): c.universe.Type = bound match {
+          case TypeBounds(_, high) => withoutSingleton(high)
+          case RefinedType(ps, _)  =>
+            ps.filterNot(_.typeSymbol == c.mirror.staticClass("scala.Singleton")) match {
+              case List(single) => single
+              case other        => internal.refinedType(other, NoSymbol)
+            }
+          case other => other
+        }
+        // The instance is quantified either as a value (`_1.TC`) or as its singleton type (`_1.type#TC`).
+        def quantifiedInstance(prefix: c.universe.Type): Option[c.universe.Type] = prefix match {
+          case SingleType(NoPrefix, value) if quantified.contains(value) => Some(withoutSingleton(value.typeSignature))
+          case TypeRef(NoPrefix, singleton, Nil) if quantified.contains(singleton) =>
+            Some(withoutSingleton(singleton.typeSignature))
+          case _ => None
+        }
+        withoutExistentials(underlying.map {
+          case tpe @ TypeRef(prefix, member, args) =>
+            quantifiedInstance(prefix).fold(tpe: c.universe.Type)(instance => internal.typeRef(instance, member, args))
+          case other => other
+        })
+      case PolyType(typeParams, result) => c.internal.polyType(typeParams, withoutExistentials(result))
+      case MethodType(params, result)   => c.internal.methodType(params, withoutExistentials(result))
+      case other                        => other
     }
 
     /** Resolves the parameter-name -> parameter-type map for ALL value clauses of `method` as seen from `instanceTpe`.

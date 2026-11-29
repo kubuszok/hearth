@@ -88,6 +88,12 @@ final private class AnonymousInstanceFixtures(val c: blackbox.Context)
   def testAnonymousInstanceForwardToImpl[A: c.WeakTypeTag](source: c.Expr[A]): c.Expr[A] =
     testAnonymousInstanceForwardTo[A](source)
 
+  def testAnonymousInstanceForwardCastingInQuoteImpl: c.Expr[
+    hearth.examples.anonymous_instances.AlgWithTypeClassMemberAndOrdering[
+      Option
+    ] => hearth.examples.anonymous_instances.AlgWithTypeClassMemberAndOrdering[Option]
+  ] = testAnonymousInstanceForwardCastingInQuote
+
   def testAnonymousInstanceTypeMembersImpl[A: c.WeakTypeTag]: c.Expr[Data] = testAnonymousInstanceTypeMembers[A]
 
   def testAnonymousInstanceRefinedTypeMemberThroughAliasImpl: c.Expr[String] =
@@ -203,6 +209,11 @@ object AnonymousInstanceFixtures {
 
   def testAnonymousInstanceForwardTo[A](source: A): A =
     macro AnonymousInstanceFixtures.testAnonymousInstanceForwardToImpl[A]
+
+  def testAnonymousInstanceForwardCastingInQuote: hearth.examples.anonymous_instances.AlgWithTypeClassMemberAndOrdering[
+    Option
+  ] => hearth.examples.anonymous_instances.AlgWithTypeClassMemberAndOrdering[Option] =
+    macro AnonymousInstanceFixtures.testAnonymousInstanceForwardCastingInQuoteImpl
 
   def testAnonymousInstanceTypeMembers[A]: Data =
     macro AnonymousInstanceFixtures.testAnonymousInstanceTypeMembersImpl[A]

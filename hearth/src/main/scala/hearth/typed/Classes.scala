@@ -1405,15 +1405,36 @@ trait Classes { this: MacroCommons =>
 
           val overrideList = overrides.toList.map { case (untypedMethod, body) =>
             // Scala 2 hands out the parameters as untyped references (typed `Nothing`), so they are typed with the
-            // declared parameter types instead.
-            lazy val declaredParamTypes: List[??] =
-              UntypedMethod.toTyped[A](untypedMethod).totalParameters.flatMap(_.values.map(_.tpe))
-            def typedParams(params: List[UntypedExpr]): List[Expr_??] =
+            // declared parameter types instead. A generic method's are read with the override's own type parameters
+            // applied, as a body forwarding to the same method would see them; otherwise they would mention the
+            // abstract method's type parameters and not conform to what that forwarding call expects.
+            def declaredParamTypes(self: UntypedExpr, typeParams: List[UntypedType]): List[??] = {
+              val method = UntypedMethod.toTyped[A](untypedMethod) match {
+                case onInstance: Method.OnInstance => onInstance.applyUntyped(self)
+                case other                         => other
+              }
+              method match {
+                case applyTypes: Method.ApplyTypes if typeParams.nonEmpty =>
+                  val typeArgs = applyTypes.typeParams.flatten.zip(typeParams.map(_.as_??)).toMap
+                  applyTypes(typeArgs).expectations.flatMap {
+                    case MethodExpectation.NeedsValues(parameters) => parameters.flatMap(_.values.map(_.tpe))
+                    case _                                         => Nil
+                  }
+                case _ => method.totalParameters.flatMap(_.values.map(_.tpe))
+              }
+            }
+            def typedParams(
+                self: UntypedExpr,
+                params: List[UntypedExpr],
+                typeParams: List[UntypedType]
+            ): List[Expr_??] = {
+              lazy val declared = declaredParamTypes(self, typeParams)
               params.zipWithIndex.map { case (param, idx) =>
                 val typed = param.as_??
                 if (!(typed.Underlying =:= Type.of[Nothing])) typed
-                else declaredParamTypes.lift(idx).fold(typed)(tpe => UntypedExpr.as_??(param, tpe.Underlying.asUntyped))
+                else declared.lift(idx).fold(typed)(tpe => UntypedExpr.as_??(param, tpe.Underlying.asUntyped))
               }
+            }
             UntypedType.UntypedOverride(
               untypedMethod,
               // The platform tree generator supplies the return type and type parameters resolved against the
@@ -1429,7 +1450,7 @@ trait Classes { this: MacroCommons =>
                 val ctx = OverrideContext(
                   self = selfExpr.as_??,
                   method = untypedMethod,
-                  parameters = typedParams(params),
+                  parameters = typedParams(selfExpr, params, typeParams),
                   returnType = returnTpe.as_??,
                   typeParameters = typeParams.map(_.as_??),
                   returnsThisType = returnsThisType

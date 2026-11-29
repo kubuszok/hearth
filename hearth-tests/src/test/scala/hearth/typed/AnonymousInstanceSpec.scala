@@ -676,6 +676,13 @@ final class AnonymousInstanceSpec extends MacroSuite {
             "aa|bbb"
         }
 
+        test("a forwarding body casting its arguments to the expected types compiles for a type-constructor member") {
+          import examples.anonymous_instances.AlgWithTypeClassMemberAndOrdering
+          val forwarding = testAnonymousInstanceForwardCastingInQuote(AlgWithTypeClassMemberAndOrdering.ofOrdering)
+          implicit val intTypeClass: forwarding.TC[Int] = Ordering.Int.asInstanceOf[forwarding.TC[Int]]
+          (forwarding.a(1).toString + "|" + forwarding.b(2).toString) <==> "Some(a:1)|Some(b:2)"
+        }
+
         test("parameters whose type is an abstract type-constructor member are listed") {
           testAnonymousInstanceOverriddenParameters[
             examples.anonymous_instances.AlgWithTypeClassMemberAndOrdering[Option]
