@@ -241,6 +241,17 @@ trait UntypedTypes { this: MacroCommons =>
       */
     final def isContextFunction(instanceTpe: UntypedType): Boolean = contextFunctionComponents(instanceTpe).isDefined
 
+    /** Whether the type is a Scala 3 polymorphic function type: `[A] => A => List[A]`, `[A, B <: A] => (A, B) => B`,
+      * `[A] => A ?=> List[A]`, ... (a refinement `PolyFunction { def apply[A](...): ... }`). Always `false` on Scala 2
+      * (which has no polymorphic functions).
+      *
+      * A polymorphic function type is not a function type ([[isFunction]] is `false`); its `apply` is listed among its
+      * methods (`UntypedMethod.methods`), with its type parameters and value parameters.
+      *
+      * @since 0.4.6
+      */
+    def isPolyFunction(instanceTpe: UntypedType): Boolean = false
+
     /** Whether the given member of the given union type has to be discriminated with a user-provided
       * `scala.reflect.TypeTest[Union, Member]` rather than a runtime class test (Scala 3-only).
       *
@@ -702,6 +713,7 @@ trait UntypedTypes { this: MacroCommons =>
     def isUnionType: Boolean = UntypedType.isUnionType(untyped)
     def isFunction: Boolean = UntypedType.isFunction(untyped)
     def isContextFunction: Boolean = UntypedType.isContextFunction(untyped)
+    def isPolyFunction: Boolean = UntypedType.isPolyFunction(untyped)
     def functionComponents: Option[(List[UntypedType], UntypedType)] = UntypedType.functionComponents(untyped)
     def contextFunctionComponents: Option[(List[UntypedType], UntypedType)] =
       UntypedType.contextFunctionComponents(untyped)

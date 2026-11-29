@@ -491,6 +491,7 @@ The `Method` API has a layered architecture with platform-specific untyped code 
 - Lambda parameters tracked via `Map[Symbol, Lambda.Param]` so `Ident` references become `ParamRef`
 - Scala 3: handles `Flags.ExtensionMethod` where receiver is first value argument (context functions)
 - Types are widened on both platforms to avoid singleton types (`p.type`)
+- Scala 3 polymorphic lambdas are a `Lambda` with `typeParams` (set after construction, like `contextual`, to stay binary compatible - no new node): before 3.10 they are an anonymous `PolyFunction` class (`dstrPolyLambdaApply`), since 3.10 a type-param-only closure returning a closure (merged in `dstrLambda`). Calls `f[A](a)` resolve to the synthesized `PolyFunctionApply` (`UntypedMethodsScala3`, listed by `unsortedMethods` for poly function types, always with a `[A](x$1: A): R` signature); 3.10's `f.apply[A].apply(a)` is flattened in `dstrFlattenCall`. `UntypedType.polyFunctionSignature` normalizes both refinement shapes (also used by `Type.plainPrint`)
 
 **Test infrastructure:**
 - `hearth-tests/src/main/scala/hearth/typed/DestructuredExprsFixturesImpl.scala` — shared fixtures

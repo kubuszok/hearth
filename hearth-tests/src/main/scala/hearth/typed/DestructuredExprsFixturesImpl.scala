@@ -409,6 +409,57 @@ trait DestructuredExprsFixturesImpl { this: MacroCommons =>
       )
     }))
 
+  /** Renders lambdas with their type parameters, and marks the types that refer to the enclosing lambdas' type
+    * parameters, so that a polymorphic lambda can be compared across its compiler representations.
+    */
+  def testParsePolymorphic[A: Type](expr: Expr[A]): Expr[Data] = {
+    def renderType(tpe: ??, typeParams: List[DestructuredExpr.Lambda.TypeParam]): Data =
+      typeParams.find(_.tpe.Underlying =:= tpe.Underlying) match {
+        case Some(typeParam) => Data(s"<type parameter ${typeParam.name}>")
+        case None            => Data(tpe.plainPrint)
+      }
+    def render(node: DestructuredExpr, typeParams: List[DestructuredExpr.Lambda.TypeParam]): Data = node match {
+      case lam: DestructuredExpr.Lambda =>
+        val nested = typeParams ++ lam.typeParams
+        Data.map(
+          "node" -> Data("Lambda"),
+          "type" -> Data(lam.tpe.plainPrint),
+          "isPolymorphic" -> Data(lam.isPolymorphic),
+          "typeParams" -> Data(lam.typeParams.map { tp =>
+            Data.map(
+              "name" -> Data(tp.name),
+              "lowerBound" -> Data(tp.lowerBound.plainPrint),
+              "upperBound" -> Data(tp.upperBound.plainPrint),
+              "plainPrint" -> Data(tp.plainPrint)
+            )
+          }),
+          "params" -> Data(lam.params.map(p => Data.map("name" -> Data(p.name), "type" -> renderType(p.tpe, nested)))),
+          "contextual" -> Data(lam.isContextual),
+          "body" -> render(lam.body, nested)
+        )
+      case mc: DestructuredExpr.MethodCall =>
+        Data.map(
+          "node" -> Data("MethodCall"),
+          "name" -> Data(mc.method.name),
+          "type" -> renderType(mc.tpe, typeParams),
+          "applied" -> Data(mc.applied.map {
+            case ai: DestructuredExpr.MethodCall.AppliedInstance => Data.map("Instance" -> render(ai.value, typeParams))
+            case at: DestructuredExpr.MethodCall.AppliedTypes    =>
+              Data.map("Types" -> Data(at.typeArgs.map(renderType(_, typeParams))))
+            case av: DestructuredExpr.MethodCall.AppliedValues =>
+              Data.map("Values" -> Data(av.args.map(render(_, typeParams))))
+          }),
+          "receiver" -> mc.receiver.fold(Data("<none>"))(render(_, typeParams))
+        )
+      case ref: DestructuredExpr.Lambda.ParamRef =>
+        Data.map("node" -> Data("ParamRef"), "name" -> Data(ref.param.name), "type" -> renderType(ref.tpe, typeParams))
+      case va: DestructuredExpr.Varargs =>
+        Data.map("node" -> Data("Varargs"), "elements" -> Data(va.elements.map(render(_, typeParams))))
+      case other => Data.map("node" -> Data(nodeKind(other)), "plainPrint" -> Data(other.plainPrint))
+    }
+    Expr(render(DestructuredExpr.parse(expr), Nil))
+  }
+
   private def relativeLine(position: Option[Position], rootLine: Option[Int]): Data =
     (position, rootLine) match {
       case (Some(pos), Some(root)) => Data(pos.line - root)

@@ -2582,7 +2582,8 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
       final class AppliedValues private[hearth] (val args: List[DestructuredExpr]) extends Applied
     }
 
-    /** A lambda expression: `(params) => body`.
+    /** A lambda expression: `(params) => body`, or a Scala 3 polymorphic lambda: `[A] => (a: A) => body` (see
+      * [[typeParams]]).
       *
       * @since 0.4.0
       */
@@ -2595,6 +2596,24 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
 
       // Set by the platform parser after construction: a new constructor parameter would break binary compatibility.
       private[hearth] var contextual: Boolean = false
+      private[hearth] var typeParameters: List[Lambda.TypeParam] = Nil
+
+      /** Type parameters of a polymorphic lambda (`[A, B <: A] => (a: A, b: B) => body`, Scala 3 only), empty for any
+        * other lambda.
+        *
+        * A polymorphic lambda is parsed into the same node on every Scala 3 version (before 3.10 the compiler
+        * represents it as an anonymous `PolyFunction` subclass, since 3.10 as a closure returning a closure): its
+        * [[tpe]] is the polymorphic function type, [[params]] are its value parameters and [[body]] is its body.
+        *
+        * @since 0.4.6
+        */
+      def typeParams: List[Lambda.TypeParam] = typeParameters
+
+      /** Whether this is a polymorphic lambda: `[A] => (a: A) => body` (Scala 3 only).
+        *
+        * @since 0.4.6
+        */
+      def isPolymorphic: Boolean = typeParameters.nonEmpty
 
       /** Whether this is a context function literal (`(ctx: Ctx) ?=> body`, Scala 3 only).
         *
@@ -2616,12 +2635,43 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
 
       def toUntypedExpr: UntypedExpr = rebuild()
       def plainPrint: String = {
+        val tps = if (typeParameters.isEmpty) "" else typeParameters.map(_.plainPrint).mkString("[", ", ", "] => ")
         val ps = params.map(p => s"${p.name}: ${p.tpe.plainPrint}").mkString(", ")
         val arrow = if (contextual) "?=>" else "=>"
-        s"($ps) $arrow ${body.plainPrint}"
+        s"$tps($ps) $arrow ${body.plainPrint}"
       }
     }
     object Lambda {
+
+      /** A type parameter of a polymorphic lambda (see [[Lambda.typeParams]]).
+        *
+        * @since 0.4.6
+        *
+        * @param name
+        *   the source name of the type parameter
+        * @param tpe
+        *   the type parameter itself, as the types in the lambda's body refer to it: e.g. the type argument of
+        *   `List.apply[A]` in `[A] => (a: A) => List(a)` is `=:=` to it. It is only valid within the lambda, so it must
+        *   not end up in code generated outside of it
+        * @param lowerBound
+        *   `Nothing` unless declared (`[A >: Lower]`)
+        * @param upperBound
+        *   `Any` unless declared (`[A <: Upper]`)
+        */
+      final class TypeParam private[hearth] (
+          val name: String,
+          val tpe: ??,
+          val lowerBound: ??,
+          val upperBound: ??
+      ) {
+
+        /** As declared in sources: `A`, `A <: Upper`, `A >: Lower <: Upper`. */
+        def plainPrint: String = {
+          val lower = if (lowerBound.Underlying =:= Type.of[Nothing]) "" else s" >: ${lowerBound.plainPrint}"
+          val upper = if (upperBound.Underlying =:= Type.of[Any]) "" else s" <: ${upperBound.plainPrint}"
+          name + lower + upper
+        }
+      }
 
       /** A lambda parameter.
         *

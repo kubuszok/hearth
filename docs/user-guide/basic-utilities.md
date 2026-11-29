@@ -480,6 +480,7 @@ Return `Some(expr)` to override the printing for that type, or `None` to use the
 | `Type.isNamedTuple[MyType]`          | `Type[MyType].isNamedTuple`          | `true` for named tuples (Scala 3.7+ only; always `false` otherwise)     |
 | `Type.isFunction[MyType]`            | `Type[MyType].isFunction`            | `true` for `FunctionN` types, also classes extending them (since 0.4.4) |
 | `Type.isContextFunction[MyType]`     | `Type[MyType].isContextFunction`     | `true` for `A ?=> B` (Scala 3 only; always `false` on 2) (since 0.4.4)  |
+| `Type.isPolyFunction[MyType]`        | `Type[MyType].isPolyFunction`        | `true` for `[A] => A => B` (Scala 3 only; always `false` on 2) (0.4.6)  |
 |                                      |                                      | **Class types**                                                         |
 | `Type.isClass[MyClass]`              | `Type[MyClass].isClass`              | `true` for classes                                                      |
 | `Type.notJvmBuiltInClass[MyClass]`   | `Type[MyClass].notJvmBuiltInClass`   | `true` when `isClass && !isJvmBuiltIn`                                  |
@@ -606,6 +607,35 @@ is always `None` on Scala 2. Prefer these (and `isFunction`) over checks like `T
         params.map(_.plainPrint) // List("scala.Int", "java.lang.String")
         result.plainPrint        // "scala.Boolean"
       case None => // not a function
+    }
+    ```
+
+**Polymorphic function types** (Scala 3 only, since 0.4.6):
+
+`Type.isPolyFunction[A]` recognizes polymorphic function types (`[A] => A => List[A]`, `[A, B <: A] => (A, B) => B`,
+`[A] => A ?=> List[A]`). They are not function types (`isFunction` is `false`), and the compiler represents them as a
+refinement `PolyFunction { def apply... }` - which Scala 3.10 changed (from `def apply[A](x: A): List[A]` to
+`def apply[A]: A => List[A]`). Hearth hides that difference, so the same code works on every Scala 3 version:
+
+- `plainPrint`/`prettyPrint` print them as in sources: `[A <: scala.AnyVal, B] => (A, B) => scala.collection.immutable.List[B]`
+  (bounds only when declared, also when nested: `scala.Option[[A] => A => A]`), `fqcn` is `"scala.PolyFunction"` and
+  `shortName` is `"PolyFunction"`;
+- their `apply` is listed among their methods, always with the type parameters and the value parameters as separate
+  steps (`OnInstance`, `ApplyTypes`, `ApplyValues`, value parameters named `x$1`, `x$2`, ...). That is also how
+  a polymorphic function type is decomposed: the `NeedsTypes` expectation lists its type parameters (with bounds), the
+  value parameters' types and the result type are resolved once type arguments are applied. Calling it with `fold`
+  emits the call the way the compiler would.
+
+!!! example "Calling a polymorphic function"
+
+    ```scala
+    // f: Expr[[A] => A => List[A]]
+    Type[F].methods.find(_.name == "apply").map { apply =>
+      apply.fold(
+        onInstance = _ => f.as_??,
+        onTypes = at => at.typeParams.flatten.map(_ -> Type.of[Int].as_??).toMap,
+        onValues = av => av.parameters.flatten.map { case (name, _) => name -> Expr(1).as_?? }.toMap
+      ) // Right(f.apply[Int](1))
     }
     ```
 
@@ -3130,7 +3160,7 @@ inlined body). Constructor calls (`new Foo(args)`) are parsed as `MethodCall` wi
 | Node                | Description                                             | Key fields                                                       |
 |---------------------|---------------------------------------------------------|------------------------------------------------------------------|
 | `MethodCall`        | A resolved method/field call                            | `method: Method`, `applied: List[Applied]`                       |
-| `Lambda`            | A lambda expression                                     | `params: List[Lambda.Param]`, `body: DestructuredExpr`           |
+| `Lambda`            | A lambda expression (also a polymorphic one)            | `params: List[Lambda.Param]`, `body: DestructuredExpr`           |
 | `Lambda.ParamRef`   | Reference to a lambda parameter                         | `param: Lambda.Param`                                            |
 | `Literal`           | A constant value: `42`, `"hello"`, `true`, `null`       | `value: Any`                                                     |
 | `Singleton`         | A module/companion reference: `None`, `Nil`             | `name: String`                                                   |
@@ -3205,6 +3235,20 @@ When a DSL takes a context function (`inline selector: Ctx ?=> A => B`), Scala 3
 contextual lambda (`Lambda.isContextual`) or in a block binding the resolved `given` to a synthetic `val`.
 `DestructuredExpr.skipContextualWrappers(node)` peels both (and is a no-op for anything else, including all of
 Scala 2), leaving the lambda the user actually wrote.
+
+### Polymorphic Lambdas
+
+A Scala 3 polymorphic lambda `[A, B <: AnyVal] => (a: A, b: B) => body` is a `Lambda` too, whose `typeParams` are
+not empty (`isPolymorphic`). Each `Lambda.TypeParam` has a `name`, `lowerBound`/`upperBound` (`Nothing`/`Any` unless
+declared) and `tpe` - the type parameter as the body refers to it, so e.g. the type argument of `List.apply[A]` in
+`[A] => (a: A) => List(a)` is `=:=` to it (it is only valid within the lambda). The lambda's `tpe` is the polymorphic
+function type, `params` are its value parameters and `body` its body.
+
+A call of a polymorphic function value (`f[Int](1)`, or `f(1)` with inferred type arguments) is a `MethodCall` of its
+`apply` with the receiver `f`, `AppliedTypes` and `AppliedValues`.
+
+The compiler represents both differently before Scala 3.10 (an anonymous `PolyFunction` subclass, `f.apply[Int](1)`)
+and since (a closure returning a closure, `f.apply[Int].apply(1)`): Hearth parses all of them into the same nodes.
 
 ### Block-shaped DSLs: Local Bindings
 
