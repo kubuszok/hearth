@@ -187,6 +187,51 @@ final class ClassesScala3Spec extends MacroSuite {
       }
     }
 
+    group("CaseClass[A] of a recursive type alias of a tuple") {
+      import ClassesFixtures.{testCaseClassRebuild, testClassViewKind}
+      import TypesFixtures.{testComparisons, testNamesPrinters}
+      import examples.recursivetuples.{RecursiveChain, RecursiveTuple}
+
+      test("a recursive alias of a TupleN is a case class, whose field mentions the alias") {
+        testClassViewKind[RecursiveTuple] <==> "CaseClass"
+        testCaseClassRebuild[RecursiveTuple]((1, Some((2, Some((3, None)))))) <==> Data.map(
+          "primaryConstructor" -> Data(
+            "(_1: scala.Int, _2: scala.Option[hearth.examples.recursivetuples.RecursiveTuple])"
+          ),
+          "caseFields" -> Data("(_1: scala.Int, _2: scala.Option[hearth.examples.recursivetuples.RecursiveTuple])"),
+          "fieldValues" -> Data("_1=1, _2=Some((2,Some((3,None))))"),
+          "constructedEqualsExpected" -> Data(true)
+        )
+      }
+
+      test("a recursive alias of a *: chain is a case class, whose field mentions the alias") {
+        testClassViewKind[RecursiveChain] <==> "CaseClass"
+        testCaseClassRebuild[RecursiveChain](1 *: List(2 *: Nil *: EmptyTuple) *: EmptyTuple) <==> Data.map(
+          "primaryConstructor" -> Data(
+            "(_1: scala.Int, _2: scala.collection.immutable.List[hearth.examples.recursivetuples.RecursiveChain])"
+          ),
+          "caseFields" -> Data(
+            "(_1: scala.Int, _2: scala.collection.immutable.List[hearth.examples.recursivetuples.RecursiveChain])"
+          ),
+          "fieldValues" -> Data("_1=1, _2=List((2,List()))"),
+          "constructedEqualsExpected" -> Data(true)
+        )
+      }
+
+      test("a recursive alias keeps its name and is the same type as the tuple it stands for") {
+        testNamesPrinters[RecursiveTuple] <==> Data.map(
+          "Type.shortName" -> Data("RecursiveTuple"),
+          "Type.fqcn" -> Data("hearth.examples.recursivetuples.RecursiveTuple"),
+          "Type.plainPrint" -> Data("hearth.examples.recursivetuples.RecursiveTuple"),
+          "Type.prettyPrint" -> Data("hearth.examples.recursivetuples.RecursiveTuple")
+        )
+        testComparisons[RecursiveTuple, (Int, Option[RecursiveTuple])] <==> Data.map(
+          "<:<" -> Data(true),
+          "=:=" -> Data(true)
+        )
+      }
+    }
+
     test("Enum[A].{matchOn and parMatchOn} should match on the Scala 3 enum") {
       import ClassesFixtures.testEnumMatchOnAndParMatchOn
 

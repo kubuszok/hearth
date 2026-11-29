@@ -539,6 +539,49 @@ trait ClassesFixturesImpl { this: MacroCommons =>
     }
   }
 
+  /** Rebuilds `expected` with `NamedTuple.construct`, passing it the elements of `expected` (a named tuple is its value
+    * tuple at runtime), then reads every element back from the rebuilt value.
+    */
+  @scala.annotation.nowarn("msg=is never used")
+  def testNamedTupleRebuild[A: Type](expected: Expr[A]): Expr[Data] = {
+    implicit val StringType: Type[String] = stringType
+    implicit val IntType: Type[Int] = intType
+    implicit val ProductType: Type[Product] = productType
+    NamedTuple.parse[A].toOption.fold(Expr(Data("<no named tuple>"))) { namedTuple =>
+      val fields = namedTuple.fields.map { case (name, tpe) => s"$name: ${tpe.plainPrint}" }.mkString("(", ", ", ")")
+      def element(tuple: Expr[A], index: Int): Expr[Any] = {
+        val indexExpr = Expr(index)
+        Expr.quote(Expr.splice(tuple).asInstanceOf[Product].productElement(Expr.splice(indexExpr)))
+      }
+      val makeArgument: Parameter => MIO[Expr_??] = param => {
+        import param.tpe.Underlying as Field
+        val value = element(expected, param.index)
+        MIO.pure(Expr.quote(Expr.splice(value).asInstanceOf[Field]).as_??)
+      }
+      namedTuple.construct(CaseClass.ConstructField[MIO](makeArgument)).unsafe.runSync._2 match {
+        case Right(Some(constructed)) =>
+          val fieldValues = namedTuple.fields.zipWithIndex
+            .map { case ((name, _), index) =>
+              val nameExpr = Expr(name)
+              val value = element(constructed, index)
+              Expr.quote(Expr.splice(nameExpr) + "=" + Expr.splice(value).toString)
+            }
+            .reduceOption((acc, part) => Expr.quote(Expr.splice(acc) + ", " + Expr.splice(part)))
+            .getOrElse(Expr("<no fields>"))
+          val fieldsExpr = Expr(fields)
+          Expr.quote {
+            Data.map(
+              "fields" -> Data(Expr.splice(fieldsExpr)),
+              "fieldValues" -> Data(Expr.splice(fieldValues)),
+              "constructedEqualsExpected" -> Data(Expr.splice(constructed) == Expr.splice(expected))
+            )
+          }
+        case Right(None)  => Expr(Data("<not constructible>"))
+        case Left(errors) => Expr(Data(s"<failed: ${errors.mkString(", ")}>"))
+      }
+    }
+  }
+
   /** The singleton children of `A`, as `Enum` lists them, referenced in the generated code. */
   def testEnumChildrenSingletonsRoundTrip[A: Type]: Expr[String] = {
     implicit val StringType: Type[String] = stringType

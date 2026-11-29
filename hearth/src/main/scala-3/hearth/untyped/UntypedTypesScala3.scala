@@ -15,6 +15,30 @@ trait UntypedTypesScala3 extends UntypedTypes { this: MacroCommonsScala3 =>
 
     object platformSpecific {
 
+      /** `dealias` cannot see through a recursive alias (`type R = (Int, Option[R])`): it stays the alias' `TypeRef`.
+        * Here it is unfolded one step, to `(Int, Option[R])`, with the recursive mention kept as the alias - an
+        * ordinary type (`translucentSuperType` would leave it as a compiler-internal `LazyRef`, which has no source
+        * representation).
+        */
+      def unfoldRecursiveAlias(tpe: TypeRepr): Option[TypeRepr] = tpe.dealias match {
+        case alias: TypeRef if alias.typeSymbol.isAliasType && !alias.isOpaqueAlias =>
+          val aliasSymbol = alias.typeSymbol
+          def restoreAlias(t: TypeRepr): TypeRepr = t match {
+            case _: TypeRef                               => t
+            case AppliedType(tycon, args)                 => tycon.appliedTo(args.map(restoreAlias))
+            case AndType(left, right)                     => AndType(restoreAlias(left), restoreAlias(right))
+            case OrType(left, right)                      => OrType(restoreAlias(left), restoreAlias(right))
+            case other if other.typeSymbol == aliasSymbol => alias
+            case other                                    => other
+          }
+          // The compiler's `=:=`, as `isSameAs` dealiases with this method.
+          Some(restoreAlias(alias.translucentSuperType.dealias)).filter(quotes.reflect.TypeReprMethods.=:=(_)(alias))
+        case _ => None
+      }
+
+      /** `dealias` that also unfolds a recursive alias, see [[unfoldRecursiveAlias]]. */
+      def dealiasRecursive(tpe: TypeRepr): TypeRepr = unfoldRecursiveAlias(tpe).getOrElse(tpe.dealias)
+
       def subtypeName(subtype: Symbol): String = {
         val name = subtype.name
         if name.endsWith('$'.toString) then name.dropRight(1) else name
@@ -273,11 +297,8 @@ trait UntypedTypesScala3 extends UntypedTypes { this: MacroCommonsScala3 =>
     private lazy val tupleConsSymbol: Symbol = Symbol.requiredClass("scala.*:")
 
     override private[hearth] def genericTupleElements(instanceTpe: UntypedType): Option[List[UntypedType]] = {
-      // `simplified` reduces match types (`Tuple.Concat[...]`); a recursive alias is not unfolded by `dealias` alone.
-      def unfold(tpe: TypeRepr): TypeRepr = tpe.dealias.simplified.dealias match {
-        case ref: TypeRef if ref.typeSymbol.isAliasType => ref.translucentSuperType.dealias
-        case other                                      => other
-      }
+      // `simplified` reduces match types (`Tuple.Concat[...]`).
+      def unfold(tpe: TypeRepr): TypeRepr = dealiasRecursive(tpe.dealias.simplified)
       def elements(tpe: TypeRepr): Option[List[TypeRepr]] = unfold(tpe) match {
         case AppliedType(tycon, List(head, tail)) if tycon.typeSymbol == tupleConsSymbol =>
           elements(tail).map(head :: _)
@@ -305,7 +326,7 @@ trait UntypedTypesScala3 extends UntypedTypes { this: MacroCommonsScala3 =>
     override def isNamedTuple(instanceTpe: UntypedType): Boolean =
       namedTupleTypeSymbol.exists { ntSym =>
         // `NamedTuple` is opaque, so dealiasing a `type Person = (name: String, age: Int)` stops at `NamedTuple[N, V]`.
-        val dealiased = instanceTpe.dealias
+        val dealiased = dealiasRecursive(instanceTpe)
         dealiased.typeSymbol == ntSym || (dealiased match {
           case AppliedType(tycon, _) => tycon.typeSymbol == ntSym
           case _                     => false
@@ -335,7 +356,7 @@ trait UntypedTypesScala3 extends UntypedTypes { this: MacroCommonsScala3 =>
         case None       => ()
       }
       val orig = instanceTpe.typeSymbol
-      val dealiased = instanceTpe.dealias.typeSymbol
+      val dealiased = dealiasRecursive(instanceTpe).typeSymbol
       if dealiased != orig && !dealiased.isNoSymbol && dealiased.isClassDef && !dealiased.flags.is(Flags.Module)
       then dealiased
       else orig
@@ -970,8 +991,8 @@ trait UntypedTypesScala3 extends UntypedTypes { this: MacroCommonsScala3 =>
     override def isSameAs(a: UntypedType, b: UntypedType): Boolean = {
       if a eq b then return true
       // dealias is cheap - it just follows the alias chain
-      val ad = a.dealias
-      val bd = b.dealias
+      val ad = dealiasRecursive(a)
+      val bd = dealiasRecursive(b)
       if ad eq bd then return true
       val adSym = ad.typeSymbol
       val bdSym = bd.typeSymbol

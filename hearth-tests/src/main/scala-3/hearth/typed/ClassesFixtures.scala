@@ -199,6 +199,10 @@ object ClassesFixtures {
   private def testCaseClassRebuildImpl[A: Type](expected: Expr[A])(using q: Quotes): Expr[Data] =
     new ClassesFixtures(q).testCaseClassRebuild[A](expected)
 
+  inline def testNamedTupleRebuild[A](inline expected: A): Data = ${ testNamedTupleRebuildImpl[A]('expected) }
+  private def testNamedTupleRebuildImpl[A: Type](expected: Expr[A])(using q: Quotes): Expr[Data] =
+    new ClassesFixtures(q).testNamedTupleRebuild[A](expected)
+
   inline def testSingletonRoundTrip[A]: String = ${ testSingletonRoundTripImpl[A] }
   private def testSingletonRoundTripImpl[A: Type](using q: Quotes): Expr[String] =
     new ClassesFixtures(q).testSingletonRoundTrip[A]
