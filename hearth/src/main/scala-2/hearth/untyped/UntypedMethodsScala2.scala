@@ -73,6 +73,14 @@ trait UntypedMethodsScala2 extends UntypedMethods { this: MacroCommonsScala2 =>
     private[hearth] def resolveTypesByParamName(
         instanceTpe: UntypedType,
         method: UntypedMethod
+    ): Map[String, c.universe.Type] = method.parametersOfUninferredDef match {
+      case Some(paramss) => paramss.flatten.map(param => symbolName(param) -> param.typeSignature).toMap
+      case None          => resolveTypesByParamNameFromSignature(instanceTpe, method)
+    }
+
+    private def resolveTypesByParamNameFromSignature(
+        instanceTpe: UntypedType,
+        method: UntypedMethod
     ): Map[String, c.universe.Type] = {
       val rawSig = method.symbol.asMethod.typeSignatureIn(instanceTpe)
       val sig = rawSig match {
@@ -195,9 +203,14 @@ trait UntypedMethodsScala2 extends UntypedMethods { this: MacroCommonsScala2 =>
     // only because the value was listed among the members.
     private lazy val isValueAccessor: Boolean = symbol.isMethod && (symbol.asMethod.isGetter || symbol.isLazy)
 
+    // The same for a def declared without a result type: its signature is complete only once its body is typed. Its
+    // parameters are taken from its definition instead, and its result type is read only when someone asks for it.
+    private[hearth] lazy val parametersOfUninferredDef: Option[List[List[Symbol]]] =
+      if (isValueAccessor) None else UntypedMethod.parametersOfUninferredDef(symbol)
+
     override lazy val typeParameters: UntypedTypeParameters =
       if (!symbol.isMethod) Nil
-      else if (isValueAccessor) List(Nil)
+      else if (isValueAccessor || parametersOfUninferredDef.isDefined) List(Nil)
       else List(symbol.asMethod.typeParams)
 
     override def unsafeApplyWithTypes(instanceTpe: UntypedType)(
@@ -249,12 +262,13 @@ trait UntypedMethodsScala2 extends UntypedMethods { this: MacroCommonsScala2 =>
 
       // A parameter typed with an inner class of the instance's type makes `typeSignatureIn` existentially quantify
       // over the instance (`((b: _1.Box)(t: b.T)Int) forSome { val _1 }`), and `paramLists` of that is empty.
-      val rawParamLists =
+      val rawParamLists = parametersOfUninferredDef.getOrElse {
         if (symbol.isMethod) symbol.asMethod.typeSignatureIn(instanceTpe) match {
           case ExistentialType(_, underlying) => underlying.paramLists
           case signature                      => signature.paramLists
         }
         else Nil
+      }
 
       if (rawParamLists.isEmpty) return List(paramLists)
 
@@ -292,7 +306,9 @@ trait UntypedMethodsScala2 extends UntypedMethods { this: MacroCommonsScala2 =>
 
     override lazy val parameters: UntypedParameters = {
       val paramss =
-        if (symbol.isMethod && !isValueAccessor) symbol.asMethod.paramLists else Nil
+        parametersOfUninferredDef.getOrElse {
+          if (symbol.isMethod && !isValueAccessor) symbol.asMethod.paramLists else Nil
+        }
       val indices = paramss.flatten.zipWithIndex.toMap
       paramss
         .map(inner =>
@@ -487,6 +503,51 @@ trait UntypedMethodsScala2 extends UntypedMethods { this: MacroCommonsScala2 =>
   }
 
   object UntypedMethod extends UntypedMethodModule {
+
+    /** Parameters of a def declared without a result type and not typed yet, created from its definition in an
+      * enclosing class, so that listing the def does not complete its signature (typing its body). `None` when the def
+      * is not such a def, or when its parameters need more than typing their types at the call site (type parameters, a
+      * parameter type depending on another parameter), and then the signature is completed as before. The parameters
+      * have no defaults, since the compiler creates the default getters while completing the signature.
+      */
+    private[hearth] def parametersOfUninferredDef(method: Symbol): Option[List[List[Symbol]]] = {
+      val internalMethod = method.asInstanceOf[scala.reflect.internal.Symbols#Symbol]
+      if (!method.isMethod || method.isConstructor || internalMethod.rawInfo.isComplete || isBeingTyped(method)) None
+      else
+        Environment.enclosingDefinitions.iterator
+          .collect { case (template: Template, owner) if owner == method.owner => template.body }
+          .flatten
+          .collectFirst { case definition: DefDef if definition.symbol == method => definition }
+          .filter(definition => definition.tpt.isEmpty && definition.tparams.isEmpty)
+          .flatMap { definition =>
+            val paramss = definition.vparamss.map(_.map(parameterOfUninferredDef(method, _)))
+            if (paramss.flatten.forall(_.isDefined)) Some(paramss.map(_.flatten)) else None
+          }
+    }
+
+    private def parameterOfUninferredDef(method: Symbol, param: ValDef): Option[Symbol] = {
+      val (wrapper, underlying) = param.tpt match {
+        case AppliedTypeTree(Select(_, name), List(arg)) if name == definitions.ByNameParamClass.name =>
+          (Some(definitions.ByNameParamClass), arg)
+        case AppliedTypeTree(Select(_, name), List(arg)) if name == definitions.RepeatedParamClass.name =>
+          (Some(definitions.RepeatedParamClass), arg)
+        case tpt => (None, tpt)
+      }
+      scala.util
+        .Try(c.typecheck(underlying.duplicate, c.TYPEmode, silent = true))
+        .toOption
+        .flatMap(typed => Option(typed.tpe))
+        .filter(tpe => tpe != NoType && !tpe.asInstanceOf[scala.reflect.internal.Types#Type].isErroneous)
+        .map { tpe =>
+          val isByName = wrapper.contains(definitions.ByNameParamClass)
+          val flags =
+            if (param.mods.hasFlag(Flag.IMPLICIT)) Flag.PARAM | Flag.IMPLICIT
+            else if (isByName) Flag.PARAM | Flag.BYNAMEPARAM
+            else Flag.PARAM
+          val symbol = c.internal.newTermSymbol(method, param.name, param.pos, flags)
+          c.internal.setInfo(symbol, wrapper.fold(tpe)(cls => appliedType(cls, tpe)))
+        }
+    }
 
     private val declarationsByOwner = scala.collection.mutable.Map.empty[Symbol, Map[Symbol, Int]]
     override protected def declarationIndex(method: UntypedMethod): Int = {

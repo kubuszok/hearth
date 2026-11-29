@@ -230,7 +230,7 @@ trait EnvironmentsScala2 extends Environments { this: MacroCommonsScala2 =>
     // A class or method typechecked by `c.typecheck` (or a toolbox) is not a part of `c.enclosingUnit`, but the typer
     // contexts the macro is expanded in still hold its definition. The public macro API only exposes the closest
     // enclosing class and method, so we read the contexts through the compiler's own `Context`.
-    private lazy val enclosingDefinitions: List[(c.Tree, c.Symbol)] = scala.util
+    private[hearth] lazy val enclosingDefinitions: List[(c.Tree, c.Symbol)] = scala.util
       .Try {
         val macroContext = c.asInstanceOf[scala.reflect.macros.contexts.Context]
         val noContext = macroContext.universe.analyzer.NoContext
@@ -285,19 +285,34 @@ trait EnvironmentsScala2 extends Environments { this: MacroCommonsScala2 =>
             name = definition.name.decodedName.toString.trim,
             position = Option(definition.pos).filter(_ != NoPosition),
             isBeingTyped = isBeingTyped(definition),
-            // Expanding the macros of the right-hand side is what inferring the member's type would do (and could lead
-            // back to this very expansion). A copy is typed because the compiler types the original tree later.
-            computeUnexpandedType = () =>
-              if (definition.rhs.isEmpty) None
-              else
-                scala.util
-                  .Try(c.typecheck(definition.rhs.duplicate, withMacrosDisabled = true, silent = true))
-                  .toOption
-                  .flatMap(typed => Option(typed.tpe))
-                  .filter(tpe => tpe != NoType && !tpe.asInstanceOf[scala.reflect.internal.Types#Type].isErroneous)
-                  .map(tpe => UntypedType.as_??(tpe.widen))
+            computeUnexpandedType = () => if (definition.rhs.isEmpty) None else unexpandedTypeOf(definition)
           )
       }
+    }
+
+    // Expanding the macros of the right-hand side is what inferring the member's type would do (and could lead back to
+    // this very expansion). Copies are typed because the compiler types the original trees later. The right-hand side
+    // of a def with parameters refers to them, so it is typed as the body of a local def with the same parameters.
+    private def unexpandedTypeOf(definition: c.universe.ValOrDefDef): Option[??] = {
+      import c.universe.{Position as _, *}
+      def isUsable(tpe: c.Type): Boolean =
+        tpe != null && tpe != NoType && !tpe.asInstanceOf[scala.reflect.internal.Types#Type].isErroneous
+      def typecheck(tree: Tree): Option[Tree] =
+        scala.util.Try(c.typecheck(tree, withMacrosDisabled = true, silent = true)).toOption.filter(_.nonEmpty)
+      val unexpanded: Option[c.Type] = definition match {
+        case method: DefDef if method.vparamss.nonEmpty && method.tparams.isEmpty =>
+          val local = TermName(c.freshName("unexpanded"))
+          val paramss = method.vparamss.map(_.map { param =>
+            val flags = if (param.mods.hasFlag(Flag.IMPLICIT)) Flag.PARAM | Flag.IMPLICIT else Flag.PARAM
+            val tpt = if (isUsable(param.tpt.tpe)) TypeTree(param.tpt.tpe) else param.tpt.duplicate
+            ValDef(Modifiers(flags), param.name, tpt, EmptyTree)
+          })
+          typecheck(q"{ def $local(...$paramss) = ${method.rhs.duplicate}; () }").collect {
+            case Block(List(typedLocal: DefDef), _) => typedLocal.tpt.tpe
+          }
+        case _ => typecheck(definition.rhs.duplicate).map(_.tpe)
+      }
+      unexpanded.filter(isUsable).map(tpe => UntypedType.as_??(tpe.widen))
     }
 
     override lazy val currentScalaVersion: ScalaVersion = ScalaVersion.byScalaLibrary(c)

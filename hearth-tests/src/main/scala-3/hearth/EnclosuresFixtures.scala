@@ -65,4 +65,8 @@ object EnclosuresFixtures {
 
   inline def testWire[A]: A = ${ testWireImpl[A] }
   private def testWireImpl[A: Type](using q: Quotes): Expr[A] = new EnclosuresFixtures(q).testWire[A]
+
+  inline def testDeclaredMemberNames: Data = ${ testDeclaredMemberNamesImpl }
+  private def testDeclaredMemberNamesImpl(using q: Quotes): Expr[Data] =
+    new EnclosuresFixtures(q).testDeclaredMemberNames
 }

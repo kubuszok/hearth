@@ -182,6 +182,19 @@ trait EnclosuresFixturesImpl { this: MacroCommons =>
     Expr(Data.list(named.sortBy(_._1).map(pair => Data(pair._2))*))
   }
 
+  /** The names of the members declared in the closest enclosing class/object. */
+  def testDeclaredMemberNames: Expr[Data] = {
+    val names = enclosingScope.iterator
+      .collectFirst {
+        case enc: Enclosure.Object => enc.members
+        case enc: Enclosure.Class  => enc.members
+      }
+      .getOrElse(Nil)
+      .filter(_.isDeclared)
+      .map(member => Data(member.name))
+    Expr(Data.list(names*))
+  }
+
   /** The enclosing class/object's members which the compiler has not inferred a type for yet. */
   def testUninferredMembers: Expr[Data] = {
     val rendered = enclosingScope.iterator
@@ -200,10 +213,10 @@ trait EnclosuresFixturesImpl { this: MacroCommons =>
     Expr(Data.list(rendered*))
   }
 
-  /** A miniature macwire `wire[A]`: calls the primary constructor of `A` with the declared members of the enclosing
-    * object/class whose types conform to the parameters. A member without an inferred type is used only if the type of
-    * its unexpanded right-hand side conforms, so wiring never makes the compiler type the right-hand side of a member
-    * which is not a dependency.
+  /** A miniature macwire `wire[A]`: calls the primary constructor of `A` with the parameters of the enclosing method or
+    * the declared members of the enclosing object/class whose types conform to the parameters. A member without an
+    * inferred type is used only if the type of its unexpanded right-hand side conforms, so wiring never makes the
+    * compiler type the right-hand side of a member which is not a dependency.
     */
   def testWire[A: Type]: Expr[A] = {
     val (receiver, members, uninferred) = enclosingScope.iterator
@@ -232,9 +245,13 @@ trait EnclosuresFixturesImpl { this: MacroCommons =>
     }
 
     val makeArgument: CaseClass.ConstructField[MIO] = CaseClass.ConstructField[MIO] { parameter =>
-      members.filter(m => m.isDeclared && m.isNullary).find(provides(_, parameter.tpe)) match {
-        case Some(member) => MIO.pure(call(member))
-        case None         => MIO.fail(new Exception(s"Cannot find a value of type: ${parameter.tpe.plainPrint}"))
+      Environment.enclosingMethodParameters.flatten.find(_.tpe.Underlying <:< parameter.tpe.Underlying) match {
+        case Some(enclosingParameter) => MIO.pure(enclosingParameter.ref)
+        case None                     =>
+          members.filter(m => m.isDeclared && m.isNullary).find(provides(_, parameter.tpe)) match {
+            case Some(member) => MIO.pure(call(member))
+            case None         => MIO.fail(new Exception(s"Cannot find a value of type: ${parameter.tpe.plainPrint}"))
+          }
       }
     }
     CaseClass

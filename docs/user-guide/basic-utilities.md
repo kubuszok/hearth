@@ -4546,8 +4546,10 @@ object Module {
 ```
 
 Typing `a` expands `wire[A]`. If it reads the type of `b` (e.g. the `knownReturning` of `b` among `members`), the
-compiler types `b`, expanding `wire[B]` while the type of `a` is still unknown - so `wire[B]` cannot use `a`. Listing
-`members` does not infer the types of values (`val`, `lazy val`, `var`); reading their types does.
+compiler types `b`, expanding `wire[B]` while the type of `a` is still unknown - so `wire[B]` cannot use `a`. The
+same happens for a `def` without a result type (`def make(b: B) = wire[C]`). Listing `members` does not infer the
+types of members (the parameters of such a `def` are read from its definition; they have no default values until its
+type is inferred); reading their types (`knownReturning`) or calling them does.
 
 `Enclosure.Class.uninferredMembers` / `Enclosure.Object.uninferredMembers` (since 0.4.6) list the members declared
 without a type ascription whose types are not inferred yet, so that a macro can decide whether it needs them before
@@ -4558,7 +4560,7 @@ inferring their types:
 | `name`                       | the name of the member, as among `members`                                                            |
 | `position`                   | where it is defined                                                                                   |
 | `isBeingTyped`               | its right-hand side is being typed now (it holds this macro call, or a call that led to this one): it is not among `members` and cannot be referred to |
-| `unexpandedType`             | the type of its right-hand side typed with macros disabled: a macro call has the result type of the macro method's signature, e.g. `A` for `wire[A]` if `def wire[T]: T = macro ...` |
+| `unexpandedType`             | the type of its right-hand side typed with macros disabled (with the parameters of a `def` in scope): a macro call has the result type of the macro method's signature, e.g. `A` for `wire[A]` if `def wire[T]: T = macro ...` |
 
 `unexpandedType` is computed on the first access, and the members the right-hand side refers to have their types
 inferred as usual. It is `None` when the right-hand side cannot be typed this way (e.g. it refers to a member being
