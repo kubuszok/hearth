@@ -193,3 +193,43 @@ object AlgebraWithExtra {
   type FixedString[F[_]] = AlgebraWithExtra[F, String]
   type Witness[A] = Any
 }
+
+/** A higher-kinded algebra with an abstract type member, fixed by a refinement in `Aux`. */
+trait AlgWithTypeMember[F[_]] {
+  type T
+  def a(i: Int): F[T]
+}
+object AlgWithTypeMember {
+  type Aux[F[_], T0] = AlgWithTypeMember[F] { type T = T0 }
+
+  def ofList[T0](values: T0*): Aux[List, T0] = new AlgWithTypeMember[List] {
+    type T = T0
+    def a(i: Int): List[T0] = values.toList.take(i)
+  }
+}
+
+/** An algebra whose abstract type member has an upper bound. */
+trait AlgWithTypeBound[F[_]] {
+  type T <: AlgWithTypeBound.Shape
+  def t: F[T]
+}
+object AlgWithTypeBound {
+  sealed abstract class Shape
+  case object Circle extends Shape
+  case object Square extends Shape
+  type Aux[F[_], T0 <: Shape] = AlgWithTypeBound[F] { type T = T0 }
+}
+
+/** An algebra whose abstract type member is a type constructor, used as a context bound. */
+trait AlgWithAbstractTypeClass[F[_]] {
+  type TC[T]
+  def a[T: TC](t: T): F[String]
+}
+object AlgWithAbstractTypeClass {
+  type Aux[F[_], TC0[_]] = AlgWithAbstractTypeClass[F] { type TC[T] = TC0[T] }
+
+  val ofOrdering: Aux[List, Ordering] = new AlgWithAbstractTypeClass[List] {
+    type TC[T] = Ordering[T]
+    def a[T: TC](t: T): List[String] = List(t.toString)
+  }
+}

@@ -585,6 +585,83 @@ final class AnonymousInstanceSpec extends MacroSuite {
           AnonymousInstanceFixtures.testAnonymousInstanceConstructByName <==> "41"
         }
       }
+
+      group("refined types and abstract type members") {
+        import AnonymousInstanceFixtures.*
+        import examples.anonymous_instances.{AlgWithAbstractTypeClass, AlgWithTypeBound, AlgWithTypeMember}
+
+        test("abstract type members are listed, those fixed by a refinement marked as fixed") {
+          testAnonymousInstanceTypeMembers[AlgWithTypeMember.Aux[Option, String]] <==> Data.map(
+            "parents" -> Data("hearth.examples.anonymous_instances.AlgWithTypeMember[scala.Option]"),
+            "mustOverride" -> Data("a"),
+            "abstractTypeMembers" -> Data.list(
+              Data.map(
+                "name" -> Data("T"),
+                "declaredIn" -> Data("hearth.examples.anonymous_instances.AlgWithTypeMember[scala.Option]"),
+                "isFixed" -> Data(true),
+                "isTypeConstructor" -> Data(false)
+              )
+            )
+          )
+          testAnonymousInstanceTypeMembers[AlgWithTypeBound[Option]] <==> Data.map(
+            "parents" -> Data("hearth.examples.anonymous_instances.AlgWithTypeBound[scala.Option]"),
+            "mustOverride" -> Data("t"),
+            "abstractTypeMembers" -> Data.list(
+              Data.map(
+                "name" -> Data("T"),
+                "declaredIn" -> Data(
+                  "hearth.examples.anonymous_instances.AlgWithTypeBound[scala.Option]"
+                ),
+                "isFixed" -> Data(false),
+                "isTypeConstructor" -> Data(false)
+              )
+            )
+          )
+          testAnonymousInstanceTypeMembers[AlgWithAbstractTypeClass.Aux[Option, Ordering]] <==> Data.map(
+            "parents" -> Data("hearth.examples.anonymous_instances.AlgWithAbstractTypeClass[scala.Option]"),
+            "mustOverride" -> Data("a"),
+            "abstractTypeMembers" -> Data.list(
+              Data.map(
+                "name" -> Data("TC"),
+                "declaredIn" -> Data("hearth.examples.anonymous_instances.AlgWithAbstractTypeClass[scala.Option]"),
+                "isFixed" -> Data(true),
+                "isTypeConstructor" -> Data(true)
+              )
+            )
+          )
+        }
+
+        test("a type member fixed by a refinement written through an alias is defined in the instance") {
+          testAnonymousInstanceRefinedTypeMemberThroughAlias <==> "Some(42)"
+        }
+
+        test("a type member fixed by a refinement written inline is defined in the instance") {
+          testAnonymousInstanceRefinedTypeMemberInline <==> "Some(42!)"
+        }
+
+        test("a bounded type member is defined by a refinement or by an alias given to construct") {
+          testAnonymousInstanceBoundedTypeMember <==> "List(Circle)|List(Square)"
+        }
+
+        test("a type constructor member fixed by a refinement is defined in the instance") {
+          testAnonymousInstanceRefinedTypeConstructorMember <==> "Some(3)"
+        }
+
+        test("a type member is defined as the member of the wrapped instance") {
+          testAnonymousInstanceTypeMemberFromSource(AlgWithTypeMember.ofList("x", "y")) <==> "Some(x)"
+        }
+
+        test("a type constructor member is defined as the member of the wrapped instance") {
+          testAnonymousInstanceTypeConstructorMemberFromSource(AlgWithAbstractTypeClass.ofOrdering) <==> "constructed"
+        }
+
+        test("an abstract type member without a definition is reported") {
+          testAnonymousInstanceConstruct[AlgWithTypeMember[Option]] <==>
+            "errors: Missing definition of abstract type member: T (declared in " +
+            "hearth.examples.anonymous_instances.AlgWithTypeMember[scala.Option]); define it with the " +
+            "`typeMemberDefinitions` of `construct`, or fix it with a refinement of the instantiated type"
+        }
+      }
     }
   }
 }

@@ -813,4 +813,219 @@ trait AnonymousInstanceFixturesImpl { this: MacroCommons =>
       case ClassViewResult.Incompatible(reason) => Expr(s"incompatible: $reason")
     }
   }
+
+  def testAnonymousInstanceTypeMembers[A: Type]: Expr[Data] = Expr {
+    AnonymousInstance.parse[A] match {
+      case ClassViewResult.Compatible(ai) =>
+        Data.map(
+          "parents" -> Data((ai.classParent.map(_._1).toList ++ ai.traitParents).map(_.plainPrint).mkString(", ")),
+          "mustOverride" -> Data(ai.mustOverride.map(_.method.name).mkString(", ")),
+          "abstractTypeMembers" -> Data(ai.abstractTypeMembers.map { member =>
+            Data.map(
+              "name" -> Data(member.name),
+              "declaredIn" -> Data(member.declaredIn.plainPrint),
+              "isFixed" -> Data(member.isFixed),
+              "isTypeConstructor" -> Data(member.isTypeConstructor)
+            )
+          })
+        )
+      case ClassViewResult.Incompatible(reason) => Data.map("incompatible" -> Data(reason))
+    }
+  }
+
+  /** Builds the instance with every abstract method implemented by `body` (given the override's context).
+    *
+    * A body's own type mentions the type member through another path (`Option[String]`, `Option[source.T]`) than the
+    * override's result type (`Option[this.T]`), so it is only labelled with the latter.
+    */
+  private def constructTypeMemberAlgebra[A: Type](
+      typeMemberDefinitions: Map[String, AnonymousInstance.TypeMemberDefinition]
+  )(body: OverrideContext => Expr[Any]): Either[String, Expr[A]] =
+    AnonymousInstance.parse[A] match {
+      case ClassViewResult.Compatible(ai) =>
+        val overrides: Map[UntypedMethod, OverrideBody] = ai.mustOverride.map { cm =>
+          cm.method.asUntyped -> new OverrideBody {
+            def apply(ctx: OverrideContext): Expr_?? = {
+              import ctx.returnType.Underlying as R
+              body(ctx).asInstanceOf[Expr[R]].as_??
+            }
+          }
+        }.toMap
+        ai.construct(None, Map.empty, overrides, typeMemberDefinitions).left.map { errors =>
+          s"errors: ${errors.toVector.mkString("; ")}"
+        }
+      case ClassViewResult.Incompatible(reason) => Left(s"incompatible: $reason")
+    }
+
+  private def intParameter(ctx: OverrideContext): Expr[Int] = ctx.parameters.head.value.asInstanceOf[Expr[Int]]
+
+  private val auxOfStringTypeAI: Type[examples.anonymous_instances.AlgWithTypeMember.Aux[Option, String]] =
+    Type.of[examples.anonymous_instances.AlgWithTypeMember.Aux[Option, String]]
+  private val inlineRefinementTypeAI: Type[examples.anonymous_instances.AlgWithTypeMember[Option] { type T = String }] =
+    Type.of[examples.anonymous_instances.AlgWithTypeMember[Option] { type T = String }]
+
+  /** The refinement's `type T = String` is what makes `a` return `Option[String]` at the call site. */
+  def testAnonymousInstanceRefinedTypeMemberThroughAlias: Expr[String] = {
+    implicit val StringType: Type[String] = stringTypeAI
+    implicit val AuxType: Type[examples.anonymous_instances.AlgWithTypeMember.Aux[Option, String]] = auxOfStringTypeAI
+    constructTypeMemberAlgebra[examples.anonymous_instances.AlgWithTypeMember.Aux[Option, String]](Map.empty) { ctx =>
+      Expr.quote(Option(Expr.splice(intParameter(ctx)).toString))
+    } match {
+      case Right(constructed) =>
+        Expr.quote {
+          val result: Option[String] = Expr.splice(constructed).a(42)
+          result.toString
+        }
+      case Left(errors) => Expr(errors)
+    }
+  }
+
+  def testAnonymousInstanceRefinedTypeMemberInline: Expr[String] = {
+    implicit val StringType: Type[String] = stringTypeAI
+    implicit val RefinedType: Type[examples.anonymous_instances.AlgWithTypeMember[Option] { type T = String }] =
+      inlineRefinementTypeAI
+    constructTypeMemberAlgebra[examples.anonymous_instances.AlgWithTypeMember[Option] { type T = String }](
+      Map.empty
+    ) { ctx =>
+      Expr.quote(Option(Expr.splice(intParameter(ctx)).toString + "!"))
+    }.fold(
+      errors => Expr(errors),
+      constructed =>
+        Expr.quote {
+          val result: Option[String] = Expr.splice(constructed).a(42)
+          result.toString
+        }
+    )
+  }
+
+  private val boundAuxTypeAI: Type[
+    examples.anonymous_instances.AlgWithTypeBound.Aux[List, examples.anonymous_instances.AlgWithTypeBound.Circle.type]
+  ] =
+    Type.of[
+      examples.anonymous_instances.AlgWithTypeBound.Aux[List, examples.anonymous_instances.AlgWithTypeBound.Circle.type]
+    ]
+  private val boundTypeAI: Type[examples.anonymous_instances.AlgWithTypeBound[List]] =
+    Type.of[examples.anonymous_instances.AlgWithTypeBound[List]]
+  private val squareTypeAI: Type[examples.anonymous_instances.AlgWithTypeBound.Square.type] =
+    Type.of[examples.anonymous_instances.AlgWithTypeBound.Square.type]
+
+  /** A bounded member fixed by a refinement, and a bounded member defined with an alias by the caller. */
+  def testAnonymousInstanceBoundedTypeMember: Expr[String] = {
+    implicit val StringType: Type[String] = stringTypeAI
+    implicit val BoundAuxType: Type[
+      examples.anonymous_instances.AlgWithTypeBound.Aux[List, examples.anonymous_instances.AlgWithTypeBound.Circle.type]
+    ] =
+      boundAuxTypeAI
+    implicit val BoundType: Type[examples.anonymous_instances.AlgWithTypeBound[List]] = boundTypeAI
+    val fixed = constructTypeMemberAlgebra[
+      examples.anonymous_instances.AlgWithTypeBound.Aux[List, examples.anonymous_instances.AlgWithTypeBound.Circle.type]
+    ](Map.empty) { _ =>
+      Expr.quote(List(examples.anonymous_instances.AlgWithTypeBound.Circle))
+    }
+    val defined = constructTypeMemberAlgebra[examples.anonymous_instances.AlgWithTypeBound[List]](
+      Map("T" -> AnonymousInstance.TypeMemberDefinition.Alias(squareTypeAI.as_??))
+    ) { _ =>
+      Expr.quote(List(examples.anonymous_instances.AlgWithTypeBound.Square))
+    }
+    (fixed, defined) match {
+      case (Right(fixedInstance), Right(definedInstance)) =>
+        Expr.quote {
+          val circles: List[examples.anonymous_instances.AlgWithTypeBound.Circle.type] = Expr.splice(fixedInstance).t
+          circles.toString + "|" + Expr.splice(definedInstance).t.toString
+        }
+      case (fixedResult, definedResult) =>
+        Expr(fixedResult.left.getOrElse("fixed: success") + "|" + definedResult.left.getOrElse("defined: success"))
+    }
+  }
+
+  private val typeClassAuxTypeAI: Type[examples.anonymous_instances.AlgWithAbstractTypeClass.Aux[Option, Ordering]] =
+    Type.of[examples.anonymous_instances.AlgWithAbstractTypeClass.Aux[Option, Ordering]]
+
+  /** `type TC[T] = Ordering[T]` lets the call site summon `inst.TC[Int]` as an `Ordering[Int]`. */
+  def testAnonymousInstanceRefinedTypeConstructorMember: Expr[String] = {
+    implicit val StringType: Type[String] = stringTypeAI
+    implicit val TypeClassAuxType: Type[examples.anonymous_instances.AlgWithAbstractTypeClass.Aux[Option, Ordering]] =
+      typeClassAuxTypeAI
+    constructTypeMemberAlgebra[examples.anonymous_instances.AlgWithAbstractTypeClass.Aux[Option, Ordering]](
+      Map.empty
+    ) { ctx =>
+      val value = ctx.parameters.head.value.asInstanceOf[Expr[Any]]
+      Expr.quote(Option(Expr.splice(value).toString))
+    } match {
+      case Right(constructed) =>
+        Expr.quote {
+          Expr.splice(constructed).a(3).toString
+        }
+      case Left(errors) => Expr(errors)
+    }
+  }
+
+  private val typeMemberOfListTypeAI: Type[examples.anonymous_instances.AlgWithTypeMember[List]] =
+    Type.of[examples.anonymous_instances.AlgWithTypeMember[List]]
+  private val typeMemberOfOptionTypeAI: Type[examples.anonymous_instances.AlgWithTypeMember[Option]] =
+    Type.of[examples.anonymous_instances.AlgWithTypeMember[Option]]
+
+  /** The cats-tagless pattern: the new instance wraps `source`, so its `type T = source.T`. */
+  def testAnonymousInstanceTypeMemberFromSource
+      : Expr[examples.anonymous_instances.AlgWithTypeMember[List] => String] = {
+    implicit val ListAlgType: Type[examples.anonymous_instances.AlgWithTypeMember[List]] = typeMemberOfListTypeAI
+    Expr.quote { (source: examples.anonymous_instances.AlgWithTypeMember[List]) =>
+      val _ = source
+      Expr.splice(wrapTypeMemberSource(Expr.quote(source)))
+    }
+  }
+
+  private def wrapTypeMemberSource(source: Expr[examples.anonymous_instances.AlgWithTypeMember[List]]): Expr[String] = {
+    implicit val StringType: Type[String] = stringTypeAI
+    implicit val ListAlgType: Type[examples.anonymous_instances.AlgWithTypeMember[List]] = typeMemberOfListTypeAI
+    implicit val OptionAlgType: Type[examples.anonymous_instances.AlgWithTypeMember[Option]] = typeMemberOfOptionTypeAI
+    constructTypeMemberAlgebra[examples.anonymous_instances.AlgWithTypeMember[Option]](
+      Map("T" -> AnonymousInstance.TypeMemberDefinition.SameAsIn(source.as_??))
+    ) { ctx =>
+      Expr.quote(Expr.splice(source).a(Expr.splice(intParameter(ctx))).headOption)
+    } match {
+      case Right(constructed) =>
+        Expr.quote {
+          Expr.splice(constructed).a(2).toString
+        }
+      case Left(errors) => Expr(errors)
+    }
+  }
+
+  private val typeClassOfListTypeAI: Type[examples.anonymous_instances.AlgWithAbstractTypeClass[List]] =
+    Type.of[examples.anonymous_instances.AlgWithAbstractTypeClass[List]]
+  private val typeClassOfOptionTypeAI: Type[examples.anonymous_instances.AlgWithAbstractTypeClass[Option]] =
+    Type.of[examples.anonymous_instances.AlgWithAbstractTypeClass[Option]]
+
+  /** `type TC[T] = source.TC[T]`: a member with type parameters is defined through the wrapped instance too. */
+  def testAnonymousInstanceTypeConstructorMemberFromSource
+      : Expr[examples.anonymous_instances.AlgWithAbstractTypeClass[List] => String] = {
+    implicit val ListAlgType: Type[examples.anonymous_instances.AlgWithAbstractTypeClass[List]] = typeClassOfListTypeAI
+    Expr.quote { (source: examples.anonymous_instances.AlgWithAbstractTypeClass[List]) =>
+      val _ = source
+      Expr.splice(wrapTypeConstructorMemberSource(Expr.quote(source)))
+    }
+  }
+
+  private def wrapTypeConstructorMemberSource(
+      source: Expr[examples.anonymous_instances.AlgWithAbstractTypeClass[List]]
+  ): Expr[String] = {
+    implicit val StringType: Type[String] = stringTypeAI
+    implicit val ListAlgType: Type[examples.anonymous_instances.AlgWithAbstractTypeClass[List]] = typeClassOfListTypeAI
+    implicit val OptionAlgType: Type[examples.anonymous_instances.AlgWithAbstractTypeClass[Option]] =
+      typeClassOfOptionTypeAI
+    constructTypeMemberAlgebra[examples.anonymous_instances.AlgWithAbstractTypeClass[Option]](
+      Map("TC" -> AnonymousInstance.TypeMemberDefinition.SameAsIn(source.as_??))
+    ) { ctx =>
+      val value = ctx.parameters.head.value.asInstanceOf[Expr[Any]]
+      Expr.quote(Option(Expr.splice(value).toString))
+    } match {
+      case Right(constructed) =>
+        Expr.quote {
+          val instance = Expr.splice(constructed)
+          if (instance ne null) "constructed" else "null"
+        }
+      case Left(errors) => Expr(errors)
+    }
+  }
 }

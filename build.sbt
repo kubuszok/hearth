@@ -412,7 +412,21 @@ val mimaSettings = Seq(
     // artifact). TypeModule is part of the MacroCommons cake and implemented ONLY by Hearth's own platform `Type`
     // objects - interface and implementations are always evicted together, so no user has a standalone implementation
     // to break.
-    exclude[ReversedMissingMethodProblem]("hearth.typed.Types#TypeModule.Lazy")
+    exclude[ReversedMissingMethodProblem]("hearth.typed.Types#TypeModule.Lazy"),
+    // AnonymousInstance of refined types: the `unsafeNewSubtype` overload taking type member definitions and the
+    // `private[hearth]` hooks `refinementParents`/`abstractTypeMembers` added to the NESTED trait
+    // `UntypedTypes#UntypedTypeModule`, implemented ONLY by Hearth's own `UntypedType` object (in UntypedTypesScala2/
+    // UntypedTypesScala3), same reasoning as `annotated` above. The old 5-argument `unsafeNewSubtype` is kept (now
+    // delegating to the new overload), so callers compiled against the previous version still link.
+    exclude[ReversedMissingMethodProblem](
+      "hearth.untyped.UntypedTypes#UntypedTypeModule.unsafeNewSubtype(java.lang.Object,scala.collection.immutable.List,scala.Option,scala.collection.immutable.List,scala.collection.immutable.List,scala.collection.immutable.List)scala.util.Either"
+    ),
+    exclude[ReversedMissingMethodProblem]("hearth.untyped.UntypedTypes#UntypedTypeModule.refinementParents"),
+    exclude[ReversedMissingMethodProblem]("hearth.untyped.UntypedTypes#UntypedTypeModule.abstractTypeMembers"),
+    // ...and the accessors of the NEW nested objects `UntypedTypeMemberDefinition`/`UntypedAbstractTypeMember` inside
+    // that trait (a Scala-2 trait-nested-module artifact), same reasoning as `Types#TypeModule.Lazy` above.
+    exclude[ReversedMissingMethodProblem]("hearth.untyped.UntypedTypes#UntypedTypeModule.UntypedTypeMemberDefinition"),
+    exclude[ReversedMissingMethodProblem]("hearth.untyped.UntypedTypes#UntypedTypeModule.UntypedAbstractTypeMember")
   )
 )
 

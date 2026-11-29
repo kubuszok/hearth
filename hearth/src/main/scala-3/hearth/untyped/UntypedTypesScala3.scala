@@ -511,16 +511,170 @@ trait UntypedTypesScala3 extends UntypedTypes { this: MacroCommonsScala3 =>
         classDefApplyMethod
           .invoke(quotes.reflect.ClassDef, cls, parents, body)
           .asInstanceOf[ClassDef]
+
+      private lazy val newTypeAliasMethod: Option[java.lang.reflect.Method] = symbolObj.getMethods.find { m =>
+        m.getName == "newTypeAlias" && m.getParameterCount == 5
+      }
+
+      /** `Symbol.newTypeAlias`, which Scala 3.3 LTS does not have yet: there the symbol is created the way later
+        * compilers implement it, with the compiler's own `Symbols.newSymbol`.
+        */
+      def newTypeAlias(owner: Symbol, name: String, rhs: TypeRepr): Symbol = newTypeAliasMethod match {
+        case Some(method) =>
+          method.invoke(Symbol, owner, name, Flags.EmptyFlags, rhs, Symbol.noSymbol).asInstanceOf[Symbol]
+        case None => compilerNewTypeAlias(owner, name, rhs)
+      }
+
+      private def compilerNewTypeAlias(owner: Symbol, name: String, rhs: TypeRepr): Symbol = {
+        val classLoader = quotes.getClass.getClassLoader
+        def module(className: String): AnyRef =
+          java.lang.Class.forName(className, true, classLoader).getField("MODULE$").get(null)
+        val contextClass = java.lang.Class.forName("dotty.tools.dotc.core.Contexts$Context", true, classLoader)
+        val typeClass = java.lang.Class.forName("dotty.tools.dotc.core.Types$Type", true, classLoader)
+        val ctx = quotes.getClass.getMethod("ctx").invoke(quotes)
+
+        val names = module("dotty.tools.dotc.core.Names$")
+        val typeName = names.getClass.getMethod("typeName", classOf[String]).invoke(names, name)
+        val typeAlias = module("dotty.tools.dotc.core.Types$TypeAlias$")
+        val info = typeAlias.getClass.getMethod("apply", typeClass, contextClass).invoke(typeAlias, rhs, ctx)
+
+        val symbols = module("dotty.tools.dotc.core.Symbols$")
+        def default(index: Int): AnyRef =
+          symbols.getClass.getMethod(s"newSymbol$$default$$$index", contextClass).invoke(symbols, ctx)
+        val newSymbol = symbols.getClass.getMethods
+          .find(m => m.getName == "newSymbol" && m.getParameterCount == 8)
+          .getOrElse(throw new NoSuchMethodException("Symbols.newSymbol with 8 params"))
+        // (owner, name, flags, info, privateWithin, coord, nestingLevel), with the context first or last
+        val args: List[AnyRef] =
+          List(
+            owner.asInstanceOf[AnyRef],
+            typeName,
+            java.lang.Long.valueOf(0L),
+            info,
+            default(6),
+            default(7),
+            default(8)
+          )
+        val argsWithContext = if newSymbol.getParameterTypes.head == contextClass then ctx :: args else args :+ ctx
+        newSymbol.invoke(symbols, argsWithContext*).asInstanceOf[Symbol]
+      }
+    }
+
+    override private[hearth] def refinementParents(instanceTpe: UntypedType): List[UntypedType] = {
+      def parts(tpe: TypeRepr): List[TypeRepr] = tpe match {
+        case Refinement(parent, _, _) => parts(parent)
+        case AndType(left, right)     => parts(left) ++ parts(right)
+        case other                    => List(other)
+      }
+      instanceTpe.dealias match {
+        case dealiased @ (_: Refinement | _: AndType) => parts(dealiased)
+        case _                                        => List(instanceTpe)
+      }
+    }
+
+    // The type members that refinements fix to an alias (with the aliased type), outer refinements last.
+    private def refinementAliases(tpe: TypeRepr): List[(String, TypeRepr)] = tpe.dealias match {
+      case Refinement(parent, name, info) =>
+        val alias = info match {
+          case TypeBounds(low, high) if low =:= high => List(name -> high)
+          case _                                     => Nil
+        }
+        refinementAliases(parent) ++ alias
+      case AndType(left, right) => refinementAliases(left) ++ refinementAliases(right)
+      case _                    => Nil
+    }
+
+    private def isAbstractTypeMember(member: Symbol): Boolean =
+      member.isTypeDef && !member.isClassDef && member.flags.is(Flags.Deferred) && !member.flags.is(Flags.Param)
+
+    override private[hearth] def abstractTypeMembers(
+        targetType: UntypedType,
+        parentTypes: List[UntypedType]
+    ): List[UntypedAbstractTypeMember] = {
+      val parents = parentTypes.flatMap(refinementParents)
+      val fixedNames = (targetType :: parentTypes).flatMap(refinementAliases).map(_._1).toSet
+      val typeMembers = parents.flatMap { parent =>
+        parent.typeSymbol.typeMembers.filterNot(_.flags.is(Flags.Param)).map(parent -> _)
+      }
+      typeMembers
+        .groupBy(_._2.name)
+        .toList
+        .collect {
+          // A member that some parent already implements needs no definition.
+          case (name, members) if members.forall { case (_, member) => isAbstractTypeMember(member) } =>
+            val (parent, member) = members.head
+            val isTypeConstructor = parent.memberType(member) match {
+              case TypeBounds(_, _: TypeLambda) => true
+              case _                            => false
+            }
+            UntypedAbstractTypeMember(
+              name = name,
+              declaredIn = parent.baseType(member.owner),
+              isFixedByRefinement = fixedNames(name),
+              isTypeConstructor = isTypeConstructor
+            )
+        }
     }
 
     override def unsafeNewSubtype(
         targetType: UntypedType,
-        parentTypes: List[UntypedType],
+        parentTypes0: List[UntypedType],
         constructor: Option[UntypedMethod],
         constructorArgs: List[List[UntypedExpr]],
-        overrides: List[UntypedOverride]
+        overrides: List[UntypedOverride],
+        typeMembers: List[UntypedTypeMemberDefinition]
     ): Either[NonEmptyVector[String], UntypedExpr] = {
       val owner = Symbol.spliceOwner
+      val parentTypes = parentTypes0.flatMap(refinementParents)
+
+      def stablePath(source: Term): Option[TypeRepr] = source match {
+        case Inlined(_, Nil, inner) => stablePath(inner)
+        case Typed(inner, _)        => stablePath(inner)
+        case _                      =>
+          source.tpe match {
+            case path @ (_: TermRef | _: ThisType) => Some(path)
+            case _                                 => None
+          }
+      }
+      def parentTypeMember(name: String): Option[(TypeRepr, Symbol)] =
+        parentTypes.iterator
+          .map(parent => parent -> parent.typeSymbol.typeMember(name))
+          .find { case (_, member) => !member.isNoSymbol }
+      // An alias of a type constructor has to be a type lambda (`[X] =>> source.F[X]`): a bare `source.F` is not
+      // recognized as implementing the member's applications (`F[T]`) in the overridden signatures.
+      def memberOfPath(path: TypeRepr, parent: TypeRepr, member: Symbol): TypeRepr =
+        parent.memberType(member) match {
+          case TypeBounds(_, lambda: TypeLambda) =>
+            TypeLambda(
+              lambda.paramNames,
+              _ => lambda.paramNames.map(_ => TypeBounds.empty),
+              typeLambda => path.select(member).appliedTo(typeLambda.paramNames.indices.map(typeLambda.param).toList)
+            )
+          case _ => path.select(member)
+        }
+
+      val fixedAliases: List[(String, TypeRepr)] = (targetType :: parentTypes0)
+        .flatMap(refinementAliases)
+        .groupBy(_._1)
+        .toList
+        .sortBy(_._1)
+        .map { case (name, aliases) => name -> aliases.last._2 }
+      val definedTypeMembers: List[Either[String, (String, TypeRepr)]] = typeMembers.map {
+        case UntypedTypeMemberDefinition.AliasTo(name, tpe)     => Right(name -> tpe)
+        case UntypedTypeMemberDefinition.SameAsIn(name, source) =>
+          (stablePath(source), parentTypeMember(name)) match {
+            case (Some(path), Some((parent, member))) => Right(name -> memberOfPath(path, parent, member))
+            case (None, _)                            =>
+              Left(
+                s"Type member `$name` cannot be defined as the member of ${source.show}: it is not a stable reference " +
+                  "(a val, a parameter or an object)"
+              )
+            case (_, None) => Left(s"`$name` is not a type member of the parents")
+          }
+      }
+      val typeMemberErrors = definedTypeMembers.collect { case Left(error) => error }
+      if typeMemberErrors.nonEmpty then return Left(NonEmptyVector(typeMemberErrors.head, typeMemberErrors.tail*))
+      val typeAliases = fixedAliases ++ definedTypeMembers.collect { case Right(alias) => alias }
 
       // Resolve a member's result type against its own (re-bound) type parameters. `memberType` is the abstract
       // method's type as seen from the target (a PolyType over the ORIGINAL type-parameter binders for a generic
@@ -645,7 +799,9 @@ trait UntypedTypesScala3 extends UntypedTypes { this: MacroCommonsScala3 =>
         "$anon",
         effectiveParents,
         decls = cls =>
-          overrideDecls.map { case (ovr, methodSym, memberTypeInParent, isValTarget, isThisTypeTarget) =>
+          typeAliases.map { case (name, rhs) =>
+            experimentalReflect.newTypeAlias(cls, name, rhs)
+          } ++ overrideDecls.map { case (ovr, methodSym, memberTypeInParent, isValTarget, isThisTypeTarget) =>
             val memberType = memberTypeInNewClass(cls, methodSym, memberTypeInParent)
             if isValTarget then Symbol.newVal(
               cls,
@@ -703,7 +859,10 @@ trait UntypedTypesScala3 extends UntypedTypes { this: MacroCommonsScala3 =>
           ValDef(newValSym, Some(ovr.body(This(cls), Nil, valType, Nil, false).changeOwner(newValSym)))
         }
 
-      val overrideDefs = methodDefs ++ valDefs
+      val typeAliasNames = typeAliases.map(_._1).toSet
+      val typeAliasDefs = cls.declaredTypes.filter(member => typeAliasNames(member.name)).map(TypeDef(_))
+
+      val overrideDefs = typeAliasDefs ++ methodDefs ++ valDefs
 
       val classParent = effectiveParents.head
       val ctorSymbol = constructor.map(_.symbol).getOrElse(classParent.typeSymbol.primaryConstructor)

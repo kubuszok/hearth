@@ -996,7 +996,9 @@ trait Classes { this: MacroCommons =>
     *   - [[AnonymousInstanceError.ConstructorInaccessible]] — the (single) class parent has no accessible constructor,
     *   - [[AnonymousInstanceError.MissingRequiredOverride]] — an abstract member was left without an override,
     *   - [[AnonymousInstanceError.CannotOverrideFinalMethod]] — an override was supplied for a `final` member,
-    *   - [[AnonymousInstanceError.DiamondConflict]] — inherited conflicting implementations were not resolved.
+    *   - [[AnonymousInstanceError.DiamondConflict]] — inherited conflicting implementations were not resolved,
+    *   - [[AnonymousInstanceError.MissingTypeMemberDefinition]] — an abstract type member was left without a
+    *     definition.
     *
     * @since 0.4.0
     */
@@ -1040,6 +1042,13 @@ trait Classes { this: MacroCommons =>
     final case class DiamondConflict(methodName: String, sources: List[??]) extends AnonymousInstanceError {
       def message: String =
         s"Diamond conflict for method '$methodName' — conflicting implementations from: ${sources.map(_.plainPrint).mkString(", ")}"
+    }
+
+    /** @since 0.4.6 */
+    final case class MissingTypeMemberDefinition(name: String, declaredIn: ??) extends AnonymousInstanceError {
+      def message: String =
+        s"Missing definition of abstract type member: $name (declared in ${declaredIn.plainPrint}); define it with " +
+          "the `typeMemberDefinitions` of `construct`, or fix it with a refinement of the instantiated type"
     }
   }
 
@@ -1209,6 +1218,29 @@ trait Classes { this: MacroCommons =>
     lazy val diamondConflicts: List[ClassifiedMethod] =
       classifiedMethods.filter(_.classification == MethodClassification.DiamondConflict)
 
+    private def parentTypes: List[??] = classParent.map(_._1).toList ++ traitParents
+
+    /** The abstract type members of the parents (`type T`, `type T <: Bound`, `type F[X]`), sorted by name.
+      *
+      * The members fixed by a refinement of `A` (`Alg[F] { type T = String }`) are marked
+      * [[AnonymousInstance.TypeMember.isFixed]]: `construct` defines them on its own. The others need an
+      * [[AnonymousInstance.TypeMemberDefinition]] in the `typeMemberDefinitions` of `construct`.
+      *
+      * @since 0.4.6
+      */
+    lazy val abstractTypeMembers: List[AnonymousInstance.TypeMember] =
+      UntypedType
+        .abstractTypeMembers(UntypedType.fromTyped[A], parentTypes.map(_.asUntyped))
+        .map { member =>
+          AnonymousInstance.TypeMember(
+            name = member.name,
+            declaredIn = member.declaredIn.as_??,
+            isFixed = member.isFixedByRefinement,
+            isTypeConstructor = member.isTypeConstructor
+          )
+        }
+        .sortBy(_.name)
+
     // A classified method keeps a single `declaredIn`, so the other parents implementing it are looked up again.
     private def conflictingImplementationSources(conflict: ClassifiedMethod): List[??] = {
       val key = AnonymousInstance.methodSignatureKey(conflict.method)
@@ -1254,8 +1286,64 @@ trait Classes { this: MacroCommons =>
         constructor: Option[Method],
         constructorArgs: Arguments,
         overrides: Map[UntypedMethod, OverrideBody]
+    ): Either[NonEmptyVector[String], Expr[A]] =
+      construct(constructor, constructorArgs, overrides, Map.empty[String, AnonymousInstance.TypeMemberDefinition])
+
+    /** As the 3-argument `construct`, but also defines abstract type members.
+      *
+      * Every [[abstractTypeMembers]] entry that is not [[AnonymousInstance.TypeMember.isFixed]] by a refinement of `A`
+      * needs a definition (else [[AnonymousInstanceError.MissingTypeMemberDefinition]]); a definition of a fixed
+      * member, or of a name that is not an abstract type member, is an error too. For example, wrapping an instance
+      * `source` of the same algebra (`trait Alg[F[_]] { type T; def get: F[T] }`) defines `type T = source.T`:
+      *
+      * {{{
+      * ai.construct(None, Map.empty, overrides, ai.abstractTypeMembers.filterNot(_.isFixed).map { member =>
+      *   member.name -> AnonymousInstance.TypeMemberDefinition.SameAsIn(source)
+      * }.toMap)
+      * }}}
+      *
+      * Inside an override, the type member is referred to through the new instance (`this.T`), so a body returning
+      * `source.get` conforms to the result type `F[this.T]` when `T` is defined as `source.T`.
+      *
+      * @since 0.4.6
+      *
+      * @param constructor
+      *   the chosen parent constructor, or `None` for a pure-trait instance
+      * @param constructorArgs
+      *   arguments for the chosen `constructor`, keyed by parameter name
+      * @param overrides
+      *   the override bodies, keyed by the parent [[UntypedMethod]] they implement
+      * @param typeMemberDefinitions
+      *   the definitions of the abstract type members that a refinement of `A` does not fix, keyed by their names
+      * @return
+      *   `Right` of the constructed `Expr[A]`, or `Left` of all validation errors
+      */
+    def construct(
+        constructor: Option[Method],
+        constructorArgs: Arguments,
+        overrides: Map[UntypedMethod, OverrideBody],
+        typeMemberDefinitions: Map[String, AnonymousInstance.TypeMemberDefinition]
     ): Either[NonEmptyVector[String], Expr[A]] = {
       val errors = Vector.newBuilder[String]
+
+      val typeMembersByName = abstractTypeMembers.map(member => member.name -> member).toMap
+      abstractTypeMembers.filterNot(member => member.isFixed || typeMemberDefinitions.contains(member.name)).foreach {
+        member => errors += AnonymousInstanceError.MissingTypeMemberDefinition(member.name, member.declaredIn).message
+      }
+      typeMemberDefinitions.toList.sortBy(_._1).foreach { case (name, definition) =>
+        typeMembersByName.get(name) match {
+          case None =>
+            errors += s"`$name` is not an abstract type member of ${tpe.plainPrint}, so it cannot be defined"
+          case Some(member) if member.isFixed =>
+            errors += s"Type member `$name` is already fixed by the refinement of ${tpe.plainPrint}, so it cannot be " +
+              "defined again"
+          case Some(member)
+              if member.isTypeConstructor && definition.isInstanceOf[AnonymousInstance.TypeMemberDefinition.Alias] =>
+            errors += s"Type member `$name` takes type parameters, so it cannot be an alias of a type; define it as " +
+              "`SameAsIn` an existing instance"
+          case _ => ()
+        }
+      }
 
       val overriddenFinals = overrides.keys.filter(_.isFinal).toList
       overriddenFinals.foreach { m =>
@@ -1296,12 +1384,8 @@ trait Classes { this: MacroCommons =>
             case None => Nil
           }
 
-          val parentTypes: List[UntypedType] = {
-            val classType = classParent.map(_._1.asUntyped).toList
-            val traitTypes = traitParents.map(_.asUntyped)
-            classType ++ traitTypes
-          }
-          val effectiveParents = if (parentTypes.isEmpty) List(instanceTpe) else parentTypes
+          val untypedParents = parentTypes.map(_.asUntyped)
+          val effectiveParents = if (untypedParents.isEmpty) List(instanceTpe) else untypedParents
 
           val overrideList = overrides.toList.map { case (untypedMethod, body) =>
             // Scala 2 hands out the parameters as untyped references (typed `Nothing`), so they are typed with the
@@ -1339,8 +1423,22 @@ trait Classes { this: MacroCommons =>
             )
           }
 
+          val typeMemberList = typeMemberDefinitions.toList.sortBy(_._1).map {
+            case (name, AnonymousInstance.TypeMemberDefinition.Alias(alias)) =>
+              UntypedType.UntypedTypeMemberDefinition.AliasTo(name, alias.asUntyped)
+            case (name, AnonymousInstance.TypeMemberDefinition.SameAsIn(source)) =>
+              UntypedType.UntypedTypeMemberDefinition.SameAsIn(name, UntypedExpr.fromTyped(source.value))
+          }
+
           UntypedType
-            .unsafeNewSubtype(instanceTpe, effectiveParents, constructor.map(_.asUntyped), ctorArgs, overrideList)
+            .unsafeNewSubtype(
+              instanceTpe,
+              effectiveParents,
+              constructor.map(_.asUntyped),
+              ctorArgs,
+              overrideList,
+              typeMemberList
+            )
             .map { untypedResult =>
               val exprResult = untypedResult.as_??
               import exprResult.Underlying
@@ -1358,6 +1456,46 @@ trait Classes { this: MacroCommons =>
   }
 
   object AnonymousInstance {
+
+    /** An abstract type member of the parents of an [[AnonymousInstance]] (see
+      * [[AnonymousInstance.abstractTypeMembers]]).
+      *
+      * @since 0.4.6
+      *
+      * @param name
+      *   the member's name
+      * @param declaredIn
+      *   the parent (or its base class) that declares the member
+      * @param isFixed
+      *   whether a refinement of the instantiated type fixes it to an alias (`Alg[F] { type T = String }`), so that
+      *   `construct` defines it without a [[TypeMemberDefinition]]
+      * @param isTypeConstructor
+      *   whether the member takes type parameters (`type F[X]`), so that only [[TypeMemberDefinition.SameAsIn]] can
+      *   define it
+      */
+    final case class TypeMember(name: String, declaredIn: ??, isFixed: Boolean, isTypeConstructor: Boolean)
+
+    /** How `construct` defines an abstract type member that a refinement does not fix.
+      *
+      * @since 0.4.6
+      */
+    sealed trait TypeMemberDefinition extends Product with Serializable
+    object TypeMemberDefinition {
+
+      /** `type T = tpe` - for a member without type parameters; `tpe` has to be within the member's bounds.
+        *
+        * @since 0.4.6
+        */
+      final case class Alias(tpe: ??) extends TypeMemberDefinition
+
+      /** `type T = source.T` (`type F[X] = source.F[X]` for a type constructor) - the member of an existing instance,
+        * e.g. of the instance being wrapped. `source` has to be a stable reference (a `val`, a parameter, an `object`),
+        * because only a stable path can be used as a type's prefix.
+        *
+        * @since 0.4.6
+        */
+      final case class SameAsIn(source: Expr_??) extends TypeMemberDefinition
+    }
 
     /** Parses `A` as an anonymous-instance target; equivalent to [[parseWithMixins]] with no mixins.
       *
@@ -1391,45 +1529,52 @@ trait Classes { this: MacroCommons =>
       *   a [[ClassViewResult]] wrapping the [[AnonymousInstance]] or the reason it is incompatible
       */
     def parseWithMixins[A: Type](mixins: List[??]): ClassViewResult[AnonymousInstance[A]] = {
+      // A refinement (`Alg[F] { type T = String }`) or an intersection is not a class: the class extends its parts.
+      def classParts(tpe: ??): List[??] = UntypedType.refinementParents(tpe.asUntyped).map(_.as_??)
+      val targetParts = classParts(Type[A].as_??)
+      def firstPart(predicate: ?? => Boolean): Option[??] = targetParts.find(predicate)
+
+      val incompatibility: Option[AnonymousInstanceError] =
+        firstPart(_.asUntyped.isFinal)
+          .map(AnonymousInstanceError.TypeIsFinal(_))
+          .orElse(firstPart(_.asUntyped.isSealed).map(AnonymousInstanceError.TypeIsSealed(_)))
+          .orElse(firstPart(!_.asUntyped.isAvailable(AtCallSite)).map(AnonymousInstanceError.TypeInaccessible(_)))
+      incompatibility match {
+        case Some(error) => ClassViewResult.Incompatible(error.message)
+        case None        => parseParents[A](targetParts ++ mixins.flatMap(classParts))
+      }
+    }
+
+    private def parseParents[A: Type](allParentTypes: List[??]): ClassViewResult[AnonymousInstance[A]] = {
       val tpe = Type[A]
+      val classParents = allParentTypes.filter(p => !p.asUntyped.isTrait)
+      val traitParentsList = allParentTypes.filter(p => p.asUntyped.isTrait)
 
-      if (tpe.isFinal)
-        ClassViewResult.Incompatible(AnonymousInstanceError.TypeIsFinal(tpe.as_??).message)
-      else if (tpe.isSealed)
-        ClassViewResult.Incompatible(AnonymousInstanceError.TypeIsSealed(tpe.as_??).message)
-      else if (!tpe.isAvailable(AtCallSite))
-        ClassViewResult.Incompatible(AnonymousInstanceError.TypeInaccessible(tpe.as_??).message)
+      if (classParents.sizeIs > 1)
+        ClassViewResult.Incompatible(AnonymousInstanceError.MultipleClassParents(classParents).message)
       else {
-        val allParentTypes: List[??] = tpe.as_?? :: mixins
-        val classParents = allParentTypes.filter(p => !p.asUntyped.isTrait)
-        val traitParentsList = allParentTypes.filter(p => p.asUntyped.isTrait)
-
-        if (classParents.sizeIs > 1)
-          ClassViewResult.Incompatible(AnonymousInstanceError.MultipleClassParents(classParents).message)
-        else {
-          val classParentValidation: Either[String, Option[(??, List[Method])]] = classParents.headOption match {
-            case None     => Right(None)
-            case Some(cp) =>
-              val ctors = UntypedMethod.constructors(cp.asUntyped).map(_.asTyped[A])
-              val accessibleCtors = ctors.filter(_.isAvailable(AtCallSite))
-              if (accessibleCtors.isEmpty)
-                Left(
-                  ctors.headOption
-                    .map(c => AnonymousInstanceError.ConstructorInaccessible(cp, c).message)
-                    .getOrElse(s"${cp.plainPrint} has no constructors")
-                )
-              else
-                Right(Some((cp, accessibleCtors)))
-          }
-
-          classParentValidation match {
-            case Left(error)            => ClassViewResult.Incompatible(error)
-            case Right(classParentInfo) =>
-              val classifiedMethods = classifyMethods[A](allParentTypes)
-              ClassViewResult.Compatible(
-                new AnonymousInstance[A](tpe, classParentInfo, traitParentsList, classifiedMethods)
+        val classParentValidation: Either[String, Option[(??, List[Method])]] = classParents.headOption match {
+          case None     => Right(None)
+          case Some(cp) =>
+            val ctors = UntypedMethod.constructors(cp.asUntyped).map(_.asTyped[A])
+            val accessibleCtors = ctors.filter(_.isAvailable(AtCallSite))
+            if (accessibleCtors.isEmpty)
+              Left(
+                ctors.headOption
+                  .map(c => AnonymousInstanceError.ConstructorInaccessible(cp, c).message)
+                  .getOrElse(s"${cp.plainPrint} has no constructors")
               )
-          }
+            else
+              Right(Some((cp, accessibleCtors)))
+        }
+
+        classParentValidation match {
+          case Left(error)            => ClassViewResult.Incompatible(error)
+          case Right(classParentInfo) =>
+            val classifiedMethods = classifyMethods[A](allParentTypes)
+            ClassViewResult.Compatible(
+              new AnonymousInstance[A](tpe, classParentInfo, traitParentsList, classifiedMethods)
+            )
         }
       }
     }

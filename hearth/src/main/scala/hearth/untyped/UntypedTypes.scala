@@ -355,7 +355,78 @@ trait UntypedTypes { this: MacroCommons =>
         constructor: Option[UntypedMethod],
         constructorArgs: List[List[UntypedExpr]],
         overrides: List[UntypedOverride]
+    ): Either[NonEmptyVector[String], UntypedExpr] =
+      unsafeNewSubtype(targetType, parentTypes, constructor, constructorArgs, overrides, Nil)
+
+    /** Defines an abstract type member in the class body synthesized by [[unsafeNewSubtype]].
+      *
+      * Type members fixed by a refinement of the target (`Alg[F] { type T = String }`) are emitted automatically and
+      * need no definition; this is for the members that the parents leave abstract.
+      *
+      * @since 0.4.6
+      */
+    sealed trait UntypedTypeMemberDefinition extends Product with Serializable {
+
+      /** The name of the abstract type member being defined. */
+      def name: String
+    }
+    object UntypedTypeMemberDefinition {
+
+      /** `type name = tpe` - for a member without type parameters.
+        *
+        * @since 0.4.6
+        */
+      final case class AliasTo(name: String, tpe: UntypedType) extends UntypedTypeMemberDefinition
+
+      /** `type name = source.name` (`type name[X] = source.name[X]` for a type constructor) - the member of an existing
+        * instance of the parent, e.g. the instance being wrapped. `source` has to be a stable reference (a `val`, a
+        * parameter, an `object`), because only a stable path can be used as a type's prefix.
+        *
+        * @since 0.4.6
+        */
+      final case class SameAsIn(name: String, source: UntypedExpr) extends UntypedTypeMemberDefinition
+    }
+
+    /** As the 5-argument [[unsafeNewSubtype]], but also defines the abstract type members listed in `typeMembers`.
+      *
+      * A refinement of `targetType` or of `parentTypes` (`Alg[F] { type T = String }`) is not a class that could be
+      * extended: the class extends the refined types, and every type member the refinement fixes to an alias is emitted
+      * in the class body.
+      *
+      * @since 0.4.6
+      *
+      * @param typeMembers
+      *   definitions of the abstract type members of the parents which the refinements do not fix
+      */
+    def unsafeNewSubtype(
+        targetType: UntypedType,
+        parentTypes: List[UntypedType],
+        constructor: Option[UntypedMethod],
+        constructorArgs: List[List[UntypedExpr]],
+        overrides: List[UntypedOverride],
+        typeMembers: List[UntypedTypeMemberDefinition]
     ): Either[NonEmptyVector[String], UntypedExpr]
+
+    /** An abstract type member of the parents of an anonymous subtype, see [[abstractTypeMembers]]. */
+    final private[hearth] case class UntypedAbstractTypeMember(
+        name: String,
+        declaredIn: UntypedType,
+        isFixedByRefinement: Boolean,
+        isTypeConstructor: Boolean
+    )
+
+    /** The types that a (possibly refined, possibly intersection) type is made of, which a class can extend: `A` and
+      * `B` for `A with B { type T = String }`, the type itself for anything else.
+      */
+    private[hearth] def refinementParents(instanceTpe: UntypedType): List[UntypedType]
+
+    /** Abstract type members of `parentTypes`, each marked whether a refinement of `targetType` or `parentTypes` fixes
+      * it to an alias.
+      */
+    private[hearth] def abstractTypeMembers(
+        targetType: UntypedType,
+        parentTypes: List[UntypedType]
+    ): List[UntypedAbstractTypeMember]
 
     def isSubtypeOf(subtype: UntypedType, supertype: UntypedType): Boolean
     def isSameAs(a: UntypedType, b: UntypedType): Boolean

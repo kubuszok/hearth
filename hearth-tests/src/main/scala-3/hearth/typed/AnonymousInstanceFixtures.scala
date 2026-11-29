@@ -166,4 +166,48 @@ object AnonymousInstanceFixtures {
   inline def testAnonymousInstanceConstructVar: String = ${ testAnonymousInstanceConstructVarImpl }
   private def testAnonymousInstanceConstructVarImpl(using q: Quotes): Expr[String] =
     new AnonymousInstanceFixtures(q).testAnonymousInstanceConstructVar
+
+  inline def testAnonymousInstanceTypeMembers[A]: Data = ${ testAnonymousInstanceTypeMembersImpl[A] }
+  private def testAnonymousInstanceTypeMembersImpl[A: Type](using q: Quotes): Expr[Data] =
+    new AnonymousInstanceFixtures(q).testAnonymousInstanceTypeMembers[A]
+
+  inline def testAnonymousInstanceRefinedTypeMemberThroughAlias: String = ${
+    testAnonymousInstanceRefinedTypeMemberThroughAliasImpl
+  }
+  private def testAnonymousInstanceRefinedTypeMemberThroughAliasImpl(using q: Quotes): Expr[String] =
+    new AnonymousInstanceFixtures(q).testAnonymousInstanceRefinedTypeMemberThroughAlias
+
+  inline def testAnonymousInstanceRefinedTypeMemberInline: String = ${
+    testAnonymousInstanceRefinedTypeMemberInlineImpl
+  }
+  private def testAnonymousInstanceRefinedTypeMemberInlineImpl(using q: Quotes): Expr[String] =
+    new AnonymousInstanceFixtures(q).testAnonymousInstanceRefinedTypeMemberInline
+
+  inline def testAnonymousInstanceBoundedTypeMember: String = ${ testAnonymousInstanceBoundedTypeMemberImpl }
+  private def testAnonymousInstanceBoundedTypeMemberImpl(using q: Quotes): Expr[String] =
+    new AnonymousInstanceFixtures(q).testAnonymousInstanceBoundedTypeMember
+
+  inline def testAnonymousInstanceRefinedTypeConstructorMember: String = ${
+    testAnonymousInstanceRefinedTypeConstructorMemberImpl
+  }
+  private def testAnonymousInstanceRefinedTypeConstructorMemberImpl(using q: Quotes): Expr[String] =
+    new AnonymousInstanceFixtures(q).testAnonymousInstanceRefinedTypeConstructorMember
+
+  inline def testAnonymousInstanceTypeMemberFromSource
+      : hearth.examples.anonymous_instances.AlgWithTypeMember[List] => String = ${
+    testAnonymousInstanceTypeMemberFromSourceImpl
+  }
+  private def testAnonymousInstanceTypeMemberFromSourceImpl(using
+      q: Quotes
+  ): Expr[hearth.examples.anonymous_instances.AlgWithTypeMember[List] => String] =
+    new AnonymousInstanceFixtures(q).testAnonymousInstanceTypeMemberFromSource
+
+  inline def testAnonymousInstanceTypeConstructorMemberFromSource
+      : hearth.examples.anonymous_instances.AlgWithAbstractTypeClass[List] => String = ${
+    testAnonymousInstanceTypeConstructorMemberFromSourceImpl
+  }
+  private def testAnonymousInstanceTypeConstructorMemberFromSourceImpl(using
+      q: Quotes
+  ): Expr[hearth.examples.anonymous_instances.AlgWithAbstractTypeClass[List] => String] =
+    new AnonymousInstanceFixtures(q).testAnonymousInstanceTypeConstructorMemberFromSource
 }
