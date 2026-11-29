@@ -3484,6 +3484,11 @@ Specialized view for case classes, providing access to primary constructor and c
     the result is `None`, report an error (or call the smart constructor, e.g. through a configured or discovered
     companion method) instead of building the value.
 
+    The visibility check is done by `construct`/`parConstruct`. A macro that calls `cc.primaryConstructor` itself
+    (through `Method.fold` or the builder chain) gets no such check - a `Method` only describes what can be called - so
+    it has to check `cc.primaryConstructor.isAvailable(AtCallSite)` first; otherwise the compiler rejects the generated
+    code with a raw "constructor ... cannot be accessed" error instead of the macro's own message.
+
 !!! tip "`cc.copyMethod()` for updating case class instances"
 
     `copyMethod` returns the compiler-synthesized `copy` — the instance method whose value-parameter clauses mirror the
