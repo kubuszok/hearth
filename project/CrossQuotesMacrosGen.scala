@@ -138,7 +138,11 @@ object CrossQuotesMacrosGen {
     sb ++= s"""      val convertDef = q${tq}private implicit def $$convertProvidedTypesForCrossQuotes[$$typeInner](implicit $$termInner: Type[$$typeInner]): $$ctx.WeakTypeTag[$$typeInner] = $$termInner.asInstanceOf[$$ctx.WeakTypeTag[$$typeInner]]${tq}\n"""
     sb ++= s"""      val ctxImport = q${tq}import $$ctx.universe.{ TypeRef, TypeRefTag, ExistentialType, ExistentialTypeTag }${tq}\n"""
     val anys = Seq.fill(n)("Any").mkString(", ")
-    sb ++= s"""      val hktExpr = hktTypeExpr(ctx, HKT, q${tq}$$ctx.weakTypeTag[Type.$cn.Stub[$stubTypeArgs, $$HKT]].tpe.typeArgs.last${tq}, "$cn", "$anys")\n"""
+    // The stub is wrapped in `Option` because in a macro bundle class `Type[A]` is `c.WeakTypeTag[A]`, so the implicit
+    // search for the stub's tag goes through `convertProvidedTypesForCrossQuotes[Inner]`, and inferring `Inner` from a
+    // bare stub dealiases it: for a constructor ignoring its parameters (`type F[A] = Any`) `Inner` becomes `Any`, whose
+    // tag has no type arguments to read `HKT` from. A type argument of a class is inferred as written.
+    sb ++= s"""      val hktExpr = hktTypeExpr(ctx, HKT, q${tq}$$ctx.weakTypeTag[_root_.scala.Option[Type.$cn.Stub[$stubTypeArgs, $$HKT]]].tpe.typeArgs.head.typeArgs.last${tq}, "$cn", "$anys")\n"""
     sb ++= s"""      val hktVal = q${tq}private val HKT = $$hktExpr${tq}\n"""
     sb ++= s"      List(ctxVal, convertDef, ctxImport, hktVal)\n"
     sb ++= s"    }\n"
