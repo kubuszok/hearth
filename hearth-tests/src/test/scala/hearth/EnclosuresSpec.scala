@@ -158,12 +158,33 @@ final class EnclosuresSpec extends MacroSuite {
     lazy val x = EnclosuresFixtures.testWire[WiredX]
   }
 
+  // Defs without result types: listing `makeC` while `a` is typed must not type `makeC`, which needs `a`.
+  object WiringDefs {
+    import hearth.examples.wiring.*
+    lazy val a = EnclosuresFixtures.testWire[WiredA]
+    def makeC(b: WiredB) = EnclosuresFixtures.testWire[WiredC]
+    def x = EnclosuresFixtures.testWire[WiredX]
+  }
+  trait WiringTraitDefs {
+    import hearth.examples.wiring.*
+    def theA = EnclosuresFixtures.testWire[WiredA]
+    def theB = EnclosuresFixtures.testWire[WiredB]
+    def theX = EnclosuresFixtures.testWire[WiredX]
+  }
+
+  object MembersOfDefs {
+    lazy val a = EnclosuresFixtures.testDeclaredMemberNames
+    def b(x: Int) = { val _ = x; EnclosuresFixtures.testDeclaredMemberNames }
+  }
+
   object UninferredListing {
     import hearth.examples.wiring.*
     lazy val listing = EnclosuresFixtures.testUninferredMembers
     lazy val wired = EnclosuresFixtures.testWire[WiredX]
     val ascribed: Int = 1
     lazy val ascribedLazy: Data = Data(1)
+    def withParams(x: Int, f: => Long)(implicit s: String) = (x + f).toString + s
+    def ascribedDef(x: Int): Int = x
   }
 
   private def param(name: String, tpe: String, isImplicit: Boolean = false, isByName: Boolean = false): Data =
@@ -320,6 +341,22 @@ final class EnclosuresSpec extends MacroSuite {
         ) <==> ""
       }
 
+      test("lets defs without result types be wired from members they need") {
+        import hearth.examples.wiring.*
+        val b = WiredB(WiredA(WiredX()))
+        WiringDefs.makeC(b) ==> WiredC(WiredA(WiredX()), b)
+        WiringDefs.a ==> WiredA(WiredX())
+        val traitDefs = new WiringTraitDefs {}
+        traitDefs.theB ==> b
+        traitDefs.theA ==> WiredA(WiredX())
+      }
+
+      test("listing a def without a result type does not type it") {
+        // `b` is not typed while `a` is, so it sees `a`. On Scala 2 `b` itself is being typed, so it is not listed.
+        if (LanguageVersion.byHearth.isScala3) MembersOfDefs.b(1) <==> Data.list(Data("a"), Data("b"))
+        else MembersOfDefs.b(1) <==> Data.list(Data("a"))
+      }
+
       test("lets untyped members be wired from each other without typing the ones which are not dependencies") {
         import hearth.examples.wiring.*
         Wiring.b ==> WiredB(WiredA(WiredX()))
@@ -335,7 +372,9 @@ final class EnclosuresSpec extends MacroSuite {
         }
       } else {
 
-        test("Scala 2: lists the members without type ascriptions not typed yet, with the types of unexpanded calls") {
+        test(
+          "Scala 2: lists the members without type ascriptions not typed yet, with the types of their unexpanded right-hand sides"
+        ) {
           UninferredListing.listing <==> Data.list(
             Data.map(
               "name" -> Data("listing"),
@@ -346,6 +385,11 @@ final class EnclosuresSpec extends MacroSuite {
               "name" -> Data("wired"),
               "isBeingTyped" -> Data(false),
               "unexpandedType" -> Data("hearth.examples.wiring.WiredX")
+            ),
+            Data.map(
+              "name" -> Data("withParams"),
+              "isBeingTyped" -> Data(false),
+              "unexpandedType" -> Data("java.lang.String")
             )
           )
         }

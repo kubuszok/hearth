@@ -821,8 +821,10 @@ trait Environments extends EnvironmentCrossQuotesSupport { env: MacroCommons =>
       * @param isBeingTyped
       *   whether the compiler is typing the member's right-hand side right now: it holds this macro call, or a macro
       *   call whose expansion (indirectly) led to this one. Such a member is not among `members`, and a reference to it
-      *   cannot be typed (it is a cyclic reference). A member which is not being typed is among `members`, and reading
-      *   its type (or calling it) makes the compiler infer it, expanding the macros in its right-hand side.
+      *   cannot be typed (it is a cyclic reference). A member which is not being typed is among `members` (listing it
+      *   infers nothing; the parameters of a def are taken from its definition and have no default values until its
+      *   type is inferred), and reading its type (or calling it) makes the compiler infer it, expanding the macros in
+      *   its right-hand side.
       *
       * @since 0.4.6
       */
@@ -836,9 +838,12 @@ trait Environments extends EnvironmentCrossQuotesSupport { env: MacroCommons =>
       /** The type of the member's right-hand side typed with macros disabled: a macro call has the result type of the
         * macro method's signature, e.g. `A` for `wire[A]` when `def wire[T]: T = macro ...`.
         *
+        * The right-hand side of a def is typed with the def's parameters in scope, and a def with parameters has the
+        * type of its result (not a method type).
+        *
         * Computed (once) on the first access. The members referred to by the right-hand side have their types inferred
         * as usual. `None` when the right-hand side cannot be typed this way, e.g. when it refers to a member being
-        * typed or to a parameter of a method.
+        * typed or to a type parameter of a method.
         */
       lazy val unexpandedType: Option[??] = computeUnexpandedType()
 
