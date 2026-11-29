@@ -270,6 +270,29 @@ trait UntypedTypesScala3 extends UntypedTypes { this: MacroCommonsScala3 =>
       !(instanceTpe =:= nonEmptyBase)
     }
 
+    private lazy val tupleConsSymbol: Symbol = Symbol.requiredClass("scala.*:")
+
+    override private[hearth] def genericTupleElements(instanceTpe: UntypedType): Option[List[UntypedType]] = {
+      // `simplified` reduces match types (`Tuple.Concat[...]`); a recursive alias is not unfolded by `dealias` alone.
+      def unfold(tpe: TypeRepr): TypeRepr = tpe.dealias.simplified.dealias match {
+        case ref: TypeRef if ref.typeSymbol.isAliasType => ref.translucentSuperType.dealias
+        case other                                      => other
+      }
+      def elements(tpe: TypeRepr): Option[List[TypeRepr]] = unfold(tpe) match {
+        case AppliedType(tycon, List(head, tail)) if tycon.typeSymbol == tupleConsSymbol =>
+          elements(tail).map(head :: _)
+        case AppliedType(tycon, args) if defn.isTupleClass(tycon.typeSymbol) => Some(args)
+        case other if other =:= TypeRepr.of[EmptyTuple]                      => Some(Nil)
+        case _                                                               => None
+      }
+      if !isTuple(instanceTpe) || isNamedTuple(instanceTpe) then None
+      else
+        unfold(instanceTpe) match {
+          case AppliedType(tycon, _) if tycon.typeSymbol == tupleConsSymbol => elements(instanceTpe)
+          case _                                                            => None
+        }
+    }
+
     // Named tuple detection (Scala 3.7+ only; returns None on 3.3.x where the module doesn't exist)
     private lazy val namedTupleTypeSymbol: Option[Symbol] =
       try

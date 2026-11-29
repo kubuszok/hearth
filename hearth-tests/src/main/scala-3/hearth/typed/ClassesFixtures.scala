@@ -183,6 +183,10 @@ object ClassesFixtures {
   private def testVarargCaseClassConstructImpl[A: Type](expected: Expr[A])(using q: Quotes): Expr[Data] =
     new ClassesFixtures(q).testVarargCaseClassConstruct[A](expected)
 
+  inline def testCaseClassRebuild[A](inline expected: A): Data = ${ testCaseClassRebuildImpl[A]('expected) }
+  private def testCaseClassRebuildImpl[A: Type](expected: Expr[A])(using q: Quotes): Expr[Data] =
+    new ClassesFixtures(q).testCaseClassRebuild[A](expected)
+
   inline def testSingletonRoundTrip[A]: String = ${ testSingletonRoundTripImpl[A] }
   private def testSingletonRoundTripImpl[A: Type](using q: Quotes): Expr[String] =
     new ClassesFixtures(q).testSingletonRoundTrip[A]

@@ -484,6 +484,47 @@ trait ClassesFixturesImpl { this: MacroCommons =>
     }
   }
 
+  /** Rebuilds `expected` with `construct`, passing it the values `caseFieldValuesAt` reads from `expected`, then reads
+    * every field back from the rebuilt value.
+    */
+  def testCaseClassRebuild[A: Type](expected: Expr[A]): Expr[Data] = {
+    implicit val StringType: Type[String] = stringType
+    CaseClass.parse[A].toOption.fold(Expr(Data("<no case class>"))) { caseClass =>
+      val primaryConstructor = caseClass.primaryConstructor.totalParameters
+        .map(_.view.map { case (name, param) => s"$name: ${param.tpe.plainPrint}" }.mkString("(", ", ", ")"))
+        .mkString
+      val caseFields = caseClass.caseFields
+        .map(field => s"${field.name}: ${field.knownReturning.fold("<unknown>")(_.plainPrint)}")
+        .mkString("(", ", ", ")")
+      val expectedFields = caseClass.caseFieldValuesAt(expected)
+      caseClass.construct(param => MIO.pure(expectedFields(param.name))).unsafe.runSync._2 match {
+        case Right(Some(constructed)) =>
+          val fieldValues = caseClass
+            .caseFieldValuesAt(constructed)
+            .toList
+            .map { case (name, fieldExpr) =>
+              import fieldExpr.{Underlying, value}
+              val nameExpr = Expr(name)
+              Expr.quote(Expr.splice(nameExpr) + "=" + Expr.splice(value).toString)
+            }
+            .reduceOption((acc, part) => Expr.quote(Expr.splice(acc) + ", " + Expr.splice(part)))
+            .getOrElse(Expr("<no fields>"))
+          val primaryConstructorExpr = Expr(primaryConstructor)
+          val caseFieldsExpr = Expr(caseFields)
+          Expr.quote {
+            Data.map(
+              "primaryConstructor" -> Data(Expr.splice(primaryConstructorExpr)),
+              "caseFields" -> Data(Expr.splice(caseFieldsExpr)),
+              "fieldValues" -> Data(Expr.splice(fieldValues)),
+              "constructedEqualsExpected" -> Data(Expr.splice(constructed) == Expr.splice(expected))
+            )
+          }
+        case Right(None)  => Expr(Data("<not constructible>"))
+        case Left(errors) => Expr(Data(s"<failed: ${errors.mkString(", ")}>"))
+      }
+    }
+  }
+
   /** The singleton children of `A`, as `Enum` lists them, referenced in the generated code. */
   def testEnumChildrenSingletonsRoundTrip[A: Type]: Expr[String] = {
     implicit val StringType: Type[String] = stringType

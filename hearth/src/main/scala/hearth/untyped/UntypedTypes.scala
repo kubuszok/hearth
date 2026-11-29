@@ -196,6 +196,12 @@ trait UntypedTypes { this: MacroCommons =>
     /** For a by-name parameter type (`=> A`), `A`; `None` for any other type. */
     private[hearth] def byNameUnderlying(paramTpe: UntypedType): Option[UntypedType]
     def isNamedTuple(instanceTpe: UntypedType): Boolean = false
+
+    /** The element types of a Scala 3 generic tuple - a `H *: T` chain ending in `EmptyTuple` or a `TupleN`, which is
+      * also how tuples of more than 22 elements are typed. `None` for any other type, including `TupleN` itself (a case
+      * class), `EmptyTuple`, named tuples and chains with an abstract tail. Always `None` on Scala 2.
+      */
+    private[hearth] def genericTupleElements(instanceTpe: UntypedType): Option[List[UntypedType]] = None
     def isUnionType(instanceTpe: UntypedType): Boolean = false
 
     /** The parameter types and the result type of a function type: `(List(A, B), C)` for `(A, B) => C`.

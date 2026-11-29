@@ -3388,6 +3388,24 @@ Specialized view for case classes, providing access to primary constructor and c
 | `cc.caseFields`             | `List[Method]`                    | case class fields       |
 | `cc.copyMethod()`           | `Option[Method.OnInstance.Of[A]]` | canonical `copy` method |
 
+!!! note "Tuples are case classes"
+
+    `TupleN` (`(A, B)`, `Tuple1[A]` .. `Tuple22[...]`) is a case class on both Scala versions. Since 0.4.6, on Scala 3
+    so are generic tuples: `*:` chains ending in `EmptyTuple` or in a `TupleN` (`Int *: String *: EmptyTuple`,
+    `Int *: (String, Boolean)`), which is also how tuples of more than 22 elements are typed. Their elements are
+    flattened, in order, into a synthetic primary constructor with parameters `_1`..`_N` and synthetic case fields
+    `_1`..`_N`, as on `TupleN`:
+
+    - `construct` builds a `TupleN` for up to 22 elements and a `TupleXXL` (through `Tuple.fromArray`) above that,
+      cast to the tuple's type,
+    - `caseFieldValuesAt` reads each element with `productElement(index)` cast to the element type (a `TupleXXL` has
+      no `_23` accessor), so element 23 and above can be read too,
+    - `copyMethod()` is `None` (generic tuples have no `copy`).
+
+    `EmptyTuple` is a `SingletonValue`, not a case class (`CaseClass.parse` tells you to use `SingletonValue`). A `*:`
+    chain with an abstract tail (`Int *: Tuple`) has no known arity and is not a case class. Named tuples have their own
+    view, `NamedTuple[A]` (above).
+
 !!! tip "`cc.copyMethod()` for updating case class instances"
 
     `copyMethod` returns the compiler-synthesized `copy` — the instance method whose value-parameter clauses mirror the

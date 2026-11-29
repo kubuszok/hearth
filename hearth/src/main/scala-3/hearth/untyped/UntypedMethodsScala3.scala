@@ -184,11 +184,11 @@ trait UntypedMethodsScala3 extends UntypedMethods { this: MacroCommonsScala3 =>
     ): Parameters = {
       lazy val instanceTpe = UntypedType.fromTyped[Instance]
 
-      // Synthetic NamedTuple parameters carry their types directly — no symbol-based resolution needed.
-      val isSyntheticNamedTuple = untyped.exists(_.exists(_._2.isInstanceOf[SyntheticNamedTupleParameter]))
-      if isSyntheticNamedTuple then return untyped.map { params =>
+      // Synthetic tuple parameters carry their types directly — no symbol-based resolution needed.
+      val isSyntheticTuple = untyped.exists(_.exists(_._2.isInstanceOf[SyntheticTupleParameter]))
+      if isSyntheticTuple then return untyped.map { params =>
         params.map { case (paramName, param) =>
-          val synParam = param.asInstanceOf[SyntheticNamedTupleParameter]
+          val synParam = param.asInstanceOf[SyntheticTupleParameter]
           paramName -> Parameter(asUntyped = param, untypedInstanceType = instanceTpe, tpe = synParam.fieldType.as_??)
         }
       }
@@ -590,11 +590,12 @@ trait UntypedMethodsScala3 extends UntypedMethods { this: MacroCommonsScala3 =>
     override def hashCode: Int = symbol.hashCode
   }
 
-  // NamedTuples (Scala 3.7+) are opaque type aliases and have no real constructor symbol, so we synthesize one that
-  // builds the underlying tuple and type-ascribes it.
+  // NamedTuples (Scala 3.7+) are opaque type aliases, and generic tuples (`Int *: String *: EmptyTuple`, tuples of more
+  // than 22 elements) are typed with the abstract class `*:`, so neither has a constructor symbol we could call: we
+  // synthesize one that builds the runtime tuple and casts it to the tuple's type.
 
-  /** Synthetic parameter for NamedTuple constructor — carries its type directly instead of using a Symbol. */
-  final private class SyntheticNamedTupleParameter(
+  /** Synthetic parameter of a synthetic tuple constructor — carries its type directly instead of using a Symbol. */
+  final private class SyntheticTupleParameter(
       override val method: UntypedMethod,
       override val index: Int,
       val fieldName: String,
@@ -611,13 +612,8 @@ trait UntypedMethodsScala3 extends UntypedMethods { this: MacroCommonsScala3 =>
     override def byNameUnderlying: Option[TypeRepr] = None
   }
 
-  /** Synthetic constructor for NamedTuple types.
-    *
-    * Constructs the underlying regular tuple and type-ascribes it to the NamedTuple type. E.g. for
-    * `(name: String, age: Int)` which is `NamedTuple[("name", "age"), (String, Int)]`, the constructor builds a
-    * `Tuple2[String, Int]` and ascribes it to the NamedTuple type.
-    */
-  final private class SyntheticNamedTupleConstructor(
+  /** Synthetic constructor of a tuple type without a callable constructor symbol. */
+  abstract private class SyntheticTupleConstructor(
       val fieldNames: List[String],
       val fieldTypes: List[TypeRepr]
   ) extends UntypedMethod(
@@ -629,12 +625,15 @@ trait UntypedMethodsScala3 extends UntypedMethods { this: MacroCommonsScala3 =>
         isCaseField = false
       ) {
 
+    /** Builds the tuple of type `instanceTpe` out of its elements, in order. */
+    protected def buildTuple(instanceTpe: UntypedType, elements: List[UntypedExpr]): UntypedExpr
+
     override lazy val hasTypeParameters: Boolean = false
     override lazy val typeParameters: UntypedTypeParameters = Nil
 
     override lazy val parameters: UntypedParameters = {
       val params = ListMap.from(fieldNames.zip(fieldTypes).zipWithIndex.map { case ((fname, ftype), idx) =>
-        fname -> new SyntheticNamedTupleParameter(
+        fname -> new SyntheticTupleParameter(
           method = this,
           index = idx,
           fieldName = fname,
@@ -656,39 +655,26 @@ trait UntypedMethodsScala3 extends UntypedMethods { this: MacroCommonsScala3 =>
 
     override def unsafeApply(
         instanceTpe: UntypedType
-    )(instance: Option[UntypedExpr], arguments: UntypedArguments): UntypedExpr = {
-      val orderedArgs = fieldNames.map { fname =>
-        arguments.getOrElse(fname, hearthRequirementFailed(s"Missing argument for field '$fname'"))
-      }
-      type NT
-      given scala.quoted.Type[NT] = instanceTpe.asType.asInstanceOf[scala.quoted.Type[NT]]
-      // A NamedTuple is represented at runtime by its underlying value tuple, so casting the tuple to the named-tuple
-      // type is sound. We use a cast (rather than a type ascription) for the EmptyTuple/TupleXXL shapes because they
-      // are not statically seen as subtypes of the (opaque) NamedTuple type.
-      def castToNamedTuple(expr: scala.quoted.Expr[Any]): UntypedExpr = '{ $expr.asInstanceOf[NT] }.asTerm
+    )(instance: Option[UntypedExpr], arguments: UntypedArguments): UntypedExpr =
+      buildTuple(
+        instanceTpe,
+        fieldNames.map { fname =>
+          arguments.getOrElse(fname, hearthRequirementFailed(s"Missing argument for field '$fname'"))
+        }
+      )
 
-      orderedArgs.length match {
-        case 0 =>
-          castToNamedTuple('{ scala.EmptyTuple })
-        case n if n < 23 =>
-          val underlyingTupleTpe = instanceTpe.dealias match {
-            case AppliedType(_, List(_, valuesTpe)) => valuesTpe
-            case _ => hearthAssertionFailed(s"Expected NamedTuple AppliedType, got ${instanceTpe.show}")
-          }
-          type Underlying
-          given scala.quoted.Type[Underlying] = underlyingTupleTpe.asType.asInstanceOf[scala.quoted.Type[Underlying]]
-          val tupleCtor = underlyingTupleTpe.typeSymbol.primaryConstructor
-          val select = New(TypeTree.of[Underlying]).select(tupleCtor)
-          val applied =
-            if underlyingTupleTpe.typeArgs.nonEmpty then select.appliedToTypes(underlyingTupleTpe.typeArgs)
-            else select
-          Typed(applied.appliedToArgss(List(orderedArgs)), TypeTree.of[NT])
-        case _ =>
-          // TupleXXL (arity >= 23) has no public N-ary constructor - build the runtime tuple via Tuple.fromArray,
-          // boxing each element to Object.
-          val boxed = orderedArgs.map(arg => '{ ${ arg.asExpr }.asInstanceOf[Object] })
-          castToNamedTuple('{ scala.Tuple.fromArray(scala.Array[Object](${ scala.quoted.Varargs(boxed) }*)) })
-      }
+    /** `expr.asInstanceOf[instanceTpe]` */
+    final protected def castTo(instanceTpe: UntypedType, expr: scala.quoted.Expr[Any]): UntypedExpr = {
+      type T
+      given scala.quoted.Type[T] = instanceTpe.asType.asInstanceOf[scala.quoted.Type[T]]
+      '{ $expr.asInstanceOf[T] }.asTerm
+    }
+
+    // TupleXXL (arity >= 23) has no public N-ary constructor - the runtime tuple is built via Tuple.fromArray, boxing
+    // each element to Object.
+    final protected def tupleFromArray(elements: List[UntypedExpr]): scala.quoted.Expr[Tuple] = {
+      val boxed = elements.map(element => '{ ${ element.asExpr }.asInstanceOf[Object] })
+      '{ scala.Tuple.fromArray(scala.Array[Object](${ scala.quoted.Varargs(boxed) }*)) }
     }
 
     override lazy val name: String = "<init>"
@@ -720,6 +706,154 @@ trait UntypedMethodsScala3 extends UntypedMethods { this: MacroCommonsScala3 =>
     override def signatureSegments(instanceTpe: UntypedType, hl: hearth.treeprinter.SyntaxHighlight): List[String] =
       parameters.map(pl => "(" + pl.map { case (n, _) => s"${hl.highlightValDef(n)}: ?" }.mkString(", ") + ")")
   }
+
+  /** Synthetic constructor for NamedTuple types.
+    *
+    * Constructs the underlying regular tuple and type-ascribes it to the NamedTuple type. E.g. for
+    * `(name: String, age: Int)` which is `NamedTuple[("name", "age"), (String, Int)]`, the constructor builds a
+    * `Tuple2[String, Int]` and ascribes it to the NamedTuple type.
+    */
+  final private class SyntheticNamedTupleConstructor(
+      fieldNames: List[String],
+      fieldTypes: List[TypeRepr]
+  ) extends SyntheticTupleConstructor(fieldNames, fieldTypes) {
+
+    // A NamedTuple is represented at runtime by its underlying value tuple, so casting the tuple to the named-tuple
+    // type is sound. We use a cast (rather than a type ascription) for the EmptyTuple/TupleXXL shapes because they
+    // are not statically seen as subtypes of the (opaque) NamedTuple type.
+    override protected def buildTuple(instanceTpe: UntypedType, elements: List[UntypedExpr]): UntypedExpr =
+      elements.length match {
+        case 0 =>
+          castTo(instanceTpe, '{ scala.EmptyTuple })
+        case n if n < 23 =>
+          val underlyingTupleTpe = instanceTpe.dealias match {
+            case AppliedType(_, List(_, valuesTpe)) => valuesTpe
+            case _ => hearthAssertionFailed(s"Expected NamedTuple AppliedType, got ${instanceTpe.show}")
+          }
+          type NT
+          given scala.quoted.Type[NT] = instanceTpe.asType.asInstanceOf[scala.quoted.Type[NT]]
+          type Underlying
+          given scala.quoted.Type[Underlying] = underlyingTupleTpe.asType.asInstanceOf[scala.quoted.Type[Underlying]]
+          val tupleCtor = underlyingTupleTpe.typeSymbol.primaryConstructor
+          val select = New(TypeTree.of[Underlying]).select(tupleCtor)
+          val applied =
+            if underlyingTupleTpe.typeArgs.nonEmpty then select.appliedToTypes(underlyingTupleTpe.typeArgs)
+            else select
+          Typed(applied.appliedToArgss(List(elements)), TypeTree.of[NT])
+        case _ =>
+          castTo(instanceTpe, tupleFromArray(elements))
+      }
+  }
+
+  /** Synthetic constructor for generic tuples (`H *: T` chains), with parameters `_1`..`_N` as on `TupleN`.
+    *
+    * At runtime such a tuple is a `TupleN` up to 22 elements (built with `new TupleN(...)`) and a `TupleXXL` above
+    * (built with `Tuple.fromArray`); the result is cast to the `*:` chain type.
+    */
+  final private class SyntheticGenericTupleConstructor(elementTypes: List[TypeRepr])
+      extends SyntheticTupleConstructor(List.tabulate(elementTypes.length)(idx => s"_${idx + 1}"), elementTypes) {
+
+    override protected def buildTuple(instanceTpe: UntypedType, elements: List[UntypedExpr]): UntypedExpr =
+      if elements.length <= 22 then {
+        val tupleClass = defn.TupleClass(elements.length)
+        val tupleN = New(Inferred(tupleClass.typeRef.appliedTo(fieldTypes)))
+          .select(tupleClass.primaryConstructor)
+          .appliedToTypes(fieldTypes)
+          .appliedToArgs(elements)
+        castTo(instanceTpe, tupleN.asExpr)
+      } else castTo(instanceTpe, tupleFromArray(elements))
+  }
+
+  /** Synthetic case field `_N` of a generic tuple.
+    *
+    * `TupleXXL` has no `_23` accessor (and the `*:` type exposes none at all), so the element is read with
+    * `Product.productElement` and cast to its type.
+    */
+  final private class SyntheticGenericTupleElement(val elementIndex: Int, val elementType: TypeRepr)
+      extends UntypedMethod(
+        symbol = Symbol.noSymbol,
+        invocation = Invocation.OnInstance,
+        isDeclared = true,
+        isConstructorArgument = true,
+        constructorArgumentIndex = Some(elementIndex),
+        isCaseField = true
+      ) {
+
+    override lazy val hasTypeParameters: Boolean = false
+    override lazy val typeParameters: UntypedTypeParameters = Nil
+    override lazy val parameters: UntypedParameters = Nil
+
+    override def methodExpectations(instanceTpe: UntypedType): List[UntypedMethodExpectation] =
+      List(UntypedMethodExpectation.NeedsInstance)
+
+    override def unsafeApplyWithTypes(instanceTpe: UntypedType)(
+        typeArgs: UntypedTypeArguments,
+        instance: Option[UntypedExpr],
+        arguments: UntypedArguments
+    ): UntypedExpr = unsafeApply(instanceTpe)(instance, arguments)
+
+    override def unsafeApply(
+        instanceTpe: UntypedType
+    )(instance: Option[UntypedExpr], arguments: UntypedArguments): UntypedExpr = instance match {
+      // $COVERAGE-OFF$
+      case None => hearthAssertionFailed(s"Expected an instance for method $name that is called on an instance")
+      // $COVERAGE-ON$
+      case Some(instance) =>
+        type Element
+        given scala.quoted.Type[Element] = elementType.asType.asInstanceOf[scala.quoted.Type[Element]]
+        val index = scala.quoted.Expr(elementIndex)
+        '{ ${ instance.asExprOf[Product] }.productElement($index).asInstanceOf[Element] }.asTerm
+    }
+
+    override lazy val name: String = s"_${elementIndex + 1}"
+    override def position: Option[Position] = None
+    override def annotations: List[UntypedExpr] = Nil
+    override def annotationTypes: List[UntypedType] = Nil
+
+    override def isConstructor: Boolean = false
+
+    override def isVal: Boolean = true
+    override def isVar: Boolean = false
+    override def isLazy: Boolean = false
+    override def isDef: Boolean = false
+    override def isSynthetic: Boolean = false
+    override def isImplicit: Boolean = false
+
+    override def isFinal: Boolean = false
+    override def isAbstract: Boolean = false
+    override def isOverride: Boolean = false
+
+    override def isPrivate: Boolean = false
+    override def isProtected: Boolean = false
+    override def privateWithin: Option[String] = None
+    override def protectedWithin: Option[String] = None
+    override def isAvailable(scope: Accessible): Boolean = true
+
+    override def paramTypePrints(instanceTpe: UntypedType): (List[List[(String, String)]], String) =
+      (Nil, elementType.plainPrint)
+    override def paramTypePrints(
+        instanceTpe: UntypedType,
+        hl: hearth.treeprinter.SyntaxHighlight
+    ): (List[List[(String, String)]], String) =
+      (Nil, if hl.TypeDefColor.isEmpty then elementType.plainPrint else hl.highlightTypeDef(elementType.plainPrint))
+    override def signatureSegments(instanceTpe: UntypedType): List[String] = Nil
+    override def signatureSegments(instanceTpe: UntypedType, hl: hearth.treeprinter.SyntaxHighlight): List[String] =
+      Nil
+
+    // All synthetic members share `Symbol.noSymbol`, so the symbol-based equality would make every element equal.
+    override def equals(that: Any): Boolean = that match {
+      case that: SyntheticGenericTupleElement => elementIndex == that.elementIndex && elementType =:= that.elementType
+      case _                                  => false
+    }
+    override def hashCode: Int = elementIndex
+  }
+
+  private def genericTupleElements(instanceTpe: UntypedType): Option[List[SyntheticGenericTupleElement]] =
+    UntypedType
+      .genericTupleElements(instanceTpe)
+      .map(_.zipWithIndex.map { case (elementType, idx) =>
+        new SyntheticGenericTupleElement(idx, elementType)
+      })
 
   /** Extracts field names and types from a NamedTuple type.
     *
@@ -937,9 +1071,13 @@ trait UntypedMethodsScala3 extends UntypedMethods { this: MacroCommonsScala3 =>
       }
       val returnType: Option[() => ??] =
         if hasUnresolvedTypeParams then None
-        else if untyped.symbol.isNoSymbol then Some(() => instanceTpe.as_??)
-        else if untyped.isConstructor then Some(() => instanceTpe.as_??)
-        else Some(() => resolvedReturnType)
+        else
+          untyped match {
+            case element: SyntheticGenericTupleElement => Some(() => element.elementType.as_??)
+            case _ if untyped.symbol.isNoSymbol        => Some(() => instanceTpe.as_??)
+            case _ if untyped.isConstructor            => Some(() => instanceTpe.as_??)
+            case _                                     => Some(() => resolvedReturnType)
+          }
       // A generic method's return type references its own type parameters - instantiate them once ALL are applied.
       // Each `PolyType` (several with clause interleaving: `def f[A](a: A)[B]: ...`) is applied to its own
       // parameters, taken in declaration order (the order of `methodTypeParamSyms`).
@@ -983,24 +1121,29 @@ trait UntypedMethodsScala3 extends UntypedMethods { this: MacroCommonsScala3 =>
       namedTupleComponents(instanceTpe) match {
         case Some((names, types)) => Some(new SyntheticNamedTupleConstructor(names, types))
         case None                 =>
-          // Dealias so that an `export`-created alias (`export Inner.Foo`) resolves to the underlying class symbol -
-          // otherwise `typeSymbol` is the alias and reports no constructors. Scala 2's `typeSymbol` auto-dealiases.
-          Option(instanceTpe.dealias.typeSymbol.primaryConstructor)
-            .filterNot(ctor => ctor.isNoSymbol || isTraitConstructor(ctor))
-            .flatMap(
-              UntypedMethod
-                .parseOption(
-                  isDeclared = true,
-                  isConstructorArgument = false,
-                  constructorArgumentIndex = None,
-                  isCaseField = false,
-                  module = None
+          UntypedType.genericTupleElements(instanceTpe) match {
+            case Some(elementTypes) => Some(new SyntheticGenericTupleConstructor(elementTypes))
+            case None               =>
+              // Dealias so that an `export`-created alias (`export Inner.Foo`) resolves to the underlying class symbol -
+              // otherwise `typeSymbol` is the alias and reports no constructors. Scala 2's `typeSymbol` auto-dealiases.
+              Option(instanceTpe.dealias.typeSymbol.primaryConstructor)
+                .filterNot(ctor => ctor.isNoSymbol || isTraitConstructor(ctor))
+                .flatMap(
+                  UntypedMethod
+                    .parseOption(
+                      isDeclared = true,
+                      isConstructorArgument = false,
+                      constructorArgumentIndex = None,
+                      isCaseField = false,
+                      module = None
+                    )
                 )
-            )
+          }
       }
     override def constructors(instanceTpe: UntypedType): List[UntypedMethod] =
       namedTupleComponents(instanceTpe) match {
         case Some((names, types)) => List(new SyntheticNamedTupleConstructor(names, types))
+        case None if UntypedType.genericTupleElements(instanceTpe).isDefined => primaryConstructor(instanceTpe).toList
         // Outside of its defining scope an opaque type has no constructors, but its symbol's `declarations` are those of
         // the underlying class (`opaque type Name = String` would report all `java.lang.String` constructors, which
         // `CtorLikes` would then use to emit an uncompilable `new Name(...)`).
@@ -1034,7 +1177,7 @@ trait UntypedMethodsScala3 extends UntypedMethods { this: MacroCommonsScala3 =>
         (unsortedMethods(left) ++ unsortedMethods(right)).filter(m => seen.add(m.symbol))
       case _ if UntypedType.isOpaqueType(instanceTpe) =>
         gateOpaqueRepresentationMembers(instanceTpe, unsortedMethodsOfSingleSymbol(instanceTpe))
-      case _ => unsortedMethodsOfSingleSymbol(instanceTpe)
+      case _ => unsortedMethodsOfSingleSymbol(instanceTpe) ++ genericTupleElements(instanceTpe).getOrElse(Nil)
     }
 
     // Outside of its defining scope an opaque type is NOT its representation: on `opaque type Name = String` one cannot
@@ -1132,7 +1275,8 @@ trait UntypedMethodsScala3 extends UntypedMethods { this: MacroCommonsScala3 =>
           (name == "apply" && s.flags
             .is(Flags.Synthetic)) || // Generated apply methods that just forward the arguments to the constructor
           name.contains("$default$") || // Default parameters are methods, but we don't want them
-          name == "<clinit>" // Class static initializer is a method, but we don't want it
+          name == "<clinit>" || // Class static initializer is a method, but we don't want it
+          isScala2LocalField(s)
         }
         .filterNot(excludedMethods)
         .flatMap { s =>
@@ -1151,6 +1295,13 @@ trait UntypedMethodsScala3 extends UntypedMethods { this: MacroCommonsScala3 =>
           )(s)
         }
     }
+
+    // A class compiled by Scala 2 (e.g. `TupleN` of the Scala 2.13 standard library, used up to Scala 3.7) stores each
+    // `val` in a private field named with a trailing space, next to the accessor, and marks both as case accessors - so
+    // without skipping it every case field would be listed twice. Scala 2 itself never lists these fields.
+    private def isScala2LocalField(symbol: Symbol): Boolean =
+      symbol.isValDef && symbol.name.endsWith(" ") && symbol.flags.is(Flags.Private) &&
+        symbol.owner.methodMember(symbol.name.dropRight(1)).nonEmpty
 
     override def defaultValue(instanceTpe: UntypedType)(param: UntypedParameter): Option[UntypedMethod] =
       if param.hasDefault
