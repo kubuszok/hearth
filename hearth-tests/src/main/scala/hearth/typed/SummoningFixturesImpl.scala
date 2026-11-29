@@ -32,6 +32,32 @@ trait SummoningFixturesImpl { this: MacroCommons =>
     describe(Expr.summonImplicitWith[A](List(Type[G1].as_??), excluded*))
   }
 
+  def testSummonImplicitIgnoring[A: Type, Companion: Type](excludedName: Expr[String]): Expr[Data] = {
+    val name = Expr.unapply(excludedName).getOrElse(Environment.reportErrorAndAbort("excludedName must be a literal"))
+    val excluded = Type[Companion].asUntyped.methods.filter(_.name == name)
+    val result = Expr.summonImplicitIgnoring[A](excluded*)
+    Expr(Data.map("found" -> Data(result.isDefined)))
+  }
+
+  /** An auto-derivation that looks for a user's `Describe[Page[A]]` while excluding itself - with itself imported, a
+    * nested search finding it would expand it again for the same `A`, without end.
+    */
+  def deriveDescribe[A: Type]: Expr[hearth.examples.summoning.Describe[A]] = {
+    implicit val pageDescribe: Type[hearth.examples.summoning.Describe[hearth.examples.summoning.Page[A]]] =
+      Type.of[hearth.examples.summoning.Describe[hearth.examples.summoning.Page[A]]]
+    val excluded = Type.of[DescribeAuto.type].asUntyped.methods.filter(_.name == "derived")
+    if (
+      Expr
+        .summonImplicitIgnoring[hearth.examples.summoning.Describe[hearth.examples.summoning.Page[A]]](excluded*)
+        .isDefined
+    )
+      Expr.quote(hearth.examples.summoning.Describe.const[A]("derived, and a user's instance for a page was found"))
+    else Expr.quote(hearth.examples.summoning.Describe.const[A]("derived"))
+  }
+
+  def deriveDescribeConstant[A: Type]: Expr[hearth.examples.summoning.Describe[A]] =
+    Expr.quote(hearth.examples.summoning.Describe.const[A]("auto"))
+
   /** The instance of `A` found with a given `G`, built with `value` as that given. */
   def summonWithGiven[A: Type, G: Type](value: Expr[G]): Expr[A] =
     Expr.summonImplicitWith[A](List(Type[G].as_??)) match {
@@ -39,6 +65,20 @@ trait SummoningFixturesImpl { this: MacroCommons =>
       case Left(failure) =>
         Environment.reportErrorAndAbort(s"Not found: ${failure.reason.getOrElse("<no reason>")}")
     }
+
+  /** As [[summonWithGiven]], with the implicits named `excludedName` of `Companion` excluded from the search. */
+  def summonWithGivenExcluding[A: Type, G: Type, Companion: Type](
+      excludedName: Expr[String],
+      value: Expr[G]
+  ): Expr[A] = {
+    val name = Expr.unapply(excludedName).getOrElse(Environment.reportErrorAndAbort("excludedName must be a literal"))
+    val excluded = Type[Companion].asUntyped.methods.filter(_.name == name)
+    Expr.summonImplicitWith[A](List(Type[G].as_??), excluded*) match {
+      case Right(found)  => found.build(found.usedGivens.map(_ => value.as_??))
+      case Left(failure) =>
+        Environment.reportErrorAndAbort(s"Not found: ${failure.reason.getOrElse("<no reason>")}")
+    }
+  }
 
   private def describe[A](result: Either[SummoningResult[A], ImplicitWithGivens[A]]): Expr[Data] = result match {
     case Right(found) =>

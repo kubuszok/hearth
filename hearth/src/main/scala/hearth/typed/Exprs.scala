@@ -161,6 +161,14 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
     /** Like [[summonImplicit]] but excludes the given implicit definitions from the search — e.g. so a macro does not
       * summon the very instance it is currently deriving.
       *
+      * The compilers exclude them only as the candidate for `A` itself, not in the searches for the implicit parameters
+      * of a candidate (`Encoder[Item]` needed by `Page.enc[A](implicit a: Encoder[A]): Encoder[Page[A]]`):
+      *   - on Scala 2 (since Hearth 0.4.6) an excluded implicit that is imported or defined locally at the expansion
+      *     site is excluded from those searches too, because the search runs in a scope where its name is bound to
+      *     something else. One found in an implicit scope (a companion object) is still a candidate there
+      *   - on Scala 3 an excluded implicit is still a candidate there. A macro excluding itself, imported as an
+      *     auto-derivation, can then be expanded again for a dependency of a user's instance
+      *
       * @since 0.1.0
       *
       * @param excluded
@@ -181,7 +189,8 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
       * as local implicit values and summons `A` again - `{ implicit val g: Encoder[Item] = ...;
       * implicitly[Encoder[Page[Item]]] }` on Scala 2,
       * `{ given Encoder[Item] = ...; summonInline[Encoder[Page[Item]]] }` on Scala 3 - so the instance is resolved
-      * again where the expression ends up. That second search does not ignore `excluded`.
+      * again where the expression ends up. That second search does not ignore `excluded` (except for the hiding of
+      * imported and local excluded implicits on Scala 2, described below).
       *
       * Use it when [[summonImplicit]] / [[summonImplicitIgnoring]] found nothing: an instance that needs none of the
       * givens is reported with empty [[ImplicitWithGivens.usedGivens]] on Scala 2, while on Scala 3 it may not be
@@ -195,8 +204,13 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
       *     `Encoder[Item]`)
       *   - on Scala 2 a block defining the givens with placeholders (`null.asInstanceOf[...]`) is type-checked at the
       *     expansion site, so any givens are allowed; `excluded` is honoured by rejecting a found instance that refers
-      *     to them (rather than by searching for another candidate)
-      *   - on Scala 3 a non-empty `excluded` requires Scala 3.7.0+, as [[summonImplicitIgnoring]] does
+      *     to them (rather than by searching for another candidate). An excluded implicit imported or defined locally
+      *     at the expansion site is hidden from the whole search by binding its name to a value that is not implicit
+      *     (`{ val derived: Unit = (); ...; implicitly[A] }`), also in the built block, so a dependency of the found
+      *     instance uses the given rather than that implicit
+      *   - on Scala 3 a non-empty `excluded` requires Scala 3.7.0+, as [[summonImplicitIgnoring]] does, and it is
+      *     honoured only for the candidate of `A` itself: an excluded implicit imported at the expansion site can still
+      *     be used for a dependency, even instead of a given
       *
       * {{{
       * Expr.summonImplicitWith[Encoder[Page[Item]]](List(Type.of[Encoder[Item]].as_??)) match {
