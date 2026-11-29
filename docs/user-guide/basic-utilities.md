@@ -4334,7 +4334,7 @@ the same on Scala 2 and Scala 3, with some limitations:
    the macro inside it is being expanded, so the list is always empty there
  - on **Scala 2**, a `val`/`lazy val` without a type ascription whose right-hand side contains the macro call is being
    typed during the expansion, so its `Enclosure.Value.tpe` is `Any`, and it is not among the enclosing class's
-   `members`
+   `members` (see [members wired from each other](#members-wired-from-each-other-scala-2))
  - `Enclosure.Package`s are not listed the same way on Scala 2 and Scala 3 (e.g. how package segments are split
    into enclosures), so don't rely on them being identical between versions
 
@@ -4463,6 +4463,53 @@ val dependency: Option[Expr_??] = enclosingScope.iterator.collectFirst {
       }
   }.flatten
 }
+```
+
+#### Members wired from each other (Scala 2)
+
+On Scala 2 the compiler infers the type of a member without a type ascription by typing its right-hand side, which
+expands the macros there - and a macro reading the enclosing scope can make it happen for another member. A
+MacWire-style module shows the problem:
+
+```scala
+object Module {
+  lazy val a = wire[A] // A()
+  lazy val b = wire[B] // B(a: A)
+}
+```
+
+Typing `a` expands `wire[A]`. If it reads the type of `b` (e.g. the `knownReturning` of `b` among `members`), the
+compiler types `b`, expanding `wire[B]` while the type of `a` is still unknown - so `wire[B]` cannot use `a`. Listing
+`members` does not infer the types of values (`val`, `lazy val`, `var`); reading their types does.
+
+`Enclosure.Class.uninferredMembers` / `Enclosure.Object.uninferredMembers` (since 0.4.6) list the members declared
+without a type ascription whose types are not inferred yet, so that a macro can decide whether it needs them before
+inferring their types:
+
+| `Enclosure.UninferredMember` | Description                                                                                           |
+|------------------------------|-------------------------------------------------------------------------------------------------------|
+| `name`                       | the name of the member, as among `members`                                                            |
+| `position`                   | where it is defined                                                                                   |
+| `isBeingTyped`               | its right-hand side is being typed now (it holds this macro call, or a call that led to this one): it is not among `members` and cannot be referred to |
+| `unexpandedType`             | the type of its right-hand side typed with macros disabled: a macro call has the result type of the macro method's signature, e.g. `A` for `wire[A]` if `def wire[T]: T = macro ...` |
+
+`unexpandedType` is computed on the first access, and the members the right-hand side refers to have their types
+inferred as usual. It is `None` when the right-hand side cannot be typed this way (e.g. it refers to a member being
+typed). Using a member that is not being typed (reading its `knownReturning`, calling it) makes the compiler infer its
+type.
+
+On Scala 3 `uninferredMembers` is always empty: a (non-transparent) inline macro expands only after the types of all
+members are inferred - from the signatures of the methods called in their right-hand sides, the same types
+`unexpandedType` gives on Scala 2.
+
+```scala
+// Is `member` a dependency of type `dependency`? Reads the type of the member only if its right-hand side could
+// produce one.
+def provides(enclosure: Enclosure.Object, member: Method, dependency: ??): Boolean =
+  enclosure.uninferredMembers.find(_.name == member.name) match {
+    case Some(uninferred) => uninferred.unexpandedType.exists(_.Underlying <:< dependency.Underlying)
+    case None             => member.knownReturning.exists(_.Underlying <:< dependency.Underlying)
+  }
 ```
 
 ### Macro Settings

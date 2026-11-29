@@ -190,8 +190,15 @@ trait UntypedMethodsScala2 extends UntypedMethods { this: MacroCommonsScala2 =>
 
     override lazy val hasTypeParameters: Boolean = typeParameters.flatten.nonEmpty
 
+    // A value takes no type or value parameters, and reading them from its signature would make the compiler infer
+    // the type of a value declared without an ascription - typing its right-hand side and expanding the macros there -
+    // only because the value was listed among the members.
+    private lazy val isValueAccessor: Boolean = symbol.isMethod && (symbol.asMethod.isGetter || symbol.isLazy)
+
     override lazy val typeParameters: UntypedTypeParameters =
-      if (symbol.isMethod) List(symbol.asMethod.typeParams) else Nil
+      if (!symbol.isMethod) Nil
+      else if (isValueAccessor) List(Nil)
+      else List(symbol.asMethod.typeParams)
 
     override def unsafeApplyWithTypes(instanceTpe: UntypedType)(
         typeArgs: UntypedTypeArguments,
@@ -285,19 +292,7 @@ trait UntypedMethodsScala2 extends UntypedMethods { this: MacroCommonsScala2 =>
 
     override lazy val parameters: UntypedParameters = {
       val paramss =
-        try if (symbol.isMethod) symbol.asMethod.paramLists else Nil
-        catch {
-          // Forcing a member's parameter lists completes its full signature. For a value/getter whose type is still
-          // being inferred (`val foo = someMacro[A]` with no explicit type), that re-enters the member's own
-          // still-running completer and scala-reflect throws a CyclicReference. A getter provably takes no value
-          // parameters, so we report `Nil` without forcing the signature (reading `isGetter` does not complete it); its
-          // still-unknown return type surfaces as `knownReturning == None` instead of throwing. Non-getter members
-          // cannot be shaped without the signature, so their cycle propagates (the compiler then reports "recursive
-          // value ... needs type").
-          case e: Throwable
-              if e.getClass.getName.endsWith("CyclicReference") && symbol.isMethod && symbol.asMethod.isGetter =>
-            Nil
-        }
+        if (symbol.isMethod && !isValueAccessor) symbol.asMethod.paramLists else Nil
       val indices = paramss.flatten.zipWithIndex.toMap
       paramss
         .map(inner =>

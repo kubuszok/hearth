@@ -180,6 +180,9 @@ trait EnvironmentsScala3 extends Environments { this: MacroCommonsScala3 =>
 
   object Environment extends EnvironmentModule {
 
+    // A non-transparent inline macro expands after the types of all members are inferred.
+    override private[hearth] def uninferredMembersOf(enclosure: Enclosure): List[Enclosure.UninferredMember] = Nil
+
     override lazy val enclosingMethodParameters: List[List[Enclosure.Parameter]] = {
       def isHidden(symbol: Symbol): Boolean = {
         val name = symbol.name

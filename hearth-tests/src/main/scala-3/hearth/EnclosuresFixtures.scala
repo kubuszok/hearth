@@ -59,4 +59,10 @@ object EnclosuresFixtures {
   private def testEnclosurePositionsSortedImpl(using q: Quotes): Expr[Data] = new EnclosuresFixtures(
     q
   ).testEnclosurePositionsSorted
+
+  inline def testUninferredMembers: Data = ${ testUninferredMembersImpl }
+  private def testUninferredMembersImpl(using q: Quotes): Expr[Data] = new EnclosuresFixtures(q).testUninferredMembers
+
+  inline def testWire[A]: A = ${ testWireImpl[A] }
+  private def testWireImpl[A: Type](using q: Quotes): Expr[A] = new EnclosuresFixtures(q).testWire[A]
 }

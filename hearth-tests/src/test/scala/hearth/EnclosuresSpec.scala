@@ -145,6 +145,23 @@ final class EnclosuresSpec extends MacroSuite {
     def callsHelper: Int = EnclosuresFixtures.testCallEnclosingHelper
   }
 
+  // Members without type ascriptions wired from each other. Typing `a` needs a `WiredX`, and `b` - declared between `a`
+  // and `x` - must not be typed on the way: wiring `b` needs `a`, whose type is not inferred until `a` is typed.
+  object Wiring {
+    import hearth.examples.wiring.*
+    lazy val a = EnclosuresFixtures.testWire[WiredA]
+    lazy val b = EnclosuresFixtures.testWire[WiredB]
+    lazy val x = EnclosuresFixtures.testWire[WiredX]
+  }
+
+  object UninferredListing {
+    import hearth.examples.wiring.*
+    lazy val listing = EnclosuresFixtures.testUninferredMembers
+    lazy val wired = EnclosuresFixtures.testWire[WiredX]
+    val ascribed: Int = 1
+    lazy val ascribedLazy: Data = Data(1)
+  }
+
   private def param(name: String, tpe: String, isImplicit: Boolean = false, isByName: Boolean = false): Data =
     Data.map(
       "name" -> Data(name),
@@ -266,6 +283,40 @@ final class EnclosuresSpec extends MacroSuite {
 
         test("Scala 2: the discovered refs are usable as expressions in generated code") {
           LocalNest.sumInts ==> 60
+        }
+      }
+    }
+
+    group("Enclosure.uninferredMembers, expected behavior") {
+
+      test("lets untyped members be wired from each other without typing the ones which are not dependencies") {
+        import hearth.examples.wiring.*
+        Wiring.b ==> WiredB(WiredA(WiredX()))
+        Wiring.a ==> WiredA(WiredX())
+        Wiring.x ==> WiredX()
+      }
+
+      // PLATFORM ASYMMETRY: on Scala 3 an inline macro expands after the types of all members are inferred.
+      if (LanguageVersion.byHearth.isScala3) {
+
+        test("Scala 3: is empty") {
+          UninferredListing.listing <==> Data.list()
+        }
+      } else {
+
+        test("Scala 2: lists the members without type ascriptions not typed yet, with the types of unexpanded calls") {
+          UninferredListing.listing <==> Data.list(
+            Data.map(
+              "name" -> Data("listing"),
+              "isBeingTyped" -> Data(true),
+              "unexpandedType" -> Data("hearth.data.Data.Impl") // `Data` is an alias of `Data.Impl`
+            ),
+            Data.map(
+              "name" -> Data("wired"),
+              "isBeingTyped" -> Data(false),
+              "unexpandedType" -> Data("hearth.examples.wiring.WiredX")
+            )
+          )
         }
       }
     }

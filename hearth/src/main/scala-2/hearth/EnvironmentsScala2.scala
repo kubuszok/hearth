@@ -217,6 +217,57 @@ trait EnvironmentsScala2 extends Environments { this: MacroCommonsScala2 =>
       loop(c.internal.enclosingOwner)
     }
 
+    // `c.enclosingUnit` is deprecated but is the only way on Scala 2 to reach the definitions of an enclosing class
+    // which is not the closest one.
+    @scala.annotation.nowarn("cat=deprecation")
+    override private[hearth] def uninferredMembersOf(enclosure: Enclosure): List[Enclosure.UninferredMember] = {
+      import c.universe.{Position as _, *}
+      val ownerTpe: Option[c.Type] = enclosure match {
+        case cls: Enclosure.Class  => Some(cls.tpe.asUntyped)
+        case obj: Enclosure.Object => Some(obj.tpe.asUntyped)
+        case _                     => None
+      }
+      // The `this` type of a self-typed class is `C with Self`.
+      val ownerSymbol: Symbol = ownerTpe.fold(NoSymbol) {
+        case RefinedType(parents, _) => parents.headOption.fold(NoSymbol)(_.typeSymbol)
+        case tpe                     => tpe.typeSymbol
+      }
+      val ownerDefinition: Option[ImplDef] =
+        if (ownerSymbol == NoSymbol) None
+        else
+          c.enclosingUnit.body.collect {
+            case cls: ClassDef if cls.symbol == ownerSymbol                                              => cls
+            case obj: ModuleDef if obj.symbol.isModule && obj.symbol.asModule.moduleClass == ownerSymbol => obj
+          }.headOption
+      def isBeingTyped(definition: ValOrDefDef): Boolean = {
+        val name = definition.name.decodedName.toString.trim
+        (definition.symbol :: ownerSymbol.info.decls.filter(_.name.decodedName.toString.trim == name).toList)
+          .exists(UntypedType.platformSpecific.isBeingTyped)
+      }
+      ownerDefinition.toList.flatMap(_.impl.body).collect {
+        // A definition without a type ascription has an empty `TypeTree` until its type is inferred.
+        case definition: ValOrDefDef
+            if definition.tpt.isEmpty && definition.symbol != NoSymbol &&
+              definition.name != termNames.CONSTRUCTOR && !definition.mods.hasFlag(Flag.SYNTHETIC) =>
+          new Enclosure.UninferredMember(
+            name = definition.name.decodedName.toString.trim,
+            position = Option(definition.pos).filter(_ != NoPosition),
+            isBeingTyped = isBeingTyped(definition),
+            // Expanding the macros of the right-hand side is what inferring the member's type would do (and could lead
+            // back to this very expansion). A copy is typed because the compiler types the original tree later.
+            computeUnexpandedType = () =>
+              if (definition.rhs.isEmpty) None
+              else
+                scala.util
+                  .Try(c.typecheck(definition.rhs.duplicate, withMacrosDisabled = true, silent = true))
+                  .toOption
+                  .flatMap(typed => Option(typed.tpe))
+                  .filter(tpe => tpe != NoType && !tpe.asInstanceOf[scala.reflect.internal.Types#Type].isErroneous)
+                  .map(tpe => UntypedType.as_??(tpe.widen))
+          )
+      }
+    }
+
     override lazy val currentScalaVersion: ScalaVersion = ScalaVersion.byScalaLibrary(c)
 
     override lazy val XMacroSettings: List[String] = c.settings
