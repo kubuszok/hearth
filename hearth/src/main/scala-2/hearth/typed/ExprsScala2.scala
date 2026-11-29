@@ -91,8 +91,102 @@ trait ExprsScala2 extends Exprs { this: MacroCommonsScala2 =>
     override def plainAST[A](expr: Expr[A]): String = showRawPretty(expr.tree, SyntaxHighlight.plain)
     override def prettyAST[A](expr: Expr[A]): String = showRawPretty(expr.tree, SyntaxHighlight.ANSI)
 
-    override def summonImplicit[A: Type]: SummoningResult[A] = parseImplicitSearchResult {
-      c.inferImplicitValue(Type[A].tpe, silent = true, withMacrosDisabled = false)
+    override def summonImplicit[A: Type]: SummoningResult[A] =
+      parseImplicitSearchResult(implicitlyFailureMessage(q"_root_.scala.Predef.implicitly[${Type[A].tpe}]")) {
+        c.inferImplicitValue(Type[A].tpe, silent = true, withMacrosDisabled = false)
+      }
+
+    // A silent implicit search gives no reason, while a non-silent type-check of `implicitly[A]` throws the message the
+    // compiler would report (with the `@implicitNotFound` text) instead of reporting it.
+    private def implicitlyFailureMessage(tree: => Tree): Option[String] =
+      try {
+        val _ = c.typecheck(tree, silent = false)
+        None
+      } catch {
+        case exception: scala.reflect.macros.TypecheckException => Some(exception.getMessage)
+      }
+
+    private def failureFromMessage[A: Type](message: String): SummoningResult[A] =
+      if (message.startsWith("ambiguous implicit values:")) SummoningResult.ambiguous(Type[A], Some(message))
+      else if (message.startsWith("diverging implicit expansion for type"))
+        SummoningResult.diverging(Type[A], Some(message))
+      else SummoningResult.notFound(Type[A], Some(message))
+
+    override def summonImplicitWith[A: Type](
+        givens: Seq[??],
+        excluded: UntypedMethod*
+    ): Either[SummoningResult[A], ImplicitWithGivens[A]] = {
+      val givenList = givens.toList
+      val givenTypes = givenList.toVector.map(offered => UntypedType.fromTyped(using offered.Underlying))
+      val excludedSymbols: Set[Symbol] = excluded.map(_.symbol: Symbol).toSet
+
+      def block(indices: List[Int], values: List[Tree]): Tree = {
+        val definitions = indices.zip(values).map { case (index, value) =>
+          q"implicit val ${freshTerm("given")}: ${givenTypes(index)} = $value"
+        }
+        val summoned = q"_root_.scala.Predef.implicitly[${Type[A].tpe}]"
+        if (definitions.isEmpty) summoned else q"{ ..$definitions; $summoned }"
+      }
+
+      // The indices of the givens that the instance found with `indices` defined uses.
+      def probe(indices: List[Int]): Either[SummoningResult[A], List[Int]] = {
+        val placeholders = indices.map(index => q"null.asInstanceOf[${givenTypes(index)}]")
+        val tree = block(indices, placeholders)
+        val typed =
+          try Right(c.typecheck(tree, silent = false))
+          catch {
+            case exception: scala.reflect.macros.TypecheckException => Left(failureFromMessage[A](exception.getMessage))
+          }
+        typed.flatMap { typedTree =>
+          val (definitions, summoned) = typedTree match {
+            case Block(stats, expr) => stats -> expr
+            case expr               => Nil -> expr
+          }
+          val instance = summoned match {
+            case Apply(_, List(found)) => found
+            case other                 => other
+          }
+          if (instance.exists(t => t.symbol != null && excludedSymbols.contains(t.symbol)))
+            Left(
+              SummoningResult.notFound(
+                Type[A],
+                Some(s"The instance found for ${Type.plainPrint[A]} uses an excluded implicit: ${showCode(instance)}")
+              )
+            )
+          else {
+            val referenced = instance.collect { case ident: Ident => ident.symbol }.toSet
+            Right(indices.zip(definitions.map(_.symbol)).collect {
+              case (index, symbol) if referenced.contains(symbol) => index
+            })
+          }
+        }
+      }
+
+      val all = givenList.indices.toList
+      val confirmedUsed = probe(all).flatMap { used =>
+        // The built block defines only the used givens, so the search has to give the same instance without the rest.
+        if (used.size == all.size) Right(used)
+        else
+          probe(used).flatMap { usedAgain =>
+            if (usedAgain == used) Right(used)
+            else
+              Left(
+                SummoningResult.notFound(
+                  Type[A],
+                  Some(
+                    s"The instance found for ${Type.plainPrint[A]} changes when the givens it does not use are removed"
+                  )
+                )
+              )
+          }
+      }
+      confirmedUsed.map { used =>
+        new ImplicitWithGivens[A](
+          givenList,
+          used,
+          values => c.Expr[A](block(used, values.map(_.value.tree)))
+        )
+      }
     }
     override def summonImplicitByType(tpe: UntypedType): Option[UntypedExpr] = {
       val result = c.inferImplicitValue(tpe, silent = true, withMacrosDisabled = false)
@@ -108,30 +202,44 @@ trait ExprsScala2 extends Exprs { this: MacroCommonsScala2 =>
         )
         // $COVERAGE-ON$
       } { inferImplicitValueIgnoring =>
-        parseImplicitSearchResult {
+        def search(silent: Boolean): c.Tree =
           inferImplicitValueIgnoring
             .invoke(
               c,
               /* tp = */ Type[A].tpe,
-              /* silent = */ true,
-              /* withMacrosDisabled = */ false,
+              /* silent = */ Boolean.box(silent),
+              /* withMacrosDisabled = */ Boolean.box(false),
               /* position = */ c.enclosingPosition,
               /* excluded = */ excluded.map(_.symbol)
             )
             .asInstanceOf[c.Tree]
-        }
+        // Type-checking `implicitly[A]` for the reason, as `summonImplicit` does, would not ignore `excluded` - e.g. it
+        // would expand the very macro that excluded itself.
+        def failureMessage: Option[String] =
+          try {
+            val _ = search(silent = false)
+            None
+          } catch {
+            case exception: java.lang.reflect.InvocationTargetException =>
+              exception.getCause match {
+                case typecheck: scala.reflect.macros.TypecheckException => Some(typecheck.getMessage)
+                case other                                              => throw other
+              }
+          }
+        parseImplicitSearchResult(failureMessage)(search(silent = true))
       }
-    private def parseImplicitSearchResult[A: Type](thunk: => c.Tree): SummoningResult[A] = try {
+    private def parseImplicitSearchResult[A: Type](
+        explanation: => Option[String]
+    )(thunk: => c.Tree): SummoningResult[A] = try {
       val result = thunk
       if (result != EmptyTree) SummoningResult.Found(c.Expr[A](result))
-      else SummoningResult.NotFound(Type[A])
+      else SummoningResult.notFound(Type[A], explanation)
     } catch {
-      case exception: scala.reflect.macros.TypecheckException =>
-        // TODO: consider parsing the message to get the list of ambiguous implicit values
-        if (exception.getMessage.startsWith("ambiguous implicit values:")) SummoningResult.Ambiguous(Type[A])
-        else if (exception.getMessage.startsWith("diverging implicit expansion for type"))
-          SummoningResult.Diverging(Type[A])
-        else SummoningResult.NotFound(Type[A])
+      // TODO: consider parsing the message to get the list of ambiguous implicit values
+      case exception: scala.reflect.macros.TypecheckException => failureFromMessage[A](exception.getMessage)
+      case exception: java.lang.reflect.InvocationTargetException
+          if exception.getCause.isInstanceOf[scala.reflect.macros.TypecheckException] =>
+        failureFromMessage[A](exception.getCause.getMessage)
     }
     // $COVERAGE-OFF$
     private lazy val inferImplicitValueIgnoringOption =

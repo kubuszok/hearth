@@ -45,6 +45,7 @@ In order of importance:
 - Both: put the logic in a trait with self-type `this: MacroCommons =>`, add thin Scala 2 and Scala 3 adapters, and optionally use Cross Quotes.
 - Structure logic with `MIO` so errors are aggregated rather than aborting on the first one.
 - Preventing a derivation from summoning itself (`summonExprIgnoring` / `Expr.summonImplicitIgnoring`) needs Scala 2.13.17+ / 3.7.0+ where the macro expands - it throws on older compilers (incl. 2.13.16 and 3.3 LTS), so choose the supported Scala versions first.
+- A failed implicit search is not always "no instance": `SummoningResult.reason` gives the compiler's explanation and `isCandidateMacroFailure` (Scala 3) tells that a candidate's macro threw - fail the derivation then, instead of deriving the type another way. A user's generic instance that needs an instance your macro would derive (`Page.enc[A](implicit a: Encoder[A])` for `Encoder[Page[Item]]`) is found with `Expr.summonImplicitWith[Encoder[Page[Item]]](List(Type.of[Encoder[Item]].as_??))`, which reports the used givens and builds the instance from their values (since 0.4.6).
 - Coding agents: the `hearth` plugin of the [kubuszok agent-skills marketplace](https://github.com/kubuszok/agent-skills) (`/plugin install hearth@kubuszok` in Claude Code; also for Codex, Cursor, OpenCode, Gemini CLI, ...) packages these docs as task-focused skills.
 
 ## Which API for which job
