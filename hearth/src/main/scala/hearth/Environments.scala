@@ -83,6 +83,9 @@ trait Environments extends EnvironmentCrossQuotesSupport { env: MacroCommons =>
       */
     def enclosingMethodParameters: List[List[Enclosure.Parameter]]
 
+    /** The platform hook behind [[Enclosure.Class.uninferredMembers]] and [[Enclosure.Object.uninferredMembers]]. */
+    private[hearth] def uninferredMembersOf(enclosure: Enclosure): List[Enclosure.UninferredMember]
+
     def currentScalaVersion: ScalaVersion
 
     final lazy val currentLanguageVersion: LanguageVersion = currentScalaVersion.toLanguageVersion
@@ -748,7 +751,15 @@ trait Environments extends EnvironmentCrossQuotesSupport { env: MacroCommons =>
         tpe: ??,
         members: List[CakeMethod],
         thisRef: Option[Expr_??]
-    ) extends Enclosure
+    ) extends Enclosure {
+
+      /** The members declared in this class without a type ascription whose types are not inferred yet (only on Scala
+        * 2), see [[Enclosure.UninferredMember]].
+        *
+        * @since 0.4.6
+        */
+      lazy val uninferredMembers: List[Enclosure.UninferredMember] = Environment.uninferredMembersOf(this)
+    }
 
     /** An enclosing `object`/module.
       *
@@ -763,7 +774,15 @@ trait Environments extends EnvironmentCrossQuotesSupport { env: MacroCommons =>
         tpe: ??,
         members: List[CakeMethod],
         thisRef: Expr_??
-    ) extends Enclosure
+    ) extends Enclosure {
+
+      /** The members declared in this object without a type ascription whose types are not inferred yet (only on Scala
+        * 2), see [[Enclosure.UninferredMember]].
+        *
+        * @since 0.4.6
+        */
+      lazy val uninferredMembers: List[Enclosure.UninferredMember] = Environment.uninferredMembersOf(this)
+    }
 
     /** An enclosing `package`. Terminal element of the chain (the root package). Has no type. */
     final case class Package(
@@ -782,6 +801,49 @@ trait Environments extends EnvironmentCrossQuotesSupport { env: MacroCommons =>
       * @since 0.4.0
       */
     final case class LocalValue(name: String, tpe: ??, ref: Expr_??)
+
+    /** A member of an enclosing class/object declared without a type ascription, whose type the compiler has not
+      * inferred yet, see [[Enclosure.Class.uninferredMembers]] / [[Enclosure.Object.uninferredMembers]].
+      *
+      * Inferring the type of such a member means typing its right-hand side, which expands the macros there. For the
+      * members wired from each other (e.g. `lazy val a = wire[A]; lazy val b = wire[B]` where `B` takes an `A`), it is
+      * a cycle: typing `a` expands `wire[A]`, and if it reads the type of `b` (e.g. its `knownReturning`), typing `b`
+      * expands `wire[B]` while the type of `a` is not known, and `a` cannot be used. [[unexpandedType]] lets a macro
+      * decide whether it needs a member without inferring its type.
+      *
+      * Only on Scala 2: on Scala 3 a (non-transparent) inline macro is expanded after the types of all members have
+      * been inferred (from the signatures of the methods their right-hand sides call), so there are no such members.
+      *
+      * @param name
+      *   the name of the member, the same as the `name` of the member among [[Enclosure.Class.members]]
+      * @param position
+      *   the position of the member's definition
+      * @param isBeingTyped
+      *   whether the compiler is typing the member's right-hand side right now: it holds this macro call, or a macro
+      *   call whose expansion (indirectly) led to this one. Such a member is not among `members`, and a reference to it
+      *   cannot be typed (it is a cyclic reference). A member which is not being typed is among `members`, and reading
+      *   its type (or calling it) makes the compiler infer it, expanding the macros in its right-hand side.
+      *
+      * @since 0.4.6
+      */
+    final class UninferredMember private[hearth] (
+        val name: String,
+        val position: Option[Position],
+        val isBeingTyped: Boolean,
+        computeUnexpandedType: () => Option[??]
+    ) {
+
+      /** The type of the member's right-hand side typed with macros disabled: a macro call has the result type of the
+        * macro method's signature, e.g. `A` for `wire[A]` when `def wire[T]: T = macro ...`.
+        *
+        * Computed (once) on the first access. The members referred to by the right-hand side have their types inferred
+        * as usual. `None` when the right-hand side cannot be typed this way, e.g. when it refers to a member being
+        * typed or to a parameter of a method.
+        */
+      lazy val unexpandedType: Option[??] = computeUnexpandedType()
+
+      override def toString: String = s"UninferredMember($name, isBeingTyped = $isBeingTyped)"
+    }
 
     /** A value parameter of the immediately-enclosing method, see [[EnvironmentModule.enclosingMethodParameters]].
       *

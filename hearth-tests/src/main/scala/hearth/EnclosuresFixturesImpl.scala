@@ -1,6 +1,7 @@
 package hearth
 
 import hearth.data.Data
+import hearth.fp.effect.MIO
 
 trait EnclosuresFixturesImpl { this: MacroCommons =>
 
@@ -179,5 +180,74 @@ trait EnclosuresFixturesImpl { this: MacroCommons =>
       .filterNot(_.kind == "package")
       .flatMap(enc => enc.position.map(_ -> enc.name)) :+ (Environment.currentPosition -> "<expansion>")
     Expr(Data.list(named.sortBy(_._1).map(pair => Data(pair._2))*))
+  }
+
+  /** The enclosing class/object's members which the compiler has not inferred a type for yet. */
+  def testUninferredMembers: Expr[Data] = {
+    val rendered = enclosingScope.iterator
+      .collectFirst {
+        case enc: Enclosure.Object => enc.uninferredMembers
+        case enc: Enclosure.Class  => enc.uninferredMembers
+      }
+      .getOrElse(Nil)
+      .map { member =>
+        Data.map(
+          "name" -> Data(member.name),
+          "isBeingTyped" -> Data(member.isBeingTyped),
+          "unexpandedType" -> Data(member.unexpandedType.fold("<none>")(_.plainPrint))
+        )
+      }
+    Expr(Data.list(rendered*))
+  }
+
+  /** A miniature macwire `wire[A]`: calls the primary constructor of `A` with the declared members of the enclosing
+    * object/class whose types conform to the parameters. A member without an inferred type is used only if the type of
+    * its unexpanded right-hand side conforms, so wiring never makes the compiler type the right-hand side of a member
+    * which is not a dependency.
+    */
+  def testWire[A: Type]: Expr[A] = {
+    val (receiver, members, uninferred) = enclosingScope.iterator
+      .collectFirst {
+        case enc: Enclosure.Object                         => (enc.thisRef, enc.members, enc.uninferredMembers)
+        case enc: Enclosure.Class if enc.thisRef.isDefined => (enc.thisRef.get, enc.members, enc.uninferredMembers)
+      }
+      .getOrElse(Environment.reportErrorAndAbort("wire has to be used in a class or an object"))
+    val uninferredByName = uninferred.map(member => member.name -> member).toMap
+
+    def provides(member: Method, dependency: ??): Boolean = uninferredByName.get(member.name) match {
+      case Some(pending) => pending.unexpandedType.exists(_.Underlying <:< dependency.Underlying)
+      case None          => member.knownReturning.exists(_.Underlying <:< dependency.Underlying)
+    }
+
+    def call(member: Method): Expr_?? = member match {
+      case m: Method.OnInstance =>
+        import receiver.value as self
+        m(self.asInstanceOf[Expr[m.Instance]]) match {
+          case r: Method.Result[?] =>
+            import r.Returned
+            r.build().fold(error => Environment.reportErrorAndAbort(error), _.as_??)
+          case _ => Environment.reportErrorAndAbort(s"${member.name} is not nullary")
+        }
+      case _ => Environment.reportErrorAndAbort(s"${member.name} is not called on an instance")
+    }
+
+    val makeArgument: CaseClass.ConstructField[MIO] = CaseClass.ConstructField[MIO] { parameter =>
+      members.filter(m => m.isDeclared && m.isNullary).find(provides(_, parameter.tpe)) match {
+        case Some(member) => MIO.pure(call(member))
+        case None         => MIO.fail(new Exception(s"Cannot find a value of type: ${parameter.tpe.plainPrint}"))
+      }
+    }
+    CaseClass
+      .parse[A]
+      .toOption
+      .getOrElse(Environment.reportErrorAndAbort(s"${Type[A].plainPrint} is not a case class"))
+      .construct(makeArgument)
+      .unsafe
+      .runSync
+      ._2 match {
+      case Right(Some(expr)) => expr
+      case Right(None)       => Environment.reportErrorAndAbort(s"${Type[A].plainPrint} cannot be constructed")
+      case Left(errors)      => Environment.reportErrorAndAbort(errors.toString)
+    }
   }
 }

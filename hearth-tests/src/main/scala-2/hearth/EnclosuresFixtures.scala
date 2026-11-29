@@ -20,6 +20,8 @@ final private class EnclosuresFixtures(val c: blackbox.Context) extends MacroCom
   def testEnclosureDetailsImpl: c.Expr[Data] = testEnclosureDetails
   def testEnclosingValueTypeImpl: c.Expr[String] = testEnclosingValueType
   def testEnclosurePositionsSortedImpl: c.Expr[Data] = testEnclosurePositionsSorted
+  def testUninferredMembersImpl: c.Expr[Data] = testUninferredMembers
+  def testWireImpl[A: c.WeakTypeTag]: c.Expr[A] = testWire[A]
 }
 
 object EnclosuresFixtures {
@@ -37,4 +39,6 @@ object EnclosuresFixtures {
   def testEnclosureDetails: Data = macro EnclosuresFixtures.testEnclosureDetailsImpl
   def testEnclosingValueType: String = macro EnclosuresFixtures.testEnclosingValueTypeImpl
   def testEnclosurePositionsSorted: Data = macro EnclosuresFixtures.testEnclosurePositionsSortedImpl
+  def testUninferredMembers: Data = macro EnclosuresFixtures.testUninferredMembersImpl
+  def testWire[A]: A = macro EnclosuresFixtures.testWireImpl[A]
 }
