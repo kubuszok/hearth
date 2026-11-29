@@ -171,6 +171,55 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
     def summonImplicitIgnoring[A: Type](excluded: UntypedMethod*): SummoningResult[A]
     def summonImplicitByType(tpe: UntypedType): Option[UntypedExpr]
 
+    /** Summons an implicit / given of type `A` as if implicit values of the types `givens` were defined locally - e.g.
+      * a user's `implicit def enc[A](implicit a: Encoder[A]): Encoder[Page[A]]` found for `Encoder[Page[Item]]` only
+      * because the macro offers an `Encoder[Item]` that it would derive itself.
+      *
+      * The values of the givens are not needed for the search: the result tells which of the givens the found instance
+      * uses ([[ImplicitWithGivens.usedGivens]]), so the macro can build (e.g. derive) only those, and then build the
+      * instance with them ([[ImplicitWithGivens.build]]). The built expression is a block that defines the used givens
+      * as local implicit values and summons `A` again - `{ implicit val g: Encoder[Item] = ...;
+      * implicitly[Encoder[Page[Item]]] }` on Scala 2,
+      * `{ given Encoder[Item] = ...; summonInline[Encoder[Page[Item]]] }` on Scala 3 - so the instance is resolved
+      * again where the expression ends up. That second search does not ignore `excluded`.
+      *
+      * Use it when [[summonImplicit]] / [[summonImplicitIgnoring]] found nothing: an instance that needs none of the
+      * givens is reported with empty [[ImplicitWithGivens.usedGivens]] on Scala 2, while on Scala 3 it may not be
+      * found.
+      *
+      * Platform differences:
+      *   - on Scala 3 a macro cannot add givens to the context of an implicit search, so `A` is searched with each type
+      *     `B` of a given `F[B]` replaced with `B & Marker`, whose companion provides the `F[B & Marker]` placeholder.
+      *     Hence on Scala 3 each given has to be a type constructor applied to a single type (`F[B]`), and it can only
+      *     be used by an instance whose type mentions `B` (`Encoder[Page[Item]]` or `Encoder[List[Page[Item]]]` for an
+      *     `Encoder[Item]`)
+      *   - on Scala 2 a block defining the givens with placeholders (`null.asInstanceOf[...]`) is type-checked at the
+      *     expansion site, so any givens are allowed; `excluded` is honoured by rejecting a found instance that refers
+      *     to them (rather than by searching for another candidate)
+      *   - on Scala 3 a non-empty `excluded` requires Scala 3.7.0+, as [[summonImplicitIgnoring]] does
+      *
+      * {{{
+      * Expr.summonImplicitWith[Encoder[Page[Item]]](List(Type.of[Encoder[Item]].as_??)) match {
+      *   case Right(found)  => found.build(found.usedGivens.map(_ => deriveItemEncoder.as_??))
+      *   case Left(failure) => ... // failure.reason, failure.isCandidateMacroFailure
+      * }
+      * }}}
+      *
+      * @since 0.4.6
+      *
+      * @param givens
+      *   the types of the implicit values to search with
+      * @param excluded
+      *   implicit definitions (as [[UntypedMethod]]s) to omit from the implicit search
+      * @return
+      *   the found instance (with the givens it uses), or the failure as [[summonImplicit]] reports it (never
+      *   [[SummoningResult.Found]])
+      */
+    def summonImplicitWith[A: Type](
+        givens: Seq[??],
+        excluded: UntypedMethod*
+    ): Either[SummoningResult[A], ImplicitWithGivens[A]]
+
     def upcast[A: Type, B: Type](expr: Expr[A]): Expr[B]
 
     def suppressUnused[A: Type](expr: Expr[A]): Expr[Unit]
@@ -710,6 +759,26 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
     */
   sealed trait SummoningResult[A] extends Product with Serializable {
 
+    /** The compiler's explanation of a failed search, when it gives one (never for [[SummoningResult.Found]]).
+      *
+      * It is computed on first access: on Scala 2 that repeats the search without the silent mode, so ask for it only
+      * when you need it.
+      *
+      * @since 0.4.6
+      */
+    def reason: Option[String] = None
+
+    /** Whether the search failed because the macro of a candidate threw an exception during its expansion - a macro
+      * deriving `A` should then fail with the [[reason]] instead of deriving `A` some other way, which would silently
+      * change the result.
+      *
+      * Reported on Scala 3. On Scala 2 the silent search reports such a candidate as [[SummoningResult.Found]], and the
+      * compiler reports the exception where the found expression is used.
+      *
+      * @since 0.4.6
+      */
+    final def isCandidateMacroFailure: Boolean = reason.exists(SummoningResult.isCandidateMacroFailure)
+
     final def isDefined: Boolean = this match {
       case SummoningResult.Found(_) => true
       case _                        => false
@@ -749,11 +818,69 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
   object SummoningResult {
 
     final case class Found[A](expr: Expr[A]) extends SummoningResult[A]
-    final case class Ambiguous[A](tpe: Type[A]) extends SummoningResult[A]
+    // Not final, so that the lazily computed `reason` can be attached without changing the constructor and the
+    // extractor that code compiled against older versions links to.
+    case class Ambiguous[A](tpe: Type[A]) extends SummoningResult[A]
 
     /** The implicit search diverged. Only reported on Scala 3 - on Scala 2 a diverging search is [[NotFound]]. */
-    final case class Diverging[A](tpe: Type[A]) extends SummoningResult[A]
-    final case class NotFound[A](tpe: Type[A]) extends SummoningResult[A]
+    case class Diverging[A](tpe: Type[A]) extends SummoningResult[A]
+    case class NotFound[A](tpe: Type[A]) extends SummoningResult[A]
+
+    private[hearth] def ambiguous[A](tpe: Type[A], explanation: => Option[String]): SummoningResult[A] =
+      new Ambiguous(tpe) {
+        override lazy val reason: Option[String] = explanation
+      }
+    private[hearth] def diverging[A](tpe: Type[A], explanation: => Option[String]): SummoningResult[A] =
+      new Diverging(tpe) {
+        override lazy val reason: Option[String] = explanation
+      }
+    private[hearth] def notFound[A](tpe: Type[A], explanation: => Option[String]): SummoningResult[A] =
+      new NotFound(tpe) {
+        override lazy val reason: Option[String] = explanation
+      }
+
+    private val candidateMacroFailureMarkers = List(
+      "Exception occurred while executing macro expansion", // Scala 3
+      "exception during macro expansion" // Scala 2
+    )
+    private[hearth] def isCandidateMacroFailure(reason: String): Boolean =
+      candidateMacroFailureMarkers.exists(reason.contains)
+  }
+
+  /** An instance found by [[ExprModule.summonImplicitWith]]: which of the offered givens it uses, and how to build it
+    * from their values.
+    *
+    * @since 0.4.6
+    */
+  final class ImplicitWithGivens[A] private[hearth] (
+      val givens: List[??],
+      val usedGivens: List[Int],
+      buildFrom: List[Expr_??] => Expr[A]
+  ) {
+
+    /** The types of [[usedGivens]] (indices in [[givens]]), in the same order. */
+    def usedGivenTypes: List[??] = usedGivens.map(givens)
+
+    /** Builds the instance from the values of [[usedGivens]] (in the same order, each a subtype of its given type).
+      *
+      * Throws [[hearth.HearthRequirementError]] when the values do not match [[usedGivenTypes]].
+      */
+    def build(usedGivenValues: List[Expr_??]): Expr[A] = {
+      if (usedGivenValues.size != usedGivens.size)
+        hearthRequirementFailed(
+          s"ImplicitWithGivens.build expects ${usedGivens.size} values (for ${usedGivenTypes.map(_.plainPrint).mkString(", ")}), got ${usedGivenValues.size}"
+        )
+      usedGivenValues.zip(usedGivenTypes).foreach { case (value, givenType) =>
+        if (!(value.Underlying <:< givenType.Underlying))
+          hearthRequirementFailed(
+            s"ImplicitWithGivens.build: ${value.Underlying.plainPrint} is not a subtype of the given ${givenType.plainPrint}"
+          )
+      }
+      buildFrom(usedGivenValues)
+    }
+
+    override def toString: String =
+      s"ImplicitWithGivens(usedGivens = ${usedGivenTypes.map(_.plainPrint).mkString("[", ", ", "]")})"
   }
 
   /** Allow us to convert VarArgs to various collection types.

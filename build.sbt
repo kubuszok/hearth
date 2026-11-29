@@ -437,7 +437,10 @@ val mimaSettings = Seq(
     // ...and the accessors of the NEW nested objects `UntypedTypeMemberDefinition`/`UntypedAbstractTypeMember` inside
     // that trait (a Scala-2 trait-nested-module artifact), same reasoning as `Types#TypeModule.Lazy` above.
     exclude[ReversedMissingMethodProblem]("hearth.untyped.UntypedTypes#UntypedTypeModule.UntypedTypeMemberDefinition"),
-    exclude[ReversedMissingMethodProblem]("hearth.untyped.UntypedTypes#UntypedTypeModule.UntypedAbstractTypeMember")
+    exclude[ReversedMissingMethodProblem]("hearth.untyped.UntypedTypes#UntypedTypeModule.UntypedAbstractTypeMember"),
+    // `summonImplicitWith` added to the NESTED trait `Exprs#ExprModule`, implemented ONLY by Hearth's own `Expr` object
+    // (in ExprsScala2/ExprsScala3), same reasoning as `annotated` above.
+    exclude[ReversedMissingMethodProblem]("hearth.typed.Exprs#ExprModule.summonImplicitWith")
   )
 )
 

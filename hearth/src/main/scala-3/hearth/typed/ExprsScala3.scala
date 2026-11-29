@@ -152,35 +152,126 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
       }
 
     override def summonImplicitIgnoring[A: Type](excluded: UntypedMethod*): SummoningResult[A] =
-      searchIgnoringOption.fold[SummoningResult[A]] {
+      parseImplicitSearchResult(searchIgnoring("summonImplicitIgnoring", TypeRepr.of[A], excluded))
+
+    private def searchIgnoring(
+        apiName: String,
+        tpe: TypeRepr,
+        excluded: Seq[UntypedMethod]
+    ): ImplicitSearchResult =
+      searchIgnoringOption.fold[ImplicitSearchResult] {
         // $COVERAGE-OFF$
         hearthRequirementFailed(
-          """Expr.summonImplicitIgnoring on Scala 3 relies on Implicits.searchIgnoring method, which is available since Scala 3.7.0.
-            |Use Environment.currentScalaVersion to check if this method is available, or raise the minimum required Scala version for the library.""".stripMargin
+          s"""Expr.$apiName on Scala 3 relies on Implicits.searchIgnoring method, which is available since Scala 3.7.0.
+             |Use Environment.currentScalaVersion to check if this method is available, or raise the minimum required Scala version for the library.""".stripMargin
         )
         // $COVERAGE-ON$
       } { searchIgnoring =>
-        parseImplicitSearchResult {
-          searchIgnoring
-            .invoke(
-              Implicits,
-              /* tpe = */ TypeRepr.of[A],
-              /* ignored = */ excluded.map(_.symbol)
-            )
-            .asInstanceOf[ImplicitSearchResult]
-        }
+        searchIgnoring
+          .invoke(
+            Implicits,
+            /* tpe = */ tpe,
+            /* ignored = */ excluded.map(_.symbol)
+          )
+          .asInstanceOf[ImplicitSearchResult]
       }
+
     private def parseImplicitSearchResult[A: Type](thunk: ImplicitSearchResult): SummoningResult[A] =
       thunk match {
         case iss: ImplicitSearchSuccess => SummoningResult.Found(iss.tree.asExprOf[A])
-        case isf: ImplicitSearchFailure =>
-          // TODO: consider parsing the message to get the list of ambiguous implicit values
-          isf match {
-            case _: AmbiguousImplicits => SummoningResult.Ambiguous(Type[A])
-            case _: DivergingImplicit  => SummoningResult.Diverging(Type[A])
-            case _                     => SummoningResult.NotFound(Type[A])
+        case isf: ImplicitSearchFailure => parseImplicitSearchFailure[A](isf)
+      }
+    private def parseImplicitSearchFailure[A: Type](isf: ImplicitSearchFailure): SummoningResult[A] =
+      // TODO: consider parsing the message to get the list of ambiguous implicit values
+      isf match {
+        case _: AmbiguousImplicits => SummoningResult.ambiguous(Type[A], Some(isf.explanation))
+        case _: DivergingImplicit  => SummoningResult.diverging(Type[A], Some(isf.explanation))
+        case _                     => SummoningResult.notFound(Type[A], Some(isf.explanation))
+      }
+
+    override def summonImplicitWith[A: Type](
+        givens: Seq[??],
+        excluded: UntypedMethod*
+    ): Either[SummoningResult[A], ImplicitWithGivens[A]] = {
+      val givenList = givens.toList
+      val givenReprs = givenList.map(offered => UntypedType.fromTyped(using offered.Underlying))
+      val givenShapes = givenReprs.map(_.dealias).map {
+        case AppliedType(typeConstructor, List(argument)) => Some(typeConstructor -> argument)
+        case _                                            => None
+      }
+      givenList.zip(givenShapes).collectFirst { case (offered, None) => offered } match {
+        case Some(unsupported) =>
+          Left(
+            SummoningResult.notFound(
+              Type[A],
+              Some(
+                s"Expr.summonImplicitWith on Scala 3 supports only givens that are a type constructor applied to a single type (F[B]), got ${unsupported.plainPrint}"
+              )
+            )
+          )
+        case None =>
+          val shapes = givenShapes.flatten
+          val markerConstructor = TypeRepr.typeConstructorOf(classOf[GivenPlaceholder[?, ?]])
+          // Only the type arguments are marked: the searched type itself has to stay what the user asked for.
+          def marked(tpe: TypeRepr): TypeRepr = tpe match {
+            case AppliedType(typeConstructor, arguments) => typeConstructor.appliedTo(arguments.map(markedArgument))
+            case other                                   => other
+          }
+          def markedArgument(argument: TypeRepr): TypeRepr = {
+            val markers = shapes.zipWithIndex.collect {
+              case ((typeConstructor, givenArgument), index) if givenArgument =:= argument =>
+                markerConstructor.appliedTo(List(typeConstructor, ConstantType(IntConstant(index))))
+            }
+            if markers.nonEmpty then markers.foldLeft(argument)(AndType(_, _)) else marked(argument)
+          }
+          val probe = marked(TypeRepr.of[A])
+          val result =
+            if excluded.isEmpty then Implicits.search(probe)
+            else searchIgnoring("summonImplicitWith", probe, excluded)
+          result match {
+            case isf: ImplicitSearchFailure => Left(parseImplicitSearchFailure[A](isf))
+            case iss: ImplicitSearchSuccess =>
+              val used = givenPlaceholdersUsedBy(iss.tree).filter(givenList.indices.contains).toList.sorted
+              Right(
+                new ImplicitWithGivens[A](
+                  givenList,
+                  used,
+                  values => givensAndSummonInline[A](used.map(givenReprs), values)
+                )
+              )
           }
       }
+    }
+
+    private lazy val givenPlaceholderProvided: Symbol =
+      Symbol.requiredModule("hearth.typed.GivenPlaceholder").methodMember("provided").head
+
+    private def givenPlaceholdersUsedBy(tree: Tree): Set[Int] = {
+      def indexOf(typeArgument: TypeTree): Option[Int] = typeArgument.tpe.dealias match {
+        case ConstantType(IntConstant(index)) => Some(index)
+        case _                                => None
+      }
+      new TreeAccumulator[Set[Int]] {
+        def foldTree(found: Set[Int], tree: Tree)(owner: Symbol): Set[Int] = tree match {
+          case TypeApply(function, List(_, _, index)) if function.symbol == givenPlaceholderProvided =>
+            found ++ indexOf(index)
+          case Inlined(call, bindings, expansion) =>
+            val fromCall = call.fold(found)(foldTree(found, _)(owner))
+            foldTrees(foldTree(fromCall, expansion)(owner), bindings)(owner)
+          case _ => foldOverTree(found, tree)(owner)
+        }
+      }.foldTree(Set.empty, tree)(Symbol.spliceOwner)
+    }
+
+    private def givensAndSummonInline[A: Type](givenReprs: List[TypeRepr], values: List[Expr_??]): Expr[A] = {
+      val owner = platformSpecific.currentSpliceOwner
+      val givenDefinitions = givenReprs.zip(values).map { case (givenRepr, value) =>
+        val symbol = Symbol.newVal(owner, platformSpecific.freshTerm("given"), givenRepr, Flags.Given, Symbol.noSymbol)
+        ValDef(symbol, Some(value.value.asTerm.changeOwner(symbol)))
+      }
+      val summoned = '{ scala.compiletime.summonInline[A] }.asTerm
+      if givenDefinitions.isEmpty then summoned.asExprOf[A] else Block(givenDefinitions, summoned).asExprOf[A]
+    }
     // $COVERAGE-OFF$
     private lazy val searchIgnoringOption =
       quotes.reflect.Implicits.getClass.getMethods.find(_.getName == "searchIgnoring")
