@@ -303,7 +303,7 @@ trait UntypedTypes { this: MacroCommons =>
       */
     def baseClasses(instanceTpe: UntypedType): List[UntypedType]
 
-    /** Describes a single member override for [[unsafeNewSubtype]].
+    /** Describes a single member override for `unsafeNewSubtype`.
       *
       * The `body` callback is invoked by the platform-specific tree generator once it has synthesized the override's
       * member symbol, so it receives information that only exists at that point and that the shared layer cannot
@@ -358,7 +358,7 @@ trait UntypedTypes { this: MacroCommons =>
     ): Either[NonEmptyVector[String], UntypedExpr] =
       unsafeNewSubtype(targetType, parentTypes, constructor, constructorArgs, overrides, Nil)
 
-    /** Defines an abstract type member in the class body synthesized by [[unsafeNewSubtype]].
+    /** Defines an abstract type member in the class body synthesized by `unsafeNewSubtype`.
       *
       * Type members fixed by a refinement of the target (`Alg[F] { type T = String }`) are emitted automatically and
       * need no definition; this is for the members that the parents leave abstract.
@@ -387,7 +387,7 @@ trait UntypedTypes { this: MacroCommons =>
       final case class SameAsIn(name: String, source: UntypedExpr) extends UntypedTypeMemberDefinition
     }
 
-    /** As the 5-argument [[unsafeNewSubtype]], but also defines the abstract type members listed in `typeMembers`.
+    /** As the 5-argument `unsafeNewSubtype`, but also defines the abstract type members listed in `typeMembers`.
       *
       * A refinement of `targetType` or of `parentTypes` (`Alg[F] { type T = String }`) is not a class that could be
       * extended: the class extends the refined types, and every type member the refinement fixes to an alias is emitted
