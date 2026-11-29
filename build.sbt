@@ -412,7 +412,10 @@ val mimaSettings = Seq(
     // artifact). TypeModule is part of the MacroCommons cake and implemented ONLY by Hearth's own platform `Type`
     // objects - interface and implementations are always evicted together, so no user has a standalone implementation
     // to break.
-    exclude[ReversedMissingMethodProblem]("hearth.typed.Types#TypeModule.Lazy")
+    exclude[ReversedMissingMethodProblem]("hearth.typed.Types#TypeModule.Lazy"),
+    // `summonImplicitWith` added to the NESTED trait `Exprs#ExprModule`, implemented ONLY by Hearth's own `Expr` object
+    // (in ExprsScala2/ExprsScala3), same reasoning as `annotated` above.
+    exclude[ReversedMissingMethodProblem]("hearth.typed.Exprs#ExprModule.summonImplicitWith")
   )
 )
 

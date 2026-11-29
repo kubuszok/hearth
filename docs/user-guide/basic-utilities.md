@@ -801,6 +801,74 @@ On Scala 2 a diverging implicit search is reported as `SummoningResult.NotFound`
 
 It can be used to e.g. prevent the macro from summoning itself, so that recursion will be handled within the same macro expansion by the macro.
 
+**Why a search failed** (since 0.4.6): `SummoningResult.reason: Option[String]` is the compiler's explanation of a
+failed search (`None` for `Found`), and `isCandidateMacroFailure` tells whether it failed because the macro of a
+candidate threw an exception during its expansion. A derivation should then fail with the `reason` instead of deriving
+the type some other way, which would silently change the result:
+
+!!! example "Failing on a crashed candidate instead of deriving the type"
+
+    ```scala
+    Expr.summonImplicit[Encoder[A]] match {
+      case SummoningResult.Found(instance)              => instance
+      case failure if failure.isCandidateMacroFailure => Environment.reportErrorAndAbort(failure.reason.get)
+      case _                                            => deriveEncoder[A]
+    }
+    ```
+
+ - on Scala 3 the reason is the explanation of the failed implicit search (it names the nested instance that was
+   missing, e.g. `no implicit values were found that match type Encoder[Item]` when summoning `Encoder[Page[Item]]`),
+   and a candidate whose macro threw is reported
+ - on Scala 2 the reason is the message of a non-silent `implicitly[A]` (`could not find implicit value for parameter
+   e: ...`, or the `@implicitNotFound` text). Computing it repeats the search, so `reason` is computed only when you
+   ask for it. A candidate whose macro throws is reported as `Found` by the silent search, and the compiler reports
+   the exception where the found expression is used, so `isCandidateMacroFailure` is always `false` there
+ - `toEither`, `fold` and the existing pattern matches are unchanged
+
+**Summoning with extra givens** (since 0.4.6): `Expr.summonImplicitWith[A](givens, excluded*)` searches `A` as if
+implicit values of the types `givens` were defined locally - e.g. a user's generic instance that needs an instance the
+macro would derive itself:
+
+```scala
+case class Item(n: Int)
+case class Page[A](items: List[A])
+object Page {
+  implicit def enc[A](implicit a: Encoder[A]): Encoder[Page[A]] = ... // or a Scala 3 `given ... (using ...)`
+}
+// summonImplicit[Encoder[Page[Item]]] fails, because there is no Encoder[Item] yet
+```
+
+!!! example "Using the user's `Page.enc` with an `Encoder[Item]` derived by the macro"
+
+    ```scala
+    Expr.summonImplicitWith[Encoder[Page[Item]]](List(Type.of[Encoder[Item]].as_??)) match {
+      case Right(found) =>
+        // found.usedGivens - indices (in givens) of the givens the instance uses; found.usedGivenTypes - their types
+        found.build(found.usedGivens.map(_ => deriveEncoder[Item].as_??))
+      case Left(failure) => // a failed SummoningResult (never Found), with its reason
+    }
+    ```
+
+The values of the givens are only needed after the search, so a macro can build only the ones that are used. The built
+expression defines the used givens as local implicit values and summons `A` again where the code ends up
+(`{ implicit val g: Encoder[Item] = ...; implicitly[Encoder[Page[Item]]] }` on Scala 2,
+`{ given Encoder[Item] = ...; summonInline[Encoder[Page[Item]]] }` on Scala 3). That second search does not ignore
+`excluded`.
+
+Use it after `summonImplicit` found nothing. Platform differences:
+
+ - on Scala 3 a macro cannot add givens to the context of an implicit search, so `A` is searched with each type `B` of a
+   given `F[B]` replaced with `B & Marker` (whose companion provides a placeholder `F[B & Marker]`). Each given has to
+   be a type constructor applied to a single type, and it can only be used by an instance whose type mentions `B`
+   (`Encoder[Page[Item]]` or `Encoder[List[Page[Item]]]` for an `Encoder[Item]`, but not an unrelated `Encoder[Foo]`
+   whose instance happens to need `Encoder[Item]`). Implicit `def`s with an `implicit` clause and `given`s with a
+   `using` clause both work, also for covariant type classes. A non-empty `excluded` needs Scala 3.7.0+
+ - on Scala 2 a block defining the givens with placeholders is type-checked at the expansion site, so any givens are
+   allowed. `excluded` is honoured by rejecting a found instance that refers to an excluded implicit, rather than by
+   searching for another candidate
+ - an instance that needs none of the givens is found with empty `usedGivens` (on Scala 3 only when its type does not
+   mention the types of the givens)
+
 **`Expr` operations**:
 
 | Companion method                          | Extension method             | Result type                         | Description                                                                                              |
