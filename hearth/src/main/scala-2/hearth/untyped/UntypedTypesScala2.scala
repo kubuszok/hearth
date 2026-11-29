@@ -251,6 +251,10 @@ trait UntypedTypesScala2 extends UntypedTypes { this: MacroCommonsScala2 =>
     override private[hearth] def byNameUnderlying(paramTpe: UntypedType): Option[UntypedType] =
       if (paramTpe.typeSymbol == c.universe.definitions.ByNameParamClass) paramTpe.typeArgs.headOption else None
 
+    private val overrideParameterTypesInProgress = scala.collection.mutable.Map.empty[Symbol, List[UntypedType]]
+    override private[hearth] def generatedOverrideParameterTypes(method: UntypedMethod): Option[List[UntypedType]] =
+      overrideParameterTypesInProgress.get(method.symbol)
+
     override def isTuple(instanceTpe: UntypedType): Boolean = {
       val A = instanceTpe.typeSymbol
       A != NoSymbol && {
@@ -548,13 +552,13 @@ trait UntypedTypesScala2 extends UntypedTypes { this: MacroCommonsScala2 =>
         // which is the same class after erasure.
         val resultMentionsParentThis = mentionsParentThis(resultType)
         // Likewise the override's own parameters exist only once the generated tree is typechecked, so a result type
-        // mentioning them (`f.Out`) is given to the body with each parameter replaced by its type (`DepFn[A]#Out`), and
-        // the body's result is cast to the member's own result type.
+        // mentioning them (`f.Out`) is given to the body mentioning the abstract member's parameters, as the body's
+        // parameters are typed, and the body's result is cast to the member's own result type.
         val resultMentionsOwnParams = resultType.exists {
           case SingleType(NoPrefix, param) => ownParams(param)
           case _                           => false
         }
-        val resultTypeForBody0 =
+        val resultTypeForBody =
           if (!resultMentionsParentThis) resultType
           else
             resultType.map {
@@ -566,13 +570,30 @@ trait UntypedTypesScala2 extends UntypedTypes { this: MacroCommonsScala2 =>
                 else c.internal.typeRef(targetType, typeSym, args)
               case other => other
             }
-        val resultTypeForBody =
-          if (!resultMentionsOwnParams) resultTypeForBody0
-          else {
-            val params = paramLists.flatten
-            resultTypeForBody0.substituteTypes(params, params.map(param => subst(param.typeSignature)))
+        // The body gets the parameters as untyped references. A parameter that a later type refers to is typed as the
+        // abstract member's parameter itself (`f.type`), and the types referring to it keep referring to it
+        // (`out: f.Out`): typed with its declared type (`DepFn[A]`), `f` would not be a path, so a call forwarding the
+        // parameters could only expect `out` to have the projection `DepFn[A]#Out`. The generated tree is untyped, so
+        // the compiler checks it against the override's own parameters anyway.
+        val dependedOnParams = paramLists.flatten.filter { param =>
+          (paramLists.flatten.map(_.typeSignature) :+ rawSig.finalResultType).exists(_.exists {
+            case SingleType(NoPrefix, referenced) => referenced == param
+            case _                                => false
+          })
+        }.toSet
+        if (dependedOnParams.nonEmpty)
+          overrideParameterTypesInProgress(sym) = paramLists.flatten.map { param =>
+            if (dependedOnParams(param)) c.internal.singleType(NoPrefix, param)
+            else
+              subst(param.typeSignature) match {
+                case TypeRef(_, repeated, List(element)) if repeated == definitions.RepeatedParamClass =>
+                  appliedType(typeOf[scala.collection.immutable.Seq[Any]].typeConstructor, element)
+                case other => other
+              }
           }
-        val bodyExpr0 = ovr.body(selfIdent, paramRefs.flatten, resultTypeForBody, typeParamTypes, isThisTypeReturn)
+        val bodyExpr0 =
+          try ovr.body(selfIdent, paramRefs.flatten, resultTypeForBody, typeParamTypes, isThisTypeReturn)
+          finally overrideParameterTypesInProgress -= sym
 
         val returnTpt: Tree = if (isThisTypeReturn) tq"this.type" else typeTreeInNewInstance(resultType, ownParams)
         val bodyExpr: Tree =

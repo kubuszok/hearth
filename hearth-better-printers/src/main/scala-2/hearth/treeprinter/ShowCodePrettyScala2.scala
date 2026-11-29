@@ -1041,9 +1041,10 @@ trait ShowCodePrettyScala2 {
         // Do nothing - $anon was removed so we need to remove the prefix as well
         case TypeRef(AnonThisType(), _, _) =>
         case AnonThisType()                =>
-        // Skip pre[.this].sym UNLESS it is a module or a package.
-        case TypeRef(_: ThisType, _, _) if !printThisType =>
-        case _: ThisType if !printThisType                =>
+        // Skip pre[.this].sym UNLESS it is a module or a package. A printed type (not code) keeps the prefix of a
+        // projection of an abstract type (`DepFn[A]#Out`), which would otherwise print as if it were a type of its own.
+        case TypeRef(_: ThisType, _, _) if !printThisType && !notRunnableExprResult =>
+        case _: ThisType if !printThisType                                          =>
         // Skip `package` - no use in having .`package`. in the middle of type.
         case TypeRef(pre2, pkg, _) if super.printedName(pkg.name, decoded = true) == "`package`" =>
           printTypePrefix(pre2, sym)

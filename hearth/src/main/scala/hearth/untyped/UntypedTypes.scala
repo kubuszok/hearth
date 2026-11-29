@@ -195,6 +195,12 @@ trait UntypedTypes { this: MacroCommons =>
 
     /** For a by-name parameter type (`=> A`), `A`; `None` for any other type. */
     private[hearth] def byNameUnderlying(paramTpe: UntypedType): Option[UntypedType]
+
+    /** While `unsafeNewSubtype` builds the body of an override of `method`, the types of the override's parameters,
+      * when the platform hands the parameters out without types and some of them are referred to by later types of the
+      * method (`(f: DepFn)(out: f.Out)`); `None` otherwise.
+      */
+    private[hearth] def generatedOverrideParameterTypes(method: UntypedMethod): Option[List[UntypedType]] = None
     def isNamedTuple(instanceTpe: UntypedType): Boolean = false
 
     /** The element types of a Scala 3 generic tuple - a `H *: T` chain ending in `EmptyTuple` or a `TupleN`, which is

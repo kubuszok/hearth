@@ -204,6 +204,9 @@ object DepFn {
     type Out = String
     def apply(a: Int): String = s"int:$a"
   }
+
+  /** The same instance, with its `Out` unknown to the static type. */
+  val abstractOut: DepFn[Int] = intToString
 }
 
 /** An algebra whose methods have dependent types: a later parameter or the result mentions an earlier parameter. */

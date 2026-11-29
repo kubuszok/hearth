@@ -171,6 +171,12 @@ object AnonymousInstanceFixtures {
   private def testAnonymousInstanceForwardToImpl[A: Type](source: Expr[A])(using q: Quotes): Expr[A] =
     new AnonymousInstanceFixtures(q).testAnonymousInstanceForwardTo[A](source)
 
+  inline def testAnonymousInstanceForwardedTypes[A](source: A): Data = ${
+    testAnonymousInstanceForwardedTypesImpl[A]('source)
+  }
+  private def testAnonymousInstanceForwardedTypesImpl[A: Type](source: Expr[A])(using q: Quotes): Expr[Data] =
+    new AnonymousInstanceFixtures(q).testAnonymousInstanceForwardedTypes[A](source)
+
   inline def testAnonymousInstanceForwardCastingInQuote
       : hearth.examples.anonymous_instances.AlgWithTypeClassMemberAndOrdering[
         Option

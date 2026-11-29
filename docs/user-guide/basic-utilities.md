@@ -3057,7 +3057,9 @@ depends on. Once the earlier clause is applied, the parameters of the following 
 against the arguments, as the compiler does: a stable argument (a path such as `f` or `Instances.intToString`) is
 substituted for its parameter (`out: f.Out` becomes `out: Instances.intToString.Out`), any other argument is replaced
 by its type (`out: DepFn[Int]#Out` on Scala 2, an approximation of it on Scala 3). So an override built with
-`AnonymousInstance` can forward its own parameters to another instance's method with `fold`.
+`AnonymousInstance` can forward its own parameters to another instance's method with `fold`: an override parameter
+that a later type refers to is typed `f.type` on both Scala 2 and Scala 3, so the forwarded call expects `out: f.Out`
+and returns `List[A => f.Out]`.
 
 For effectful traversal, use `foldF` with any effect that has a `DirectStyle` instance (`Either`, `Option`, `Try`, `MIO`, etc.):
 

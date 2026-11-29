@@ -2509,7 +2509,15 @@ final class MethodsSpec extends MacroSuite {
             "types" -> Data.map("a" -> Data("scala.Int"), "returns" -> Data("java.lang.String")),
             "result" -> Data("int:3")
           ),
-          "dependent with an unstable argument" -> Data.map("types" -> dependentTypes, "result" -> Data("out, int:1"))
+          "dependent with an unstable argument" -> Data.map("types" -> dependentTypes, "result" -> Data("out, int:1")),
+          "dependent with a stable argument whose Out is abstract" -> Data.map(
+            "types" -> Data.map(
+              "out" -> Data("hearth.examples.anonymous_instances.DepFn.abstractOut.Out"),
+              "returns" -> Data(
+                "scala.collection.immutable.List[scala.Function1[scala.Int, hearth.examples.anonymous_instances.DepFn.abstractOut.Out]]"
+              )
+            )
+          )
         )
       }
 
