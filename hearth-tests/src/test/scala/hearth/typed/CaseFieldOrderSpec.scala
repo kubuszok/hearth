@@ -28,6 +28,7 @@ object CaseFieldOrderSpec {
 
   final case class PrivateMiddleField(a: Int, private val b: String, c: Int)
   object PrivateMiddleField {
-    def availableFieldsInOrder(value: PrivateMiddleField): String = ClassesFixtures.testCaseClassCaseFieldNamesInOrder(value)
+    def availableFieldsInOrder(value: PrivateMiddleField): String =
+      ClassesFixtures.testCaseClassCaseFieldNamesInOrder(value)
   }
 }
