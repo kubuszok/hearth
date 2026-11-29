@@ -20,6 +20,10 @@ final private class TypesFixtures(val c: blackbox.Context) extends MacroCommonsS
 
   def testAnnotationTypeComparisonImpl[A: c.WeakTypeTag]: c.Expr[Data] = testAnnotationTypeComparison[A]
 
+  def testAvailabilityImpl[A: c.WeakTypeTag]: c.Expr[Data] = testAvailability[A]
+
+  def testMethodsAvailableAtCallSiteImpl[A: c.WeakTypeTag]: c.Expr[Data] = testMethodsAvailableAtCallSite[A]
+
   def testFlagsImpl[A: c.WeakTypeTag]: c.Expr[Data] = testFlags[A]
 
   def testChildrenNamesImpl[A: c.WeakTypeTag]: c.Expr[Data] = testChildrenNames[A]
@@ -109,6 +113,10 @@ object TypesFixtures {
   def testAnnotations[A]: Data = macro TypesFixtures.testAnnotationsImpl[A]
 
   def testAnnotationTypeComparison[A]: Data = macro TypesFixtures.testAnnotationTypeComparisonImpl[A]
+
+  def testAvailability[A]: Data = macro TypesFixtures.testAvailabilityImpl[A]
+
+  def testMethodsAvailableAtCallSite[A]: Data = macro TypesFixtures.testMethodsAvailableAtCallSiteImpl[A]
 
   def testFlags[A]: Data = macro TypesFixtures.testFlagsImpl[A]
 

@@ -560,6 +560,20 @@ Return `Some(expr)` to override the printing for that type, or `None` to use the
 | `Type.isAvailable[MyClass](Everywhere)` | `Type[MyClass].isAvailable(Everywhere)` | `true` for public types                                     |
 | `Type.isAvailable[MyClass](AtCallSite)` | `Type[MyClass].isAvailable(AtCallSite)` | `true` if accessible from call site (incl. package-private) |
 
+`AtCallSite` follows Scala's access rules for the place where the macro expands (since 0.4.6 also for `private` and
+`protected` definitions referred to from inside their owner):
+
+- `private` and `protected` definitions are available anywhere inside their owner - its methods, vals, lambdas, nested
+  classes and objects - and inside the owner's companion,
+- `private[X]` and `protected[X]` definitions are available inside `X`: a package (with its subpackages) or an
+  enclosing class or object (with its companion),
+- members of Java classes: package-private and `protected` ones are available in their package.
+
+Two cases are answered more strictly than the compiler would: `protected` members are not available in subclasses
+(there they can be selected only on a value of the subclass' type, and Hearth does not know which value the generated
+code will use), and `private[this]` is treated like `private` (Scala 3 infers `private[this]` for plain `private`
+definitions, so the two cannot be told apart).
+
 **Function types** (since 0.4.4):
 
 | Companion method                    | Extension method                    | Result type              | Description                            |
@@ -2292,6 +2306,8 @@ order of a few methods, filter the unsorted list first and sort the rest with `M
 | `method.protectedWithin`         | `Some("pkg")` for `protected[pkg]`, `None` otherwise |
 | `method.isAvailable(Everywhere)` | `true` for public methods                            |
 | `method.isAvailable(AtCallSite)` | `true` if accessible from call site                  |
+
+`isAvailable(AtCallSite)` uses the same rules as `Type.isAvailable` (see "Visibility checks" of `Type`).
 
 **Arity**:
 

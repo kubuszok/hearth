@@ -115,13 +115,28 @@ trait UntypedTypesScala3 extends UntypedTypes { this: MacroCommonsScala3 =>
 
         def isPublic: Boolean =
           !isPrivate && !isProtected && effectiveSymbol.privateWithin.isEmpty && effectiveSymbol.protectedWithin.isEmpty
-        def isPrivateButInTheSameClass: Boolean = isPrivate && enclosing == owner
-        def isProtectedButInTheSameClass: Boolean =
-          isProtected && enclosing.isClassDef && (enclosing.typeRef <:< owner.typeRef)
+        // `private` (and `protected`) members can be referred to from anywhere inside the owner - its methods, vals and
+        // nested definitions, which is what the splice owner usually is - and from the owner's companion.
+        def withItsCompanions(sym: Symbol): Set[Symbol] = if sym.isPackageDef then Set(sym)
+        else {
+          val companionModule = sym.companionModule
+          val companionModuleClass = if companionModule.isNoSymbol then companionModule else companionModule.moduleClass
+          val module = if sym.flags.is(Flags.Module) && !sym.isClassDef then sym.moduleClass else Symbol.noSymbol
+          Set(sym, sym.companionClass, companionModule, companionModuleClass, module).filterNot(_.isNoSymbol)
+        }
+        def isInsideOwnerOrItsCompanion: Boolean = {
+          val candidates = withItsCompanions(owner)
+          enclosings.exists(candidates)
+        }
+        // Scala 3 infers `private[this]` (`Local`) for plain `private` definitions, so the two cannot be told apart and
+        // are treated alike. `protected` is not extended to subclasses: there a member can be selected only on a value
+        // of the subclass' type, and we do not know which value the macro will select it on.
+        def isPrivateButInTheSameClass: Boolean = isPrivate && isInsideOwnerOrItsCompanion
+        def isProtectedButInTheSameClass: Boolean = isProtected && isInsideOwnerOrItsCompanion
         def isPrivateWithinButInTheRightPlace: Boolean =
           effectiveSymbol.privateWithin.orElse(effectiveSymbol.protectedWithin).exists { pw =>
-            val pwType = pw.typeSymbol
-            enclosings.exists(e => pwType == e || pwType == e.companionClass || pwType == e.companionModule)
+            val qualifiers = withItsCompanions(pw.typeSymbol)
+            enclosings.exists(qualifiers)
           }
 
         scope match {
