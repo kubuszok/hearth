@@ -36,14 +36,12 @@ Cursor, GitHub Copilot, OpenCode, Gemini CLI and other agents:
 
 See the [agent-skills README](https://github.com/kubuszok/agent-skills#installation) for the other agents.
 
-## Call for Feedback
+## Write robust, production-ready macros
 
 Hearth is an evolution of the [chimney-macro-commons](https://github.com/scalalandio/chimney-macro-commons/) idea,
 but one that could serve not only the [Chimney](https://chimney.readthedocs.io/) but also any other library that uses macros.
 
 The current version has all planned features, beside bugfixes no further changes will be made unless community will request for them or contribute them.
-
-Please, take a look at [Roadmap](https://github.com/kubuszok/hearth/issues/10) for more information about what is already done.
 
 See [Chimney](https://github.com/scalalandio/chimney),
 [Kindlings](https://github.com/kubuszok/kindlings),
