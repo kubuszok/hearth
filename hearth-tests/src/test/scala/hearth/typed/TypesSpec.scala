@@ -26,6 +26,12 @@ final class TypesSpec extends MacroSuite {
       group("methods: Type.{simple, fqcn, plainPrint, prettyPrint}, expected behavior") {
         import TypesFixtures.testNamesPrinters
 
+        test("Type.shortName of a refined type is the name of the type it refines") {
+          import TypesFixtures.testShortName
+          testShortName[examples.refined.WithTypeMember { type T = String }] <==> "WithTypeMember"
+          testShortName[examples.refined.WithTypeMember.Aux[Int]] <==> "WithTypeMember"
+        }
+
         test("for primitive types") {
           List(
             testNamesPrinters[Boolean] -> "Boolean",

@@ -144,6 +144,9 @@ object TypesFixtures {
   inline def testAvailability[A]: Data = ${ testAvailabilityImpl[A] }
   private def testAvailabilityImpl[A: Type](using q: Quotes): Expr[Data] = new TypesFixtures(q).testAvailability[A]
 
+  inline def testShortName[A]: String = ${ testShortNameImpl[A] }
+  private def testShortNameImpl[A: Type](using q: Quotes): Expr[String] = new TypesFixtures(q).testShortName[A]
+
   inline def testFlags[A]: Data = ${ testFlagsImpl[A] }
   private def testFlagsImpl[A: Type](using q: Quotes): Expr[Data] = new TypesFixtures(q).testFlags[A]
 
