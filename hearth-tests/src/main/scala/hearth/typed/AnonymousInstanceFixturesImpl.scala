@@ -789,6 +789,73 @@ trait AnonymousInstanceFixturesImpl { this: MacroCommons =>
     * Each step gets all of the override's arguments, as a derivation that does not track clauses would pass them, and
     * the expected type of every parameter of the step is checked before the arguments are passed.
     */
+  /** Forwards every abstract method to `source` (abstract type members defined as `source`'s) and casts an argument
+    * that does not conform to the parameter type the forwarded call expects - as a derivation passing erased arguments
+    * does. A parameter type mentioning `source`'s type member must not make that cast name a type that the call
+    * rejects.
+    */
+  private def forwardCastingArguments[A: Type](source: Expr[A]): Expr[A] =
+    AnonymousInstance.parse[A] match {
+      case ClassViewResult.Compatible(ai) =>
+        val overrides: Map[UntypedMethod, OverrideBody] = ai.mustOverride.map { cm =>
+          cm.method.asUntyped -> new OverrideBody {
+            def apply(ctx: OverrideContext): Expr_?? =
+              cm.method
+                .fold(
+                  onInstance = _ => source.as_??,
+                  onTypes = at => at.typeParams.flatten.zip(ctx.typeParameters).toMap,
+                  onValues = av => {
+                    val byName = av.totalParameters.flatten.map(_._1).zip(ctx.parameters).toMap
+                    byName ++ av.parameters.flatten.map { case (name, param) =>
+                      val argument = byName(name)
+                      val expected = param.tpe
+                      name -> (
+                        if (argument.Underlying <:< expected.Underlying) argument
+                        else {
+                          import expected.Underlying as Expected
+                          import argument.Underlying as Argument
+                          Expr
+                            .quote(Expr.splice(argument.value.asInstanceOf[Expr[Argument]]).asInstanceOf[Expected])
+                            .as_??
+                        }
+                      )
+                    }
+                  }
+                )
+                .fold(error => Environment.reportErrorAndAbort(s"${cm.method.name}: $error"), identity)
+          }
+        }.toMap
+        val typeMembers = ai.abstractTypeMembers
+          .filterNot(_.isFixed)
+          .map { member =>
+            member.name -> AnonymousInstance.TypeMemberDefinition.SameAsIn(source.as_??)
+          }
+          .toMap
+        ai.construct(None, Map.empty, overrides, typeMembers) match {
+          case Right(constructed) => constructed
+          case Left(errors)       => Environment.reportErrorAndAbort(errors.toVector.mkString("; "))
+        }
+      case ClassViewResult.Incompatible(reason) => Environment.reportErrorAndAbort(reason)
+    }
+
+  private val typeClassMemberAndOrderingTypeAI
+      : Type[examples.anonymous_instances.AlgWithTypeClassMemberAndOrdering[Option]] =
+    Type.of[examples.anonymous_instances.AlgWithTypeClassMemberAndOrdering[Option]]
+
+  /** The cats-tagless pattern: [[forwardCastingArguments]] to a lambda parameter of the enclosing quote. */
+  def testAnonymousInstanceForwardCastingInQuote: Expr[
+    examples.anonymous_instances.AlgWithTypeClassMemberAndOrdering[
+      Option
+    ] => examples.anonymous_instances.AlgWithTypeClassMemberAndOrdering[Option]
+  ] = {
+    implicit val AlgType: Type[examples.anonymous_instances.AlgWithTypeClassMemberAndOrdering[Option]] =
+      typeClassMemberAndOrderingTypeAI
+    Expr.quote { (source: examples.anonymous_instances.AlgWithTypeClassMemberAndOrdering[Option]) =>
+      val _ = source
+      Expr.splice(forwardCastingArguments(Expr.quote(source)))
+    }
+  }
+
   def testAnonymousInstanceForwardTo[A: Type](source: Expr[A]): Expr[A] =
     AnonymousInstance.parse[A] match {
       case ClassViewResult.Compatible(ai) =>

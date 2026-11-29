@@ -274,3 +274,10 @@ trait AlgWithTypeClassMemberAndOrdering[F[_]] {
   def a[T: TC](t: T): F[String]
   def b[T: Ordering](t: T): F[String]
 }
+object AlgWithTypeClassMemberAndOrdering {
+  val ofOrdering: AlgWithTypeClassMemberAndOrdering[Option] = new AlgWithTypeClassMemberAndOrdering[Option] {
+    type TC[T] = Ordering[T]
+    def a[T: TC](t: T): Option[String] = Some(s"a:$t")
+    def b[T: Ordering](t: T): Option[String] = Some(s"b:$t")
+  }
+}
