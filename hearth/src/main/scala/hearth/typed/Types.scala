@@ -74,13 +74,21 @@ trait Types extends TypeConstructors with TypesCrossQuotes with TypesCompat { th
       * class name). To compare or key by type use `=:=` / [[Cache]]; to compare constructors use
       * [[hasSameTypeConstructor]] / `Type.CtorN`; to recognize function types use [[isFunction]].
       *
-      * A Scala 3 polymorphic function type (see [[isPolyFunction]]) has `"scala.PolyFunction"` as its `fqcn`.
+      * A refinement (`Parent { type T = String }`) has the `fqcn` of the type it refines, and a Scala 3 polymorphic
+      * function type (see [[isPolyFunction]]) has `"scala.PolyFunction"`.
       *
       * @since 0.2.0
       */
     final def fqcn[A: Type]: String =
       // A polymorphic function type is printed as in sources (`[A] => A => List[A]`), so it starts with a `[`.
-      if (isPolyFunction[A]) "scala.PolyFunction" else plainPrint[A].takeWhile(_ != '[')
+      if (isPolyFunction[A]) "scala.PolyFunction"
+      else {
+        val printed = plainPrint[A]
+        // The members of a refinement (`Parent {\n  def m[B]: B\n}`) can contain a `[` too.
+        val name = printed.takeWhile(_ != '[')
+        val refinementStart = name.indexOf(" {")
+        if (refinementStart >= 0) name.take(refinementStart) else name
+      }
     def plainPrint[A: Type]: String
     def prettyPrint[A: Type]: String
 
