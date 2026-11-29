@@ -437,7 +437,7 @@ The `Method` API has a layered architecture with platform-specific untyped code 
 `AnonymousInstance` lives inside the `Classes` trait, alongside `CaseClass`, `SingletonValue`, etc. It provides compile-time anonymous subtype instantiation — `new Foo with Bar { override def ... }` — for use cases like mocking and proxy generation.
 
 **Shared code** (`Classes.scala`):
-- `AnonymousInstanceError` sealed trait with 8 error variants (rendered to strings at API boundary)
+- `AnonymousInstanceError` sealed trait with 9 error variants (rendered to strings at API boundary)
 - `MethodClassification` with 4 variants: `MustOverride`, `MayOverride`, `CannotOverride`, `DiamondConflict`
 - `ClassifiedMethod` pairs a `Method` with its classification and declaring type
 - `OverrideContext` provides `self: Expr_??` (this reference + novel type), `method: UntypedMethod`, `parameters: List[Expr_??]`, `returnType: ??`, `typeParameters: List[??]`, `returnsThisType: Boolean`
@@ -446,19 +446,23 @@ The `Method` API has a layered architecture with platform-specific untyped code 
 - `OverrideBody` functional interface for override body callbacks
 - `AnonymousInstance[A]` class view with `parse`, `parseWithMixins`, `construct`
 - Validation: rejects final/sealed types, checks constructor accessibility, at most one class parent
+- Refined/intersection targets: `parseWithMixins` splits `A` (and mixins) into class parts via the `private[hearth]` hook `UntypedType.refinementParents` (Scala 2 `RefinedType` parents; Scala 3 peels `Refinement`/`AndType`), so `classParent`/`traitParents` never hold a refinement
+- Type members: `abstractTypeMembers: List[AnonymousInstance.TypeMember]` (`name`, `declaredIn`, `isFixed`, `isTypeConstructor`) from the `private[hearth]` hook `UntypedType.abstractTypeMembers(target, parents)`; members fixed by a refinement alias are emitted by the platform automatically, the rest need `AnonymousInstance.TypeMemberDefinition` (`Alias(??)` / `SameAsIn(Expr_??)`) in the 4-argument `construct` (validated: missing → `AnonymousInstanceError.MissingTypeMemberDefinition`, fixed/unknown names, `Alias` of a type constructor). The new types live in `object AnonymousInstance` (nested scope, binary compatible); the 3-argument `construct` delegates with `Map.empty`
 
 **Platform-specific tree generation** (in `UntypedTypesScala2.scala` / `UntypedTypesScala3.scala`):
 - `unsafeNewSubtype` generates anonymous class trees
 - Scala 2: quasiquotes `q"new $parent(..$args) with ..$traits { ..$overrides }"`
 - Scala 3: `Symbol.newClass` + `ClassDef.apply` via Java reflection (avoiding `@experimental`)
 - Scala 3: prepends `AnyRef` when first parent is a trait (required by `Symbol.newClass`)
+- Type members: `unsafeNewSubtype` has a 6-argument overload taking `List[UntypedTypeMemberDefinition]` (`AliasTo` / `SameAsIn`); the old 5-argument one delegates with `Nil`. Refined parents are stripped and refinement aliases emitted as `type` members. Scala 2: `TypeDef`s in the quasiquote body (type-constructor aliases get fresh by-name type params; `SameAsIn` is `Select(source, TypeName)`). Scala 3: `Symbol.newTypeAlias` via reflection when the compiler has it (not on 3.3 LTS, where `experimentalReflect.compilerNewTypeAlias` calls the compiler's `Symbols.newSymbol` with a `TypeAlias` info, as later compilers implement it) + `TypeDef(sym)`; a type-constructor `SameAsIn` alias is eta-expanded to a `TypeLambda` (a bare `src.F` is not seen as implementing `F[T]`)
+- Scala 2: a member type that mentions the parent's inner types (`F[this.T]`) is read relative to the owner's `this` with the owner's type parameters substituted from the parents' base type; its type constructor is emitted as an attributed reference (`gen.mkAttributedRef`), because a `TypeTree` of an unapplied type constructor inside `AppliedTypeTree` is retyped as `Any` ("Any does not take type parameters")
 - Member-shape handling (Issue B): symbolic names use the symbol's encoded name (`$plus`, not a fresh `TermName("+")`); `implicit`/`using` clauses keep their modifier; abstract `val` targets emit a `val` (Scala 3: `Symbol.newVal` + `declaredFields`); `this.type` returns are retargeted to the synthesized subtype's `this.type` (Scala 2: `tq"this.type"`; Scala 3: `replaceResult` onto `This(cls).tpe`, detected via `Symbol.tree` returnTpt being a `ThisType`) and signalled to the body via `OverrideContext.returnsThisType`; context-function returns (`B ?=> C`) are detected via `Symbol.tree` returnTpt (`scala.ContextFunctionN`) and `truncateToResult` strips the desugared trailing `using` clause that Scala 3.8.4 introduces (no-op on 3.3 LTS, which does not desugar)
 
 **Test infrastructure:**
 - `hearth-tests/src/main/scala/hearth/typed/AnonymousInstanceFixturesImpl.scala` — shared fixtures
 - `hearth-tests/src/main/scala-2/hearth/typed/AnonymousInstanceFixtures.scala` — Scala 2 macro bridges
 - `hearth-tests/src/main/scala-3/hearth/typed/AnonymousInstanceFixtures.scala` — Scala 3 macro bridges
-- `hearth-tests/src/test/scala/hearth/typed/AnonymousInstanceSpec.scala` — cross-platform tests (13 tests)
+- `hearth-tests/src/test/scala/hearth/typed/AnonymousInstanceSpec.scala` — cross-platform tests (incl. refined types and type members)
 - `hearth-tests/src/main/scala/hearth/examples/anonymous_instances.scala` — test data classes
 
 ### DestructuredExpr architecture

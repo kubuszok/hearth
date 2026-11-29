@@ -4164,6 +4164,39 @@ An abstract `var` can be implemented only on Scala 2, where its getter and sette
 other methods. Scala 3 accepts only a concrete `var` as an implementation of an abstract `var`, and a macro cannot
 synthesize one together with its setter, so `construct` returns an error naming the `var` instead.
 
+**Refined types and abstract type members** (since 0.4.6):
+
+`A` can be a refinement (`Alg[F] { type T = String }`, also through an alias like
+`type Aux[F[_], T0] = Alg[F] { type T = T0 }`) or an intersection: the anonymous class extends its parts, and every type
+member that the refinement fixes to an alias is defined in it (`type T = String`, `type TC[X] = Ordering[X]`).
+
+`ai.abstractTypeMembers: List[AnonymousInstance.TypeMember]` lists the abstract type members of the parents (`name`,
+`declaredIn`, `isFixed` - fixed by the refinement of `A`, `isTypeConstructor` - takes type parameters). A member that
+the refinement does not fix needs a definition, passed to the 4-argument `construct`:
+
+```scala
+// trait Alg[F[_]] { type T; def get: F[T] } - wrapping `source: Expr[Alg[G]]` (a stable reference: a val/parameter)
+ai.construct(
+  constructor = None,
+  constructorArgs = Map.empty,
+  overrides = overrides,
+  typeMemberDefinitions = ai.abstractTypeMembers.filterNot(_.isFixed).map { member =>
+    member.name -> AnonymousInstance.TypeMemberDefinition.SameAsIn(source.as_??) // type T = source.T
+  }.toMap
+)
+```
+
+| Definition                                             | Generates                                 | Works for                                    |
+|--------------------------------------------------------|-------------------------------------------|----------------------------------------------|
+| `AnonymousInstance.TypeMemberDefinition.Alias(tpe)`    | `type T = tpe`                            | members without type parameters              |
+| `AnonymousInstance.TypeMemberDefinition.SameAsIn(src)` | `type T = src.T` (`type F[X] = src.F[X]`) | any member; `src` must be a stable reference |
+
+A missing definition (`Missing definition of abstract type member: T ...`), a definition of a member that the refinement
+already fixes, or of a name that is not an abstract type member is reported in the `Left`. Inside an override the member
+is referred to through the new instance (`F[this.T]`), so a body returning `source.get: F[source.T]` (or, for a fixed
+member, `F[String]`) conforms to it; on Scala 2 Hearth casts the body to the member's type, so the body can also be
+typed with the parent's projection (`F[Alg[F]#T]`) that `ctx.returnType` gives for a member that is not fixed.
+
 ## `Position`
 
 Represents a source code location (corresponds to `c.universe.Position` on Scala 2, `quotes.reflect.Position` on Scala 3):
