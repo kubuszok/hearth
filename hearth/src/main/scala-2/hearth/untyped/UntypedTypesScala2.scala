@@ -440,10 +440,17 @@ trait UntypedTypesScala2 extends UntypedTypes { this: MacroCommonsScala2 =>
       }
       def mentionsParentThis(tpe: UntypedType): Boolean = tpe.exists(isParentThis)
       // The typer gives a `TypeTree` without an original in the function position of an `AppliedTypeTree` the type
-      // `Any`, so the type constructor is referred to by its path instead.
+      // `Any`, so the type constructor is referred to by its path instead - through the `TypeRef`'s own symbol, as
+      // `tpe.typeConstructor.typeSymbol` would dealias an alias constructor (`type W[A] = Any` gives `Any`) while the
+      // arguments stay. An alias without a path from outside its owner is applied (dealiased) first.
       def typeConstructorTree(tpe: UntypedType): Tree = tpe match {
         case TypeRef(prefix, typeSym, _) => c.internal.gen.mkAttributedRef(prefix, typeSym)
         case _                           => TypeTree(tpe.typeConstructor)
+      }
+      def isNonStaticAlias(tpe: UntypedType): Boolean = tpe match {
+        case TypeRef(_, typeSym, _) =>
+          typeSym.isType && typeSym.asType.isAliasType && !typeSym.isStatic && (tpe.dealias ne tpe)
+        case _ => false
       }
       // A parameter or result type mentioning an earlier parameter (`(f: DepFn)(out: f.Out)`) refers to the abstract
       // member's parameter symbol, so emitted as is it would not mean the override's own parameter. Such a reference is
@@ -463,7 +470,8 @@ trait UntypedTypesScala2 extends UntypedTypes { this: MacroCommonsScala2 =>
             val inner = Select(This(typeNames.EMPTY), typeSym.name.toTypeName)
             if (args.isEmpty) inner else AppliedTypeTree(inner, args.map(loop))
           case TypeRef(_, _, args) if args.nonEmpty && (mentionsParentThis(tpe) || tpe.exists(isOwnParam)) =>
-            AppliedTypeTree(typeConstructorTree(tpe), args.map(loop))
+            if (isNonStaticAlias(tpe)) loop(tpe.dealias)
+            else AppliedTypeTree(typeConstructorTree(tpe), args.map(loop))
           case _ => TypeTree(tpe)
         }
         loop(tpe)
@@ -596,7 +604,8 @@ trait UntypedTypesScala2 extends UntypedTypes { this: MacroCommonsScala2 =>
             val ref = Ident(typeSym.name.toTypeName)
             if (args.isEmpty) ref else AppliedTypeTree(ref, args.map(loop))
           case TypeRef(_, _, args) if args.nonEmpty && mentionsTypeParams(tpe) =>
-            AppliedTypeTree(typeConstructorTree(tpe), args.map(loop))
+            if (isNonStaticAlias(tpe)) loop(tpe.dealias)
+            else AppliedTypeTree(typeConstructorTree(tpe), args.map(loop))
           case _ => TypeTree(tpe)
         }
         loop(rhs)

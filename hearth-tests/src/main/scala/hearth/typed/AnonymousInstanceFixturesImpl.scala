@@ -1067,4 +1067,70 @@ trait AnonymousInstanceFixturesImpl { this: MacroCommons =>
       case Left(errors) => Expr(errors)
     }
   }
+
+  /** The value parameters of every method that has to be overridden, as `totalParameters` lists them. */
+  def testAnonymousInstanceOverriddenParameters[A: Type]: Expr[Data] = Expr {
+    AnonymousInstance.parse[A] match {
+      case ClassViewResult.Compatible(ai) =>
+        Data.map(ai.mustOverride.map { cm =>
+          // Context-bound evidence is named by the compiler, differently across versions.
+          def paramName(name: String): String = if (name.startsWith("evidence$")) "evidence" else name
+          cm.method.name -> Data(cm.method.totalParameters.map(_.keys.map(paramName).mkString("(", ", ", ")")).mkString)
+        }*)
+      case ClassViewResult.Incompatible(reason) => Data.map("incompatible" -> Data(reason))
+    }
+  }
+
+  private val erasedTypeMemberTypeAI: Type[examples.anonymous_instances.AlgWithTypeMember[
+    examples.anonymous_instances.ErasedWitness.W
+  ]] = Type.of[examples.anonymous_instances.AlgWithTypeMember[examples.anonymous_instances.ErasedWitness.W]]
+  private val erasedAuxTypeAI: Type[examples.anonymous_instances.AlgWithTypeMember.Aux[
+    examples.anonymous_instances.ErasedWitness.W,
+    String
+  ]] =
+    Type.of[examples.anonymous_instances.AlgWithTypeMember.Aux[examples.anonymous_instances.ErasedWitness.W, String]]
+
+  /** `F[T]` with an alias type constructor (`W[A] = Any`): the override's result is `W[this.T]`, not `Any[this.T]`. */
+  def testAnonymousInstanceAliasTypeConstructor
+      : Expr[examples.anonymous_instances.AlgWithTypeMember[examples.anonymous_instances.ErasedWitness.W] => String] = {
+    implicit val ErasedAlgType
+        : Type[examples.anonymous_instances.AlgWithTypeMember[examples.anonymous_instances.ErasedWitness.W]] =
+      erasedTypeMemberTypeAI
+    Expr.quote {
+      (source: examples.anonymous_instances.AlgWithTypeMember[examples.anonymous_instances.ErasedWitness.W]) =>
+        val _ = source
+        Expr.splice(wrapAliasTypeConstructorSource(Expr.quote(source)))
+    }
+  }
+
+  private def wrapAliasTypeConstructorSource(
+      source: Expr[examples.anonymous_instances.AlgWithTypeMember[examples.anonymous_instances.ErasedWitness.W]]
+  ): Expr[String] = {
+    implicit val StringType: Type[String] = stringTypeAI
+    implicit val ErasedAlgType
+        : Type[examples.anonymous_instances.AlgWithTypeMember[examples.anonymous_instances.ErasedWitness.W]] =
+      erasedTypeMemberTypeAI
+    implicit val ErasedAuxType: Type[examples.anonymous_instances.AlgWithTypeMember.Aux[
+      examples.anonymous_instances.ErasedWitness.W,
+      String
+    ]] = erasedAuxTypeAI
+    val wrapped = constructTypeMemberAlgebra[
+      examples.anonymous_instances.AlgWithTypeMember[examples.anonymous_instances.ErasedWitness.W]
+    ](Map("T" -> AnonymousInstance.TypeMemberDefinition.SameAsIn(source.as_??))) { ctx =>
+      Expr.quote(Expr.splice(source).a(Expr.splice(intParameter(ctx))))
+    }
+    val refined = constructTypeMemberAlgebra[
+      examples.anonymous_instances.AlgWithTypeMember.Aux[examples.anonymous_instances.ErasedWitness.W, String]
+    ](Map.empty) { ctx =>
+      Expr.quote("b" * Expr.splice(intParameter(ctx)))
+    }
+    (wrapped, refined) match {
+      case (Right(wrappedInstance), Right(refinedInstance)) =>
+        Expr.quote {
+          Expr.splice(wrappedInstance).a(2).toString + "|" + Expr.splice(refinedInstance).a(3).toString
+        }
+      case (wrappedResult, refinedResult) =>
+        Expr(wrappedResult.left.getOrElse("wrapped: success") + "|" + refinedResult.left.getOrElse("refined: success"))
+    }
+  }
 }

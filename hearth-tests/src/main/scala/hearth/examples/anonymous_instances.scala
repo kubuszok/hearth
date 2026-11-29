@@ -257,3 +257,20 @@ object AlgWithAbstractTypeClass {
     def a[T: TC](t: T): List[String] = List(t.toString)
   }
 }
+
+/** A type constructor that is an alias, not a class (an erased witness, as in tagless-final derivations). */
+object ErasedWitness {
+  type W[A] = Any
+
+  val typeMemberAlg: AlgWithTypeMember[W] = new AlgWithTypeMember[W] {
+    type T = String
+    def a(i: Int): W[String] = "a" * i
+  }
+}
+
+/** A context bound on an abstract type-constructor member next to one on a class. */
+trait AlgWithTypeClassMemberAndOrdering[F[_]] {
+  type TC[T]
+  def a[T: TC](t: T): F[String]
+  def b[T: Ordering](t: T): F[String]
+}
