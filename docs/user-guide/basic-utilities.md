@@ -4344,7 +4344,8 @@ code. Each `Enclosure.Parameter` also has a `name`, `tpe`, `isImplicit` and `isB
 and `ref` evaluates it; for `xs: A*`, `tpe` is `Seq[A]`). Lambdas between the macro call and the method are skipped,
 but a class body ends the search: a macro used in a class body (also of a local class inside a method) sees `Nil`.
 Type parameters are not included, and a method without parameter lists gives `Nil`, while `def f()` gives `List(Nil)`.
-Unlike `localValues`, it works the same way on Scala 2 and Scala 3.
+Unlike `localValues`, it works the same way on Scala 2 and Scala 3, also in a `def` without a result type (whose
+signature is not known yet while the macro inside it expands).
 
 !!! example "Inspecting the enclosing scope"
 

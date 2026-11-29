@@ -212,14 +212,42 @@ trait EnvironmentsScala2 extends Environments { this: MacroCommonsScala2 =>
       @scala.annotation.tailrec
       def loop(symbol: Symbol): List[List[Enclosure.Parameter]] =
         if (symbol == NoSymbol || symbol.isPackage || symbol.isPackageClass || symbol.isClass || symbol.isModule) Nil
-        else if (symbol.isMethod && !isHidden(symbol)) symbol.asMethod.paramLists.map(_.map(parameter))
+        else if (symbol.isMethod && !isHidden(symbol)) parameterSymbolsOf(symbol).map(_.map(parameter))
         else loop(symbol.owner)
+      // The signature of a method declared without a result type is not complete until its body (holding this macro
+      // call) is typed, so reading it would be a cyclic reference. Its parameters are already in its definition.
+      def parameterSymbolsOf(method: Symbol): List[List[Symbol]] =
+        if (!UntypedType.platformSpecific.isBeingTyped(method)) method.asMethod.paramLists
+        else if (method.asMethod.isGetter || method.asMethod.isLazy) Nil
+        else
+          enclosingDefinitions
+            .collectFirst { case (definition: DefDef, _) if definition.symbol == method => definition }
+            .orElse(definitionInEnclosingUnit { case definition: DefDef if definition.symbol == method => definition })
+            .fold(method.asMethod.paramLists)(_.vparamss.map(_.map(_.symbol)))
       loop(c.internal.enclosingOwner)
     }
 
-    // `c.enclosingUnit` is deprecated but is the only way on Scala 2 to reach the definitions of an enclosing class
-    // which is not the closest one.
+    // A class or method typechecked by `c.typecheck` (or a toolbox) is not a part of `c.enclosingUnit`, but the typer
+    // contexts the macro is expanded in still hold its definition. The public macro API only exposes the closest
+    // enclosing class and method, so we read the contexts through the compiler's own `Context`.
+    private lazy val enclosingDefinitions: List[(c.Tree, c.Symbol)] = scala.util
+      .Try {
+        val macroContext = c.asInstanceOf[scala.reflect.macros.contexts.Context]
+        val noContext = macroContext.universe.analyzer.NoContext
+        Iterator
+          .iterate(macroContext.callsiteTyper.context)(_.outer)
+          .takeWhile(context => context != noContext && context.outer != context)
+          .map(context => (context.tree.asInstanceOf[c.Tree], context.owner.asInstanceOf[c.Symbol]))
+          .toList
+      }
+      .getOrElse(Nil)
+
+    // `c.enclosingUnit` is deprecated but is the only public way on Scala 2 to reach the definitions of an enclosing
+    // class or method which is not the closest one.
     @scala.annotation.nowarn("cat=deprecation")
+    private def definitionInEnclosingUnit[A](matching: PartialFunction[c.Tree, A]): Option[A] =
+      scala.util.Try(c.enclosingUnit.body.collect(matching).headOption).toOption.flatten
+
     override private[hearth] def uninferredMembersOf(enclosure: Enclosure): List[Enclosure.UninferredMember] = {
       import c.universe.{Position as _, *}
       val ownerTpe: Option[c.Type] = enclosure match {
@@ -232,19 +260,23 @@ trait EnvironmentsScala2 extends Environments { this: MacroCommonsScala2 =>
         case RefinedType(parents, _) => parents.headOption.fold(NoSymbol)(_.typeSymbol)
         case tpe                     => tpe.typeSymbol
       }
-      val ownerDefinition: Option[ImplDef] =
-        if (ownerSymbol == NoSymbol) None
+      val ownerBody: List[Tree] =
+        if (ownerSymbol == NoSymbol) Nil
         else
-          c.enclosingUnit.body.collect {
-            case cls: ClassDef if cls.symbol == ownerSymbol                                              => cls
-            case obj: ModuleDef if obj.symbol.isModule && obj.symbol.asModule.moduleClass == ownerSymbol => obj
-          }.headOption
+          enclosingDefinitions
+            .collectFirst { case (template: Template, owner) if owner == ownerSymbol => template.body }
+            .orElse(definitionInEnclosingUnit {
+              case cls: ClassDef if cls.symbol == ownerSymbol => cls.impl.body
+              case obj: ModuleDef if obj.symbol.isModule && obj.symbol.asModule.moduleClass == ownerSymbol =>
+                obj.impl.body
+            })
+            .getOrElse(Nil)
       def isBeingTyped(definition: ValOrDefDef): Boolean = {
         val name = definition.name.decodedName.toString.trim
         (definition.symbol :: ownerSymbol.info.decls.filter(_.name.decodedName.toString.trim == name).toList)
           .exists(UntypedType.platformSpecific.isBeingTyped)
       }
-      ownerDefinition.toList.flatMap(_.impl.body).collect {
+      ownerBody.collect {
         // A definition without a type ascription has an empty `TypeTree` until its type is inferred.
         case definition: ValOrDefDef
             if definition.tpt.isEmpty && definition.symbol != NoSymbol &&
