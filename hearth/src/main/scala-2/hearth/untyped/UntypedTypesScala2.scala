@@ -367,14 +367,67 @@ trait UntypedTypesScala2 extends UntypedTypes { this: MacroCommonsScala2 =>
       // give the class applied to its own, unresolved type parameters).
       instanceTpe.baseClasses.map(instanceTpe.baseType)
 
+    override private[hearth] def refinementParents(instanceTpe: UntypedType): List[UntypedType] =
+      instanceTpe.dealias match {
+        case RefinedType(parents, _) => parents.flatMap(refinementParents)
+        case _                       => List(instanceTpe)
+      }
+
+    // The type members that refinements fix to an alias, outer refinements last (so they win when grouped by name).
+    private def refinementAliases(tpe: UntypedType): List[c.universe.Symbol] = tpe.dealias match {
+      case RefinedType(parents, decls) =>
+        parents.flatMap(refinementAliases) ++ decls.toList.filter(decl => decl.isType && decl.asType.isAliasType)
+      case _ => Nil
+    }
+
+    private def isAbstractTypeMember(member: c.universe.Symbol): Boolean =
+      member.isType && !member.isClass && member.isAbstract && !member.isParameter && !member.asType.isExistential
+
+    override private[hearth] def abstractTypeMembers(
+        targetType: UntypedType,
+        parentTypes: List[UntypedType]
+    ): List[UntypedAbstractTypeMember] = {
+      val parents = parentTypes.flatMap(refinementParents)
+      val fixedNames = (targetType :: parentTypes).flatMap(refinementAliases).map(_.name.decodedName.toString).toSet
+      val typeMembers = parents.flatMap(parent => parent.members.toList.filter(_.isType).map(parent -> _))
+      typeMembers
+        .groupBy(_._2.name.decodedName.toString)
+        .toList
+        .collect {
+          // A member that some parent already implements needs no definition.
+          case (name, members) if members.forall { case (_, member) => isAbstractTypeMember(member) } =>
+            val (parent, member) = members.head
+            UntypedAbstractTypeMember(
+              name = name,
+              declaredIn = parent.baseType(member.owner),
+              isFixedByRefinement = fixedNames(name),
+              isTypeConstructor = member.asType.typeParams.nonEmpty
+            )
+        }
+    }
+
+    // Overridden only to keep the method with this object's own (`c.Type`) signature in the bytecode, which code
+    // compiled against an earlier version calls.
     override def unsafeNewSubtype(
         targetType: UntypedType,
         parentTypes: List[UntypedType],
         constructor: Option[UntypedMethod],
         constructorArgs: List[List[UntypedExpr]],
         overrides: List[UntypedOverride]
+    ): Either[NonEmptyVector[String], UntypedExpr] =
+      unsafeNewSubtype(targetType, parentTypes, constructor, constructorArgs, overrides, Nil)
+
+    override def unsafeNewSubtype(
+        targetType: UntypedType,
+        parentTypes0: List[UntypedType],
+        constructor: Option[UntypedMethod],
+        constructorArgs: List[List[UntypedExpr]],
+        overrides: List[UntypedOverride],
+        typeMembers: List[UntypedTypeMemberDefinition]
     ): Either[NonEmptyVector[String], UntypedExpr] = {
       import c.universe.*
+
+      val parentTypes = parentTypes0.flatMap(refinementParents)
 
       // Seen from the target type, a member mentioning an inner type of a parent (`this.Embedded`) gets an existential
       // signature (`(e: _1.Embedded)Int forSome { val _1 }`) or a projection (`Parent#Embedded`), neither of which
@@ -386,6 +439,12 @@ trait UntypedTypesScala2 extends UntypedTypes { this: MacroCommonsScala2 =>
         case _             => false
       }
       def mentionsParentThis(tpe: UntypedType): Boolean = tpe.exists(isParentThis)
+      // The typer gives a `TypeTree` without an original in the function position of an `AppliedTypeTree` the type
+      // `Any`, so the type constructor is referred to by its path instead.
+      def typeConstructorTree(tpe: UntypedType): Tree = tpe match {
+        case TypeRef(prefix, typeSym, _) => c.internal.gen.mkAttributedRef(prefix, typeSym)
+        case _                           => TypeTree(tpe.typeConstructor)
+      }
       // A parameter or result type mentioning an earlier parameter (`(f: DepFn)(out: f.Out)`) refers to the abstract
       // member's parameter symbol, so emitted as is it would not mean the override's own parameter. Such a reference is
       // emitted by name, to be resolved against the override's parameters.
@@ -403,12 +462,8 @@ trait UntypedTypesScala2 extends UntypedTypes { this: MacroCommonsScala2 =>
           case TypeRef(prefix, typeSym, args) if isParentThis(prefix) =>
             val inner = Select(This(typeNames.EMPTY), typeSym.name.toTypeName)
             if (args.isEmpty) inner else AppliedTypeTree(inner, args.map(loop))
-          case TypeRef(_, _, args) if args.nonEmpty && mentionsParentThis(tpe) =>
-            AppliedTypeTree(TypeTree(tpe.typeConstructor), args.map(loop))
-          // The typer gives a `TypeTree` without an original in the function position of an `AppliedTypeTree` the
-          // type `Any`, so the type constructor is referred to by its path instead.
-          case TypeRef(prefix, typeSym, args) if args.nonEmpty && tpe.exists(isOwnParam) =>
-            AppliedTypeTree(c.internal.gen.mkAttributedRef(prefix, typeSym), args.map(loop))
+          case TypeRef(_, _, args) if args.nonEmpty && (mentionsParentThis(tpe) || tpe.exists(isOwnParam)) =>
+            AppliedTypeTree(typeConstructorTree(tpe), args.map(loop))
           case _ => TypeTree(tpe)
         }
         loop(tpe)
@@ -423,8 +478,19 @@ trait UntypedTypesScala2 extends UntypedTypes { this: MacroCommonsScala2 =>
           case TypeRef(prefix, _, _) => isParentThis(prefix)
           case _                     => false
         }
+        // Read relative to the owner's own `this`, the signature still mentions the owner's type parameters, which
+        // are then replaced with the owner's type arguments as one of the parents sees it.
+        def signatureInOwnerThis: c.universe.Type = {
+          val owner = sym.owner.asClass
+          val inOwnerThis = sym.asMethod.typeSignatureIn(owner.thisPrefix)
+          (targetType :: parentTypes).iterator.map(_.baseType(owner)).find(_ != NoType) match {
+            case Some(ownerAsSeenFromParent) if owner.typeParams.nonEmpty =>
+              inOwnerThis.substituteTypes(owner.typeParams, ownerAsSeenFromParent.typeArgs)
+            case _ => inOwnerThis
+          }
+        }
         val rawSig =
-          if (mentionsInnerTypeOfParent(sym.typeSignature)) sym.asMethod.typeSignatureIn(sym.owner.asClass.thisPrefix)
+          if (mentionsInnerTypeOfParent(sym.typeSignature)) signatureInOwnerThis
           else sym.asMethod.typeSignatureIn(targetType)
         val paramLists = rawSig.paramLists
         val ownParams: Set[Symbol] = paramLists.flatten.toSet
@@ -485,7 +551,11 @@ trait UntypedTypesScala2 extends UntypedTypes { this: MacroCommonsScala2 =>
           else
             resultType.map {
               case TypeRef(prefix, typeSym, args) if isParentThis(prefix) =>
-                c.internal.typeRef(targetType, typeSym, args)
+                // A type member that a refinement of the target fixes is given as the type it is fixed to.
+                val memberOfTarget = targetType.member(typeSym.name)
+                if (memberOfTarget.isType && memberOfTarget.asType.isAliasType)
+                  c.internal.typeRef(targetType, memberOfTarget, args).dealias
+                else c.internal.typeRef(targetType, typeSym, args)
               case other => other
             }
         val resultTypeForBody =
@@ -510,6 +580,59 @@ trait UntypedTypesScala2 extends UntypedTypes { this: MacroCommonsScala2 =>
           DefDef(Modifiers(Flag.OVERRIDE), methodName, typeParamDefs, paramDefs, returnTpt, bodyExpr)
       }
 
+      def typeParamDef(typeParam: Symbol): TypeDef =
+        TypeDef(
+          Modifiers(Flag.PARAM),
+          typeParam.name.toTypeName,
+          typeParam.asType.typeParams.map(typeParamDef),
+          TypeBoundsTree(EmptyTree, EmptyTree)
+        )
+      // The right-hand side of a type constructor alias refers to the alias's own type parameters, which are new
+      // `TypeDef`s here, so they are referred to by name; the rest of the type stays a `TypeTree`.
+      def aliasRhsTree(rhs: UntypedType, typeParams: List[Symbol]): Tree = {
+        def mentionsTypeParams(tpe: UntypedType): Boolean = tpe.exists(t => typeParams.contains(t.typeSymbol))
+        def loop(tpe: UntypedType): Tree = tpe match {
+          case TypeRef(_, typeSym, args) if typeParams.contains(typeSym) =>
+            val ref = Ident(typeSym.name.toTypeName)
+            if (args.isEmpty) ref else AppliedTypeTree(ref, args.map(loop))
+          case TypeRef(_, _, args) if args.nonEmpty && mentionsTypeParams(tpe) =>
+            AppliedTypeTree(typeConstructorTree(tpe), args.map(loop))
+          case _ => TypeTree(tpe)
+        }
+        loop(rhs)
+      }
+      val fixedAliasDefs: List[Tree] = (targetType :: parentTypes0)
+        .flatMap(refinementAliases)
+        .groupBy(_.name.decodedName.toString)
+        .toList
+        .sortBy(_._1)
+        .map { case (_, aliases) =>
+          val alias = aliases.last
+          // A type constructor alias's info is a `PolyType` over its type parameters.
+          val rhs = if (alias.asType.typeParams.isEmpty) alias.info else alias.info.resultType
+          TypeDef(
+            Modifiers(),
+            alias.name.toTypeName,
+            alias.asType.typeParams.map(typeParamDef),
+            aliasRhsTree(rhs, alias.asType.typeParams)
+          )
+        }
+      val definedTypeMemberDefs: List[Tree] = typeMembers.map {
+        case UntypedTypeMemberDefinition.AliasTo(name, tpe) =>
+          TypeDef(Modifiers(), TypeName(name), Nil, TypeTree(tpe))
+        case UntypedTypeMemberDefinition.SameAsIn(name, source) =>
+          val typeParams = parentTypes.iterator
+            .map(_.member(TypeName(name)))
+            .find(_ != NoSymbol)
+            .fold(List.empty[Symbol])(_.asType.typeParams)
+          val memberOfSource = Select(source, TypeName(name))
+          val rhs =
+            if (typeParams.isEmpty) memberOfSource
+            else AppliedTypeTree(memberOfSource, typeParams.map(tp => Ident(tp.name.toTypeName)))
+          TypeDef(Modifiers(), TypeName(name), typeParams.map(typeParamDef), rhs)
+      }
+      val typeMemberDefs = fixedAliasDefs ++ definedTypeMemberDefs
+
       val classParentTypes = parentTypes.filterNot(pt => pt.typeSymbol.isClass && pt.typeSymbol.asClass.isTrait)
       val traitParentTypes = parentTypes.filter(pt => pt.typeSymbol.isClass && pt.typeSymbol.asClass.isTrait)
 
@@ -521,9 +644,9 @@ trait UntypedTypesScala2 extends UntypedTypes { this: MacroCommonsScala2 =>
 
       val result: Tree =
         if (mixinTrees.isEmpty)
-          q"new $firstParent(..$ctorArgTrees) { ..$overrideDefs }"
+          q"new $firstParent(..$ctorArgTrees) { ..$typeMemberDefs; ..$overrideDefs }"
         else
-          q"new $firstParent(..$ctorArgTrees) with ..$mixinTrees { ..$overrideDefs }"
+          q"new $firstParent(..$ctorArgTrees) with ..$mixinTrees { ..$typeMemberDefs; ..$overrideDefs }"
 
       Right(result)
     }

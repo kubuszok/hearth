@@ -87,6 +87,26 @@ final private class AnonymousInstanceFixtures(val c: blackbox.Context)
 
   def testAnonymousInstanceForwardToImpl[A: c.WeakTypeTag](source: c.Expr[A]): c.Expr[A] =
     testAnonymousInstanceForwardTo[A](source)
+
+  def testAnonymousInstanceTypeMembersImpl[A: c.WeakTypeTag]: c.Expr[Data] = testAnonymousInstanceTypeMembers[A]
+
+  def testAnonymousInstanceRefinedTypeMemberThroughAliasImpl: c.Expr[String] =
+    testAnonymousInstanceRefinedTypeMemberThroughAlias
+
+  def testAnonymousInstanceRefinedTypeMemberInlineImpl: c.Expr[String] = testAnonymousInstanceRefinedTypeMemberInline
+
+  def testAnonymousInstanceBoundedTypeMemberImpl: c.Expr[String] = testAnonymousInstanceBoundedTypeMember
+
+  def testAnonymousInstanceRefinedTypeConstructorMemberImpl: c.Expr[String] =
+    testAnonymousInstanceRefinedTypeConstructorMember
+
+  def testAnonymousInstanceTypeMemberFromSourceImpl
+      : c.Expr[hearth.examples.anonymous_instances.AlgWithTypeMember[List] => String] =
+    testAnonymousInstanceTypeMemberFromSource
+
+  def testAnonymousInstanceTypeConstructorMemberFromSourceImpl
+      : c.Expr[hearth.examples.anonymous_instances.AlgWithAbstractTypeClass[List] => String] =
+    testAnonymousInstanceTypeConstructorMemberFromSource
 }
 
 object AnonymousInstanceFixtures {
@@ -176,4 +196,26 @@ object AnonymousInstanceFixtures {
 
   def testAnonymousInstanceForwardTo[A](source: A): A =
     macro AnonymousInstanceFixtures.testAnonymousInstanceForwardToImpl[A]
+
+  def testAnonymousInstanceTypeMembers[A]: Data =
+    macro AnonymousInstanceFixtures.testAnonymousInstanceTypeMembersImpl[A]
+
+  def testAnonymousInstanceRefinedTypeMemberThroughAlias: String =
+    macro AnonymousInstanceFixtures.testAnonymousInstanceRefinedTypeMemberThroughAliasImpl
+
+  def testAnonymousInstanceRefinedTypeMemberInline: String =
+    macro AnonymousInstanceFixtures.testAnonymousInstanceRefinedTypeMemberInlineImpl
+
+  def testAnonymousInstanceBoundedTypeMember: String =
+    macro AnonymousInstanceFixtures.testAnonymousInstanceBoundedTypeMemberImpl
+
+  def testAnonymousInstanceRefinedTypeConstructorMember: String =
+    macro AnonymousInstanceFixtures.testAnonymousInstanceRefinedTypeConstructorMemberImpl
+
+  def testAnonymousInstanceTypeMemberFromSource: hearth.examples.anonymous_instances.AlgWithTypeMember[List] => String =
+    macro AnonymousInstanceFixtures.testAnonymousInstanceTypeMemberFromSourceImpl
+
+  def testAnonymousInstanceTypeConstructorMemberFromSource
+      : hearth.examples.anonymous_instances.AlgWithAbstractTypeClass[List] => String =
+    macro AnonymousInstanceFixtures.testAnonymousInstanceTypeConstructorMemberFromSourceImpl
 }
