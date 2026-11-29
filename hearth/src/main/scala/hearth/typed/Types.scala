@@ -74,9 +74,13 @@ trait Types extends TypeConstructors with TypesCrossQuotes with TypesCompat { th
       * class name). To compare or key by type use `=:=` / [[Cache]]; to compare constructors use
       * [[hasSameTypeConstructor]] / `Type.CtorN`; to recognize function types use [[isFunction]].
       *
+      * A Scala 3 polymorphic function type (see [[isPolyFunction]]) has `"scala.PolyFunction"` as its `fqcn`.
+      *
       * @since 0.2.0
       */
-    final def fqcn[A: Type]: String = plainPrint[A].takeWhile(_ != '[')
+    final def fqcn[A: Type]: String =
+      // A polymorphic function type is printed as in sources (`[A] => A => List[A]`), so it starts with a `[`.
+      if (isPolyFunction[A]) "scala.PolyFunction" else plainPrint[A].takeWhile(_ != '[')
     def plainPrint[A: Type]: String
     def prettyPrint[A: Type]: String
 
@@ -408,6 +412,17 @@ trait Types extends TypeConstructors with TypesCrossQuotes with TypesCompat { th
       * @since 0.4.4
       */
     final def isContextFunction[A: Type]: Boolean = UntypedType.fromTyped[A].isContextFunction
+
+    /** Whether `A` is a Scala 3 polymorphic function type: `[A] => A => List[A]`, `[A, B <: A] => (A, B) => B`,
+      * `[A] => A ?=> List[A]`, ... Always `false` on Scala 2 (which has no polymorphic functions).
+      *
+      * Such a type is not a function type ([[isFunction]] is `false`). Its `apply` is listed among its methods, so its
+      * type parameters (with bounds) and value parameters are read - and the function is called - with the `Method`
+      * API, the same on every Scala 3 version (Scala 3.10 changed how the compiler represents it).
+      *
+      * @since 0.4.6
+      */
+    final def isPolyFunction[A: Type]: Boolean = UntypedType.fromTyped[A].isPolyFunction
 
     /** The parameter types and the result type of a function type `A` (see [[isFunction]]): `(List(Type[A], Type[B]),
       * Type[C])` for `(A, B) => C`, read off its `FunctionN` base type. `None` when `A` is not a function.
@@ -1306,6 +1321,7 @@ trait Types extends TypeConstructors with TypesCrossQuotes with TypesCompat { th
     def isUnionType: Boolean = Type.isUnionType(using tpe)
     def isFunction: Boolean = Type.isFunction(using tpe)
     def isContextFunction: Boolean = Type.isContextFunction(using tpe)
+    def isPolyFunction: Boolean = Type.isPolyFunction(using tpe)
     def functionComponents: Option[(List[??], ??)] = Type.functionComponents(using tpe)
     def contextFunctionComponents: Option[(List[??], ??)] = Type.contextFunctionComponents(using tpe)
     def unionMemberRequiresTypeTest[B: Type]: Boolean = Type.unionMemberRequiresTypeTest[A, B](using tpe, Type[B])

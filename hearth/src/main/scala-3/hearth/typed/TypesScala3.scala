@@ -128,24 +128,59 @@ trait TypesScala3 extends Types { this: MacroCommonsScala3 =>
     override def plainPrint[A: Type]: String = removeAnsiColors(prettyPrint[A])
     override def prettyPrint[A: Type]: String = dealiasAll(TypeRepr.of[A]) match {
       case tl: TypeLambda => typeLambdaPrint(tl, repr => prettyPrintRepr[A](dealiasAll(repr), ansi = true))
-      case repr           => prettyPrintRepr[A](repr, ansi = true)
+      case repr if containsPolyFunction(repr) => polyFunctionsPrint(repr, prettyPrintRepr[A](_, ansi = true))
+      case repr                               => prettyPrintRepr[A](repr, ansi = true)
     }
 
     // Scala 2 has no syntax for type lambdas, and Scala 3 prints every parameter's bounds and kind in full
     // (`[F >: Nothing <: [_$1 >: Nothing <: Any] => Any] => ...`), so on both a type lambda is printed with its
     // parameters as they would be declared in sources: `[F[_], A <: Bound] =>> ...`.
-    private def typeLambdaPrint(tl: TypeLambda, print: TypeRepr => String): String = {
-      val params = tl.paramNames.zip(tl.paramBounds).map { case (name, bounds) =>
-        bounds.hi match {
-          case kind: TypeLambda => s"$name[${kind.paramNames.map(_ => "_").mkString(", ")}]"
-          case hi               =>
-            val lower = if bounds.low =:= TypeRepr.of[Nothing] then "" else s" >: ${print(bounds.low)}"
-            val upper = if hi =:= TypeRepr.of[Any] then "" else s" <: ${print(hi)}"
-            name + lower + upper
+    private def typeLambdaPrint(tl: TypeLambda, print: TypeRepr => String): String =
+      s"[${typeParamsPrint(tl.paramNames, tl.paramBounds, print)}] =>> ${print(tl.resType)}"
+
+    private def typeParamsPrint(names: List[String], allBounds: List[TypeBounds], print: TypeRepr => String): String =
+      names
+        .zip(allBounds)
+        .map { case (name, bounds) =>
+          bounds.hi match {
+            case kind: TypeLambda => s"$name[${kind.paramNames.map(_ => "_").mkString(", ")}]"
+            case hi               =>
+              val lower = if bounds.low =:= TypeRepr.of[Nothing] then "" else s" >: ${print(bounds.low)}"
+              val upper = if hi =:= TypeRepr.of[Any] then "" else s" <: ${print(hi)}"
+              name + lower + upper
+          }
         }
-      }
-      s"[${params.mkString(", ")}] =>> ${print(tl.resType)}"
+        .mkString(", ")
+
+    private def containsPolyFunction(repr: TypeRepr): Boolean = repr match {
+      case _ if UntypedType.isPolyFunction(repr) => true
+      case AppliedType(_, args)                  => args.exists(containsPolyFunction)
+      case _                                     => false
     }
+
+    // The compiler prints a polymorphic function type as its refinement, which Scala 3.10 changed (from
+    // `def apply[A](x: A): R` to `def apply[A]: A => R`), so we print it as in sources instead: `[A <: B] => A => R`.
+    private def polyFunctionsPrint(repr: TypeRepr, print: TypeRepr => String): String =
+      UntypedType.polyFunctionSignature(repr) match {
+        case Some((poly, params, result, isContextual)) =>
+          // A bare type parameter has its bound as its type symbol, which `print` would use to qualify its name.
+          def printPart(part: TypeRepr): String = part match {
+            case ref: ParamRef if ref.binder == poly => poly.paramNames(ref.paramNum)
+            case other                               => polyFunctionsPrint(dealiasAll(other), print)
+          }
+          val typeParams = typeParamsPrint(poly.paramNames, poly.paramBounds, printPart)
+          val valueParams = params match {
+            case List(single) => printPart(single)
+            case _            => params.map(printPart).mkString("(", ", ", ")")
+          }
+          s"[$typeParams] => $valueParams ${if isContextual then "?=>" else "=>"} ${printPart(result)}"
+        case None =>
+          repr match {
+            case AppliedType(tycon, args) if args.exists(containsPolyFunction) =>
+              s"${print(tycon)}[${args.map(polyFunctionsPrint(_, print)).mkString(", ")}]"
+            case _ => print(repr)
+          }
+      }
 
     override def runtimePlainPrint[A: Type](overrideForType: ?? => Option[Expr[String]]): Expr[String] =
       runtimeAwareTypePrint(

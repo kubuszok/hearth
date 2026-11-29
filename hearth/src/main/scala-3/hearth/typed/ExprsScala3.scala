@@ -5685,6 +5685,9 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
       case Block(List(ddef: DefDef), _: Closure) =>
         dstrLambda(ddef, term, lambdaParams)
 
+      case Block(List(anonymousClass: ClassDef), _) if dstrPolyLambdaApply(anonymousClass, term).isDefined =>
+        dstrLambda(dstrPolyLambdaApply(anonymousClass, term).get, term, lambdaParams)
+
       case Block(stats, result) =>
         dstrBlock(stats, result, term, lambdaParams)
 
@@ -5774,7 +5777,10 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
       case Select(qualifier, _) =>
         val qualTpe = qualifier.tpe
         val methodSym = core.symbol
-        dstrResolveMethod(qualTpe, methodSym).map { method =>
+        val resolved =
+          if dstrIsPolyFunctionApply(core) then dstrResolvePolyFunctionApply(qualTpe)
+          else dstrResolveMethod(qualTpe, methodSym)
+        resolved.map { method =>
           val applied = List.newBuilder[DestructuredExpr.MethodCall.Applied]
           applied += new DestructuredExpr.MethodCall.AppliedInstance(dstrImpl(qualifier, lambdaParams))
           dstrBuildAppliedSteps(steps, lambdaParams, applied)
@@ -5869,6 +5875,10 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
     import quotes.reflect.*
     val term = termAny.asInstanceOf[Term]
     term match {
+      // Since Scala 3.10 a polymorphic function's `apply[A]` returns a function, so `f[A](a)` is `f.apply[A].apply(a)`.
+      // Before, it was `f.apply[A](a)`: we flatten both into the latter.
+      case Select(typeApplied @ TypeApply(polyApply: Select, _), "apply") if dstrIsPolyFunctionApply(polyApply) =>
+        dstrFlattenCall(typeApplied)
       case Apply(inner, args) =>
         val (core, steps) = dstrFlattenCall(inner)
         (core, steps :+ DstrValueStep(args))
@@ -5961,14 +5971,66 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
       .map(_.asTyped(using UntypedType.toTyped[Any](instanceTpe)))
   }
 
+  /** `f.apply` of a polymorphic function `f`: a member of a refinement, so the tree has no symbol to resolve it by. */
+  private def dstrIsPolyFunctionApply(selectAny: Any): Boolean = {
+    import quotes.reflect.*
+    selectAny.asInstanceOf[Select] match {
+      case select @ Select(qualifier, "apply") =>
+        select.symbol.isNoSymbol && UntypedType.isPolyFunction(qualifier.tpe.widen)
+      case _ => false
+    }
+  }
+
+  private def dstrResolvePolyFunctionApply(qualTpeAny: Any): Option[Method] = {
+    import quotes.reflect.*
+    val instanceTpe: UntypedType = qualTpeAny.asInstanceOf[TypeRepr].widen
+    UntypedMethod
+      .unsortedMethods(instanceTpe)
+      .find(method => method.name == "apply" && method.symbol.maybeOwner == Symbol.requiredClass("scala.PolyFunction"))
+      .map(_.asTyped(using UntypedType.toTyped[Any](instanceTpe)))
+  }
+
+  /** Before Scala 3.10 a polymorphic lambda `[A] => (a: A) => body` is `{ final class $anon extends PolyFunction { def
+    * apply[A](a: A) = body }; new $anon }`: returns the `apply`.
+    */
+  private def dstrPolyLambdaApply(classDefAny: Any, termAny: Any): Option[Any] = {
+    import quotes.reflect.*
+    val classDef = classDefAny.asInstanceOf[ClassDef]
+    if !UntypedType.isPolyFunction(termAny.asInstanceOf[Term].tpe.widen) then None
+    else
+      classDef.body.collectFirst {
+        case apply: DefDef if apply.name == "apply" && apply.leadingTypeParams.nonEmpty => apply
+      }
+  }
+
   private def dstrLambda(
       ddefAny: Any,
       originalTermAny: Any,
       outerLambdaParams: Map[Any, DestructuredExpr.Binding]
   ): DestructuredExpr = {
     import quotes.reflect.*
-    val ddef = ddefAny.asInstanceOf[DefDef]
     val originalTerm = originalTermAny.asInstanceOf[Term]
+    val outerDef = ddefAny.asInstanceOf[DefDef]
+    // Since Scala 3.10 a polymorphic lambda `[A] => (a: A) => body` is a closure taking only the type parameters and
+    // returning the closure taking the value parameters.
+    val ddef = outerDef.rhs.map(rhs => dstrStripTypingNoise(rhs).asInstanceOf[Term]) match {
+      case Some(Block(List(valueParamsDef: DefDef), _: Closure))
+          if outerDef.leadingTypeParams.nonEmpty && outerDef.termParamss.isEmpty =>
+        valueParamsDef
+      case _ => outerDef
+    }
+    val typeParams = outerDef.leadingTypeParams.map { typeDef =>
+      val (lower, upper) = typeDef.rhs match {
+        case bounds: TypeBoundsTree => (bounds.low.tpe, bounds.hi.tpe)
+        case _                      => (TypeRepr.of[Nothing], UntypedTypeParameter.upperBound(typeDef.symbol))
+      }
+      new DestructuredExpr.Lambda.TypeParam(
+        typeDef.name,
+        UntypedType.as_??(typeDef.symbol.typeRef),
+        UntypedType.as_??(lower),
+        UntypedType.as_??(upper)
+      )
+    }
     val allVds = ddef.paramss.flatMap(_.params).collect { case vd: ValDef => vd }
     val params = allVds.map { vd =>
       val tpe = UntypedType.as_??(vd.tpt.tpe)
@@ -5989,7 +6051,18 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
     }
     val lambda = new DestructuredExpr.Lambda(dstrTpeOf(originalTerm), params, body, () => originalTerm)
     lambda.contextual = isContextual
+    lambda.typeParameters = typeParams
     lambda
+  }
+
+  private def dstrStripTypingNoise(termAny: Any): Any = {
+    import quotes.reflect.*
+    termAny.asInstanceOf[Term] match {
+      case Inlined(_, Nil, inner) => dstrStripTypingNoise(inner)
+      case Block(Nil, inner)      => dstrStripTypingNoise(inner)
+      case Typed(inner, _)        => dstrStripTypingNoise(inner)
+      case other                  => other
+    }
   }
 
   private def dstrExtractConstant(constantAny: Any): Any = {

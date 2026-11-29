@@ -919,7 +919,103 @@ trait UntypedMethodsScala3 extends UntypedMethods { this: MacroCommonsScala3 =>
     }
   }
 
+  /** The `apply` of a polymorphic function type `[A] => A => R`, a member of the `PolyFunction { def apply... }`
+    * refinement.
+    *
+    * Refinement members have no symbol, so one is synthesized from the refinement (always with a `[A](x$1: A): R`
+    * signature, also on Scala 3.10+ where the refinement's `apply` returns a function instead). Its calls are emitted
+    * as the typer emits them (`f.apply[A](a)`, on 3.10+ `f.apply[A].apply(a)`), since the synthesized symbol is not a
+    * member of the refinement as far as the compiler is concerned.
+    */
+  final private class PolyFunctionApply(symbol: Symbol)
+      extends UntypedMethod(
+        symbol = symbol,
+        invocation = Invocation.OnInstance,
+        isDeclared = true,
+        isConstructorArgument = false,
+        constructorArgumentIndex = None,
+        isCaseField = false
+      ) {
+
+    override def position: Option[Position] = None
+
+    override def unsafeApply(
+        instanceTpe: UntypedType
+    )(instance: Option[UntypedExpr], arguments: UntypedArguments): UntypedExpr =
+      unsafeApplyWithTypes(instanceTpe)(Map.empty, instance, arguments)
+
+    override def unsafeApplyWithTypes(instanceTpe: UntypedType)(
+        typeArgs: UntypedTypeArguments,
+        instance: Option[UntypedExpr],
+        arguments: UntypedArguments
+    ): UntypedExpr = instance match {
+      // $COVERAGE-OFF$
+      case None => hearthAssertionFailed(s"Expected an instance for method $name that is called on an instance")
+      // $COVERAGE-ON$
+      case Some(instance) =>
+        val select = Select.unique(instance, "apply")
+        val typeArgTypes =
+          if typeArgs.isEmpty then Nil
+          else typeParameters.flatten.map(tp => typeArgs.get(tp).fold(tp.typeRef: TypeRepr)(_.Underlying.asUntyped))
+        val withTypes = if typeArgTypes.nonEmpty then select.appliedToTypes(typeArgTypes) else select
+        arguments.adaptToParams(instanceTpe, Some(instance), this).foldLeft(withTypes) { (function, args) =>
+          function.tpe.widen match {
+            case _: MethodType => function.appliedToArgs(args)
+            case _             => Select.unique(function, "apply").appliedToArgs(args)
+          }
+        }
+    }
+  }
+
   object UntypedMethod extends UntypedMethodModule {
+
+    private val polyFunctionApplies = scala.collection.mutable.ListBuffer.empty[(TypeRepr, UntypedMethod)]
+
+    /** `apply` of a polymorphic function type, the same instance for the same type (methods are compared by symbol). */
+    private def polyFunctionApply(instanceTpe: UntypedType): Option[UntypedMethod] =
+      UntypedType.polyFunctionSignature(instanceTpe).map { case (poly, _, _, _) =>
+        polyFunctionApplies.collectFirst { case (tpe, method) if tpe =:= instanceTpe => method }.getOrElse {
+          val method = new PolyFunctionApply(
+            Symbol.newMethod(
+              Symbol.requiredClass("scala.PolyFunction"),
+              "apply",
+              polyFunctionApplySignature(poly),
+              Flags.Method | Flags.Deferred,
+              Symbol.noSymbol
+            )
+          )
+          polyFunctionApplies += (instanceTpe -> method)
+          method
+        }
+      }
+
+    // `[A]: (A, B) => R` (Scala 3.10+) becomes `[A](x$1: A, x$2: B): R`, the signature of the same type on earlier
+    // versions, so that the method has the same parameters and the same result on every version.
+    private def polyFunctionApplySignature(poly: PolyType): PolyType = poly.resType match {
+      case _: MethodType => poly
+      case _             =>
+        PolyType(poly.paramNames)(
+          newPoly => {
+            // The bounds can refer to the other type parameters (`[A, B <: A]`), which have to be rebound.
+            def rebind(tpe: TypeRepr): TypeRepr = tpe match {
+              case ref: ParamRef if ref.binder == poly => newPoly.param(ref.paramNum)
+              case AppliedType(tycon, args)            => AppliedType(rebind(tycon), args.map(rebind))
+              case AndType(left, right)                => AndType(rebind(left), rebind(right))
+              case OrType(left, right)                 => OrType(rebind(left), rebind(right))
+              case other                               => other
+            }
+            poly.paramBounds.map(bounds => TypeBounds(rebind(bounds.low), rebind(bounds.hi)))
+          },
+          newPoly =>
+            poly.appliedTo(poly.paramNames.indices.toList.map(newPoly.param)) match {
+              case AppliedType(_, args) =>
+                MethodType(args.init.indices.toList.map(idx => s"x$$${idx + 1}"))(_ => args.init, _ => args.last)
+              // $COVERAGE-OFF$
+              case other => other
+              // $COVERAGE-ON$
+            }
+        )
+    }
 
     private val declarationsByOwner = scala.collection.mutable.Map.empty[Symbol, Map[Symbol, Int]]
     override protected def declarationIndex(method: UntypedMethod): Int = {
@@ -1274,7 +1370,9 @@ trait UntypedMethodsScala3 extends UntypedMethods { this: MacroCommonsScala3 =>
         (unsortedMethods(left) ++ unsortedMethods(right)).filter(m => seen.add(m.symbol))
       case _ if UntypedType.isOpaqueType(instanceTpe) =>
         gateOpaqueRepresentationMembers(instanceTpe, unsortedMethodsOfSingleSymbol(instanceTpe))
-      case _ => unsortedMethodsOfSingleSymbol(instanceTpe) ++ genericTupleElements(instanceTpe).getOrElse(Nil)
+      case _ =>
+        unsortedMethodsOfSingleSymbol(instanceTpe) ++ genericTupleElements(instanceTpe).getOrElse(Nil) ++
+          polyFunctionApply(instanceTpe)
     }
 
     // Outside of its defining scope an opaque type is NOT its representation: on `opaque type Name = String` one cannot

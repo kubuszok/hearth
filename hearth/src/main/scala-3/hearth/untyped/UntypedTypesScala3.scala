@@ -1431,6 +1431,34 @@ trait UntypedTypesScala3 extends UntypedTypes { this: MacroCommonsScala3 =>
         case _                                                                        => None
       }
 
+    private lazy val polyFunctionClass: Symbol = Symbol.requiredClass("scala.PolyFunction")
+    private val contextFunctionClassName = "scala\\.ContextFunction\\d+".r
+
+    /** The signature of a polymorphic function type `[A1, ..., An] => (P1, ..., Pm) => R`: its type parameters' binder,
+      * `P1, ..., Pm`, `R` (both referring to the binder's parameters) and whether it is a context function (`?=>`).
+      *
+      * Scala 3.10 changed the refinement's `apply` from a method `[A](x: A): R` to a type-parameter-only method
+      * returning a function `[A]: A => R`. Both shapes give the same signature, so that nothing built on it depends on
+      * the version.
+      */
+    private[hearth] def polyFunctionSignature(
+        instanceTpe: UntypedType
+    ): Option[(PolyType, List[TypeRepr], TypeRepr, Boolean)] =
+      widenSingletons(instanceTpe).dealias match {
+        case Refinement(parent, "apply", poly: PolyType) if parent.typeSymbol == polyFunctionClass =>
+          poly.resType match {
+            case method: MethodType => Some((poly, method.paramTypes, method.resType, method.isImplicit))
+            case AppliedType(function, args) if args.nonEmpty =>
+              val functionName = function.typeSymbol.fullName
+              if functionClassName.matches(functionName) then Some((poly, args.init, args.last, false))
+              else if contextFunctionClassName.matches(functionName) then Some((poly, args.init, args.last, true))
+              else None
+            case _ => None
+          }
+        case _ => None
+      }
+    override def isPolyFunction(instanceTpe: UntypedType): Boolean = polyFunctionSignature(instanceTpe).isDefined
+
     override def typeConstructor(untyped: UntypedType): UntypedType =
       widenSingletons(untyped).dealias match {
         case AppliedType(tycon, _) => tycon

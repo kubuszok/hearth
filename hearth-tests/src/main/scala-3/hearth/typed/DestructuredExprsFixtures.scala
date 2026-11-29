@@ -37,6 +37,10 @@ object DestructuredExprsFixtures {
   private def testParseDetailedImpl[A: Type](expr: Expr[A])(using q: Quotes): Expr[Data] =
     new DestructuredExprsFixtures(q).testParseDetailed[A](expr)
 
+  inline def testParsePolymorphic[A](inline expr: A): Data = ${ testParsePolymorphicImpl[A]('expr) }
+  private def testParsePolymorphicImpl[A: Type](expr: Expr[A])(using q: Quotes): Expr[Data] =
+    new DestructuredExprsFixtures(q).testParsePolymorphic[A](expr)
+
   inline def testParseBindings[A](inline expr: A): Data = ${ testParseBindingsImpl[A]('expr) }
   private def testParseBindingsImpl[A: Type](expr: Expr[A])(using q: Quotes): Expr[Data] =
     new DestructuredExprsFixtures(q).testParseBindings[A](expr)

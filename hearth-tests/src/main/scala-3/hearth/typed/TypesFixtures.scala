@@ -251,6 +251,16 @@ object TypesFixtures {
   inline def testFunctionType[A]: Data = ${ testFunctionTypeImpl[A] }
   private def testFunctionTypeImpl[A: Type](using q: Quotes): Expr[Data] = new TypesFixtures(q).testFunctionType[A]
 
+  inline def testPolyFunctionType[A]: Data = ${ testPolyFunctionTypeImpl[A] }
+  private def testPolyFunctionTypeImpl[A: Type](using q: Quotes): Expr[Data] =
+    new TypesFixtures(q).testPolyFunctionType[A]
+
+  inline def testPolyFunctionApplyAtInt[A](inline function: A, inline arg: Int): Any = ${
+    testPolyFunctionApplyAtIntImpl[A]('function, 'arg)
+  }
+  private def testPolyFunctionApplyAtIntImpl[A: Type](function: Expr[A], arg: Expr[Int])(using q: Quotes): Expr[Any] =
+    new TypesFixtures(q).testPolyFunctionApplyAtInt[A](function, arg)
+
   inline def testPseudoCompanionObject[A]: Data = ${ testPseudoCompanionObjectImpl[A] }
   private def testPseudoCompanionObjectImpl[A: Type](using q: Quotes): Expr[Data] =
     new TypesFixtures(q).testPseudoCompanionObject[A]

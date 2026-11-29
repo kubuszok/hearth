@@ -946,6 +946,55 @@ trait TypesFixturesImpl { this: MacroCommons =>
     )
   }
 
+  def testPolyFunctionType[A: Type]: Expr[Data] = {
+    def renderExpectation(expectation: MethodExpectation): Data = expectation match {
+      case MethodExpectation.NeedsInstance          => Data("Instance")
+      case MethodExpectation.NeedsTypes(typeParams) =>
+        Data.map("Types" -> Data.list(typeParams.flatten.map { tp =>
+          Data.map(
+            "name" -> Data(tp.name),
+            "lowerBound" -> Data(tp.lowerBound.plainPrint),
+            "upperBound" -> Data(tp.upperBound.plainPrint)
+          )
+        }*))
+      case MethodExpectation.NeedsValues(params) =>
+        Data.map("Values" -> Data.list(params.flatten.map { case (name, param) =>
+          Data(s"$name: ${param.tpe.plainPrint}")
+        }*))
+    }
+    Expr(
+      Data.map(
+        "isPolyFunction" -> Data(Type.isPolyFunction[A]),
+        "isFunction" -> Data(Type.isFunction[A]),
+        "Type.shortName" -> Data(Type[A].shortName),
+        "Type.fqcn" -> Data(Type[A].fqcn),
+        "Type.plainPrint" -> Data(Type[A].plainPrint),
+        "Type.prettyPrint" -> Data(removeAnsiColors(Type[A].prettyPrint)),
+        "apply" -> Type[A].methods.find(_.name == "apply").fold(Data("<none>")) { apply =>
+          Data.map(
+            "expectations" -> Data.list(apply.expectations.map(renderExpectation)*),
+            "isAvailable(Everywhere)" -> Data(apply.isAvailable(Everywhere))
+          )
+        }
+      )
+    )
+  }
+
+  def testPolyFunctionApplyAtInt[A: Type](function: Expr[A], arg: Expr[Int]): Expr[Any] = {
+    implicit val IntType: Type[Int] = Type.of[Int]
+    Type[A].methods.find(_.name == "apply") match {
+      case Some(apply) =>
+        apply
+          .fold(
+            onInstance = _ => function.as_??,
+            onTypes = at => at.typeParams.flatten.map(tp => tp -> IntType.as_??).toMap,
+            onValues = av => av.parameters.flatten.map { case (name, _) => name -> arg.as_?? }.toMap
+          )
+          .fold(error => Expr.quote(Expr.splice(Expr(error)): Any), result => result.value.asInstanceOf[Expr[Any]])
+      case None => Expr.quote("<no apply>": Any)
+    }
+  }
+
   def testPseudoCompanionObject[A: Type]: Expr[Data] = {
     val NewtypeCtor = Type.Ctor1.of[examples.newtypes.Newtype]
     Expr(Type.pseudoCompanionObject[A].fold(Data("<none>")) { obj =>
