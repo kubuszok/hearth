@@ -95,6 +95,10 @@ final class EnclosuresSpec extends MacroSuite {
       (new Local).data
     }
     val inClassBody: Data = params
+    // No type ascriptions: the signatures of these members are not known while the macro expands.
+    def untypedDef(a: Int)(implicit b: Long) = { val _ = (a, b); params }
+    lazy val untypedLazy = params
+    val untypedStrict = params
 
     // `b` is deliberately not touched here: it must be evaluated exactly once, by the generated code.
     def sumAll(a: Int, b: => Int, s: String)(xs: Int*): Int = { val _ = (a, s, xs); sum }
@@ -211,6 +215,15 @@ final class EnclosuresSpec extends MacroSuite {
         ParamNest.inLocalClass(1) <==> Data.list()
       }
 
+      test("works in a def, lazy val and val without a type ascription holding the macro call") {
+        ParamNest.untypedDef(1)(2L) <==> Data.list(
+          Data.list(param("a", "scala.Int")),
+          Data.list(param("b", "scala.Long", isImplicit = true))
+        )
+        ParamNest.untypedLazy <==> Data.list()
+        ParamNest.untypedStrict <==> Data.list()
+      }
+
       test("refs are usable in generated code (also of by-name and vararg parameters)") {
         var evaluated = 0
         ParamNest.sumAll(1, { evaluated += 1; 10 }, "ignored")(100, 1000) ==> 1111
@@ -288,6 +301,24 @@ final class EnclosuresSpec extends MacroSuite {
     }
 
     group("Enclosure.uninferredMembers, expected behavior") {
+
+      test("lets untyped members of a class typechecked by c.typecheck be wired from each other") {
+        compileErrors(
+          """
+          import hearth.examples.wiring._
+          object Snippet {
+            lazy val a = EnclosuresFixtures.testWire[WiredA]
+            lazy val b = EnclosuresFixtures.testWire[WiredB]
+            lazy val x = EnclosuresFixtures.testWire[WiredX]
+          }
+          trait SnippetTrait {
+            val theA = EnclosuresFixtures.testWire[WiredA]
+            val theB = EnclosuresFixtures.testWire[WiredB]
+            val theX = EnclosuresFixtures.testWire[WiredX]
+          }
+          """
+        ) <==> ""
+      }
 
       test("lets untyped members be wired from each other without typing the ones which are not dependencies") {
         import hearth.examples.wiring.*
