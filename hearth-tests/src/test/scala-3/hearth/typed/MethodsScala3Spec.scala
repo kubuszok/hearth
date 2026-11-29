@@ -88,8 +88,13 @@ final class MethodsScala3Spec extends MacroSuite {
         }
 
         test("for TupleXXL (23+ elements)") {
-          // 23-element tuple: macro reflection sees typeSymbol = scala.Tuple (the sealed abstract trait),
-          // so constructors reflect Tuple's no-arg constructor, not *:'s constructor.
+          val elements =
+            "(_1: scala.Int, _2: java.lang.String, _3: scala.Boolean, _4: scala.Long, _5: scala.Float, _6: scala.Double, " +
+              "_7: scala.Char, _8: scala.Byte, _9: scala.Short, _10: scala.Int, _11: java.lang.String, _12: scala.Boolean, " +
+              "_13: scala.Long, _14: scala.Float, _15: scala.Double, _16: scala.Char, _17: scala.Byte, _18: scala.Short, " +
+              "_19: scala.Int, _20: java.lang.String, _21: scala.Boolean, _22: scala.Int, _23: java.lang.String)"
+          // A 23-element tuple is typed as a `*:` chain, whose class constructor cannot be called, so the constructor
+          // is the synthetic one taking every element.
           testConstructorsExtraction[
             (
                 Int,
@@ -117,9 +122,9 @@ final class MethodsScala3Spec extends MacroSuite {
                 String
             )
           ] <==> Data.map(
-            "primaryConstructor" -> Data("()"),
-            "defaultConstructor" -> Data("()"),
-            "constructors" -> Data.list(Data("()"))
+            "primaryConstructor" -> Data(elements),
+            "defaultConstructor" -> Data("<no default constructor>"),
+            "constructors" -> Data.list(Data(elements))
           )
         }
       }
@@ -154,8 +159,7 @@ final class MethodsScala3Spec extends MacroSuite {
         }
 
         test("for TupleXXL (23+ elements)") {
-          // Macro reflection sees typeSymbol = scala.Tuple for TupleXXL types,
-          // so methods reflect Tuple's members rather than *:'s _1/_2 accessors.
+          // A 23-element tuple is typed as a `*:` chain: its members plus the synthetic accessors `_1`..`_23`.
           val methods = testMethodsExtraction[
             (
                 Int,
@@ -203,6 +207,7 @@ final class MethodsScala3Spec extends MacroSuite {
           )
           val methodsMap = methods.asMap.get
           assert(methodsMap.nonEmpty, "TupleXXL should have methods")
+          assert(methodsMap.contains("_1") && methodsMap.contains("_23"), "TupleXXL should have _1.._23 accessors")
         }
       }
 

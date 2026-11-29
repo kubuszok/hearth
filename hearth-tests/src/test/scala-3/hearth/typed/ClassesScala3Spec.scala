@@ -67,48 +67,123 @@ final class ClassesScala3Spec extends MacroSuite {
     }
 
     group("CaseClass[A] of a generic tuple") {
-      import ClassesFixtures.testClassViewParseReasons
+      import ClassesFixtures.{testCaseClassRebuild, testClassViewKind, testClassViewParseReasons}
+
+      type T23 = (
+          Int,
+          String,
+          Int,
+          String,
+          Int,
+          String,
+          Int,
+          String,
+          Int,
+          String,
+          Int,
+          String,
+          Int,
+          String,
+          Int,
+          String,
+          Int,
+          String,
+          Int,
+          String,
+          Int,
+          String,
+          Boolean
+      )
+      type T25 = Long *: Char *: T23
+
+      val t23: T23 =
+        (0, "1", 2, "3", 4, "5", 6, "7", 8, "9", 10, "11", 12, "13", 14, "15", 16, "17", 18, "19", 20, "21", true)
+      val t25: T25 = 100L *: 'c' *: t23
+
+      def fieldsOf(types: Seq[String]): String =
+        types.zipWithIndex.map { case (tpe, idx) => s"_${idx + 1}: $tpe" }.mkString("(", ", ", ")")
+      val t23Types = (1 to 11).flatMap(_ => Seq("scala.Int", "java.lang.String")) :+ "scala.Boolean"
+      val t23Values = t23.productIterator.toList
+      def valuesOf(values: Seq[Any]): String =
+        values.zipWithIndex.map { case (value, idx) => s"_${idx + 1}=$value" }.mkString(", ")
 
       val genericTupleReasons = Data.map(
         "asSingleton" -> Data("is not a singleton type"),
         "asNamedTuple" -> Data("is not a named tuple"),
-        "asCaseClass" -> Data("is not a case class"),
+        "asCaseClass" -> Data("<compatible>"),
         "asEnum" -> Data("is sealed/enumeration/union but has no direct children"),
         "asJavaBean" -> Data("is not a plain old Java object"),
         "asClass" -> Data("<compatible>")
       )
 
-      test("a *: chain is not parsed as a case class (it is not a TupleN class)") {
+      test("a *: chain ending in EmptyTuple is a case class") {
         testClassViewParseReasons[Int *: String *: EmptyTuple] <==> genericTupleReasons
+        testClassViewKind[Int *: String *: EmptyTuple] <==> "CaseClass"
+        testCaseClassRebuild[Int *: String *: EmptyTuple](1 *: "a" *: EmptyTuple) <==> Data.map(
+          "primaryConstructor" -> Data("(_1: scala.Int, _2: java.lang.String)"),
+          "caseFields" -> Data("(_1: scala.Int, _2: java.lang.String)"),
+          "fieldValues" -> Data("_1=1, _2=a"),
+          "constructedEqualsExpected" -> Data(true)
+        )
+        testCaseClassRebuild[Int *: EmptyTuple](1 *: EmptyTuple) <==> Data.map(
+          "primaryConstructor" -> Data("(_1: scala.Int)"),
+          "caseFields" -> Data("(_1: scala.Int)"),
+          "fieldValues" -> Data("_1=1"),
+          "constructedEqualsExpected" -> Data(true)
+        )
       }
 
-      test("a tuple of more than 22 elements is not parsed as a case class") {
-        type T23 = (
-            Int,
-            Int,
-            Int,
-            Int,
-            Int,
-            Int,
-            Int,
-            Int,
-            Int,
-            Int,
-            Int,
-            Int,
-            Int,
-            Int,
-            Int,
-            Int,
-            Int,
-            Int,
-            Int,
-            Int,
-            Int,
-            Int,
-            Int
+      test("a *: chain ending in a TupleN is a case class with the elements of both") {
+        testClassViewParseReasons[Int *: (String, Boolean)] <==> genericTupleReasons
+        testCaseClassRebuild[Int *: (String, Boolean)](1 *: ("a", true)) <==> Data.map(
+          "primaryConstructor" -> Data("(_1: scala.Int, _2: java.lang.String, _3: scala.Boolean)"),
+          "caseFields" -> Data("(_1: scala.Int, _2: java.lang.String, _3: scala.Boolean)"),
+          "fieldValues" -> Data("_1=1, _2=a, _3=true"),
+          "constructedEqualsExpected" -> Data(true)
         )
+      }
+
+      test("a tuple of 23 elements is a case class whose fields are read past the 22nd element") {
         testClassViewParseReasons[T23] <==> genericTupleReasons
+        testCaseClassRebuild[T23](t23) <==> Data.map(
+          "primaryConstructor" -> Data(fieldsOf(t23Types)),
+          "caseFields" -> Data(fieldsOf(t23Types)),
+          "fieldValues" -> Data(valuesOf(t23Values)),
+          "constructedEqualsExpected" -> Data(true)
+        )
+      }
+
+      test("a tuple of 25 elements, built as a *: chain over a 23-element tuple, is a case class") {
+        testClassViewParseReasons[T25] <==> genericTupleReasons
+        testCaseClassRebuild[T25](t25) <==> Data.map(
+          "primaryConstructor" -> Data(fieldsOf(Seq("scala.Long", "scala.Char") ++ t23Types)),
+          "caseFields" -> Data(fieldsOf(Seq("scala.Long", "scala.Char") ++ t23Types)),
+          "fieldValues" -> Data(valuesOf(Seq(100L, 'c') ++ t23Values)),
+          "constructedEqualsExpected" -> Data(true)
+        )
+      }
+
+      test("EmptyTuple is a singleton value rather than a case class") {
+        testClassViewKind[EmptyTuple] <==> "SingletonValue"
+        testClassViewParseReasons[EmptyTuple] <==> Data.map(
+          "asSingleton" -> Data("<compatible>"),
+          "asNamedTuple" -> Data("is not a named tuple"),
+          "asCaseClass" -> Data("is a singleton, use SingletonValue instead of CaseClass"),
+          "asEnum" -> Data("is not sealed, not an enumeration, and not a union type"),
+          "asJavaBean" -> Data("is not a plain old Java object"),
+          "asClass" -> Data("<compatible>")
+        )
+      }
+
+      test("a *: chain with an abstract tail is not a case class") {
+        testClassViewParseReasons[Int *: Tuple] <==> Data.map(
+          "asSingleton" -> Data("is not a singleton type"),
+          "asNamedTuple" -> Data("is not a named tuple"),
+          "asCaseClass" -> Data("is not a case class"),
+          "asEnum" -> Data("is sealed/enumeration/union but has no direct children"),
+          "asJavaBean" -> Data("is not a plain old Java object"),
+          "asClass" -> Data("<compatible>")
+        )
       }
     }
 

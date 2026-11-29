@@ -679,6 +679,23 @@ final class ClassesSpec extends MacroSuite {
         testCaseClassRuntimeRoundTrip[LocalCaseClass] <==>
           "LocalCaseClass(42,hello) | LocalCaseClass(42,hello) | i=42, s=hello"
       }
+
+      test("for TupleN, rebuilt from the fields of a value") {
+        import ClassesFixtures.testCaseClassRebuild
+
+        testCaseClassRebuild[(Int, String)]((1, "a")) <==> Data.map(
+          "primaryConstructor" -> Data("(_1: scala.Int, _2: java.lang.String)"),
+          "caseFields" -> Data("(_1: scala.Int, _2: java.lang.String)"),
+          "fieldValues" -> Data("_1=1, _2=a"),
+          "constructedEqualsExpected" -> Data(true)
+        )
+        testCaseClassRebuild[Tuple1[Boolean]](Tuple1(true)) <==> Data.map(
+          "primaryConstructor" -> Data("(_1: scala.Boolean)"),
+          "caseFields" -> Data("(_1: scala.Boolean)"),
+          "fieldValues" -> Data("_1=true"),
+          "constructedEqualsExpected" -> Data(true)
+        )
+      }
     }
 
     group("CaseClass[A].construct visibility") {

@@ -60,6 +60,9 @@ final private class ClassesFixtures(val c: blackbox.Context) extends MacroCommon
   def testVarargCaseClassConstructImpl[A: c.WeakTypeTag](expected: c.Expr[A]): c.Expr[Data] =
     testVarargCaseClassConstruct[A](expected)
 
+  def testCaseClassRebuildImpl[A: c.WeakTypeTag](expected: c.Expr[A]): c.Expr[Data] =
+    testCaseClassRebuild[A](expected)
+
   def testSingletonRoundTripImpl[A: c.WeakTypeTag]: c.Expr[String] =
     testSingletonRoundTrip[A]
 
@@ -159,6 +162,8 @@ object ClassesFixtures {
 
   def testVarargCaseClassConstruct[A](expected: A): Data =
     macro ClassesFixtures.testVarargCaseClassConstructImpl[A]
+
+  def testCaseClassRebuild[A](expected: A): Data = macro ClassesFixtures.testCaseClassRebuildImpl[A]
 
   def testSingletonRoundTrip[A]: String =
     macro ClassesFixtures.testSingletonRoundTripImpl[A]

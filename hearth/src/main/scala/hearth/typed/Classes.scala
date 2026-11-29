@@ -329,6 +329,13 @@ trait Classes { this: MacroCommons =>
     * Singletons (case objects, parameterless enum cases) are no longer handled by this class — use [[SingletonValue]]
     * instead.
     *
+    * Tuples are case classes: `TupleN` (`(A, B)`) on both Scala versions and, since 0.4.6, Scala 3 generic tuples -
+    * `*:` chains ending in `EmptyTuple` or a `TupleN` (`Int *: String *: EmptyTuple`, `Int *: (String, Boolean)`),
+    * which is also how tuples of more than 22 elements are typed. A generic tuple gets a synthetic primary constructor
+    * with parameters `_1`..`_N` (building a `TupleN`, or a `TupleXXL` through `Tuple.fromArray` above 22 elements) and
+    * synthetic case fields `_1`..`_N` (read with `productElement` and cast to the element type). `EmptyTuple` is a
+    * [[SingletonValue]], not a case class.
+    *
     * @since 0.1.0
     */
   final class CaseClass[A] private (
@@ -575,9 +582,12 @@ trait Classes { this: MacroCommons =>
     private lazy val unapplyCache = new Type.Cache[Result]
     def unapply[A](tpe: Type[A]): Option[CaseClass[A]] =
       unapplyCache.getOrPut(tpe) {
-        if (tpe.isCaseClass) tpe.primaryConstructor.map(new CaseClass(tpe, _))
+        if (tpe.isCaseClass || isGenericTuple(tpe)) tpe.primaryConstructor.map(new CaseClass(tpe, _))
         else None
       }
+
+    private def isGenericTuple[A](tpe: Type[A]): Boolean =
+      UntypedType.genericTupleElements(UntypedType.fromTyped(using tpe)).isDefined
 
     /** Parses a type as a [[CaseClass]].
       *
@@ -587,7 +597,10 @@ trait Classes { this: MacroCommons =>
       unapply(Type[A]) match {
         case Some(cc) => ClassViewResult.Compatible(cc)
         case None     =>
-          if (Type.isCaseObject[A] || Type.isCaseVal[A])
+          // `isCaseObject` misses a type alias of a case object, e.g. `EmptyTuple` (`= EmptyTuple.type`).
+          if (
+            Type.isCaseObject[A] || Type.isCaseVal[A] || (Type.isCase[A] && SingletonValue.unapply(Type[A]).isDefined)
+          )
             ClassViewResult.Incompatible(
               s"${Type.prettyPrint[A]} is a singleton, use SingletonValue instead of CaseClass"
             )
