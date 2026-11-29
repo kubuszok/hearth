@@ -928,8 +928,19 @@ trait Methods { this: MacroCommons =>
                     steps = appliedState.steps :+ AppliedStep.Values(newArgs, paramOrder)
                   )
                   val nextAccArgTypes = accArgTypes ++ argumentTypes
+                  // A caller may pass the arguments of every clause at once (e.g. all of an override's parameters), but
+                  // only the clauses of the steps applied so far may resolve the types of the steps that follow.
+                  val appliedParamNames = expectations
+                    .take(stepIndex + 1)
+                    .collect { case MethodExpectation.NeedsValues(parameters) => parameters.flatMap(_.keys) }
+                    .flatten
+                    .toSet
                   val (dependentExpectations, dependentReturnType) =
-                    resolveForValueArgs(accTypeArgs, nextAccArgs, nextAccArgTypes) match {
+                    resolveForValueArgs(
+                      accTypeArgs,
+                      nextAccArgs.filter { case (name, _) => appliedParamNames(name) },
+                      nextAccArgTypes.filter { case (name, _) => appliedParamNames(name) }
+                    ) match {
                       case Some((resolvedExpectations, resolvedReturnType)) =>
                         (resolvedExpectations, resolvedReturnType.orElse(returnType))
                       case None => (expectations, returnType)

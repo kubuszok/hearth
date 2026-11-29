@@ -785,6 +785,9 @@ trait AnonymousInstanceFixturesImpl { this: MacroCommons =>
 
   /** Builds `new A { override def m[..](..)(..) = source.m[..](..)(..) }` for every abstract method, passing each
     * override's type and value parameters on to the source's method with [[Method.fold]].
+    *
+    * Each step gets all of the override's arguments, as a derivation that does not track clauses would pass them, and
+    * the expected type of every parameter of the step is checked before the arguments are passed.
     */
   def testAnonymousInstanceForwardTo[A: Type](source: Expr[A]): Expr[A] =
     AnonymousInstance.parse[A] match {
@@ -798,7 +801,15 @@ trait AnonymousInstanceFixturesImpl { this: MacroCommons =>
                   onTypes = at => at.typeParams.flatten.zip(ctx.typeParameters).toMap,
                   onValues = av => {
                     val byName = av.totalParameters.flatten.map(_._1).zip(ctx.parameters).toMap
-                    av.parameters.flatten.map { case (name, _) => name -> byName(name) }.toMap
+                    av.parameters.flatten.foreach { case (name, param) =>
+                      val argument = byName(name)
+                      if (!(argument.Underlying <:< param.tpe.Underlying))
+                        Environment.reportErrorAndAbort(
+                          s"${cm.method.name}: `$name` expects ${param.tpe.plainPrint}, " +
+                            s"got ${argument.Underlying.plainPrint}"
+                        )
+                    }
+                    byName
                   }
                 )
                 .fold(error => Environment.reportErrorAndAbort(s"${cm.method.name}: $error"), identity)
