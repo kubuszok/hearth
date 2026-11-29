@@ -112,6 +112,20 @@ final class ClassesScala3NewestSpec extends MacroSuite {
       testNamedTupleConstructRoundTrip[ClassesScala3NewestSpec.PersonTuple] <==> "name=hello, age=42"
     }
 
+    test("NamedTuple of a recursive type alias of a named tuple, whose field mentions the alias") {
+      import ClassesFixtures.{testClassViewKind, testNamedTupleRebuild}
+      import examples.recursivenamedtuples.RecursiveNamedTuple
+
+      testClassViewKind[RecursiveNamedTuple] <==> "NamedTuple"
+      testNamedTupleRebuild[RecursiveNamedTuple]((value = 1, next = Some((value = 2, next = None)))) <==> Data.map(
+        "fields" -> Data(
+          "(value: scala.Int, next: scala.Option[hearth.examples.recursivenamedtuples.RecursiveNamedTuple])"
+        ),
+        "fieldValues" -> Data("value=1, next=Some((2,None))"),
+        "constructedEqualsExpected" -> Data(true)
+      )
+    }
+
     test("NamedTuple fields keep declaration order") {
       import ClassesFixtures.testNamedTupleConstructRoundTrip
 

@@ -3550,6 +3550,11 @@ Specialized view for case classes, providing access to primary constructor and c
     chain with an abstract tail (`Int *: Tuple`) has no known arity and is not a case class. Named tuples have their own
     view, `NamedTuple[A]` (above).
 
+    A recursive type alias of a tuple (Scala 3) is the tuple it stands for: `type Tree = (Int, Option[Tree])` is a
+    case class with fields `_1: Int` and `_2: Option[Tree]` (the recursive mention stays the alias), and so is a
+    recursive alias of a `*:` chain; `type Node = (value: Int, next: Option[Node])` is a `NamedTuple`. `Type[Tree]`
+    keeps printing as `Tree`, and `Type[Tree] =:= Type[(Int, Option[Tree])]` holds.
+
 !!! warning "Private constructors and smart constructors"
 
     `construct` respects the visibility of the primary constructor: with the default `visibility = Everywhere` it gives

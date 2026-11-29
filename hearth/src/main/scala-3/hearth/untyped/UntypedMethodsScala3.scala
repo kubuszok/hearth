@@ -8,7 +8,14 @@ trait UntypedMethodsScala3 extends UntypedMethods { this: MacroCommonsScala3 =>
 
   import quotes.*, quotes.reflect.*
 
-  import UntypedType.platformSpecific.{positionOf, repositionAnnotation, symbolAvailable, typeReprBaseClasses}
+  import UntypedType.platformSpecific.{
+    dealiasRecursive,
+    positionOf,
+    repositionAnnotation,
+    symbolAvailable,
+    typeReprBaseClasses,
+    unfoldRecursiveAlias
+  }
 
   // Repeated (vararg) parameters appear in two shapes on Scala 3:
   //   - `scala.<repeated>[A]` (an `AppliedType` of `defn.RepeatedParamClass`) in method signatures,
@@ -112,11 +119,13 @@ trait UntypedMethodsScala3 extends UntypedMethods { this: MacroCommonsScala3 =>
     * `type Swapped[A, B] = GenericClass[B, A]`, `type Fixed = P[Any, Nothing, String]`), so `tpe.typeArgs` cannot be
     * zipped with or applied to the class' (constructor's) type parameters before dealiasing.
     */
-  private[hearth] def classTypeArgs(tpe: TypeRepr): List[TypeRepr] = tpe.dealias.typeArgs
+  private[hearth] def classTypeArgs(tpe: TypeRepr): List[TypeRepr] = dealiasRecursive(tpe).typeArgs
 
-  private[hearth] def safeMemberType(tpe: TypeRepr, symbol: Symbol): TypeRepr =
-    try tpe.memberType(symbol)
+  private[hearth] def safeMemberType(tpe: TypeRepr, symbol: Symbol): TypeRepr = {
+    val owner = unfoldRecursiveAlias(tpe).getOrElse(tpe)
+    try owner.memberType(symbol)
     catch { case _: AssertionError => symbol.owner.typeRef.memberType(symbol) }
+  }
 
   object UntypedParameters extends UntypedParametersModule {
 
@@ -726,7 +735,7 @@ trait UntypedMethodsScala3 extends UntypedMethods { this: MacroCommonsScala3 =>
         case 0 =>
           castTo(instanceTpe, '{ scala.EmptyTuple })
         case n if n < 23 =>
-          val underlyingTupleTpe = instanceTpe.dealias match {
+          val underlyingTupleTpe = dealiasRecursive(instanceTpe) match {
             case AppliedType(_, List(_, valuesTpe)) => valuesTpe
             case _ => hearthAssertionFailed(s"Expected NamedTuple AppliedType, got ${instanceTpe.show}")
           }
@@ -885,7 +894,7 @@ trait UntypedMethodsScala3 extends UntypedMethods { this: MacroCommonsScala3 =>
 
     // Dealias so that alias forms such as `scala.NamedTuple.Empty` (= `NamedTuple[EmptyTuple, EmptyTuple]`) are
     // recognized. The empty named tuple has zero fields, so we must allow `names.length == 0`.
-    instanceTpe.dealias match {
+    dealiasRecursive(instanceTpe) match {
       case applied @ AppliedType(_, List(namesTpe, valuesTpe)) if UntypedType.isNamedTuple(applied) =>
         val names = extractStringLiterals(namesTpe)
         val types = extractTupleElements(valuesTpe)
@@ -1223,7 +1232,7 @@ trait UntypedMethodsScala3 extends UntypedMethods { this: MacroCommonsScala3 =>
             case None               =>
               // Dealias so that an `export`-created alias (`export Inner.Foo`) resolves to the underlying class symbol -
               // otherwise `typeSymbol` is the alias and reports no constructors. Scala 2's `typeSymbol` auto-dealiases.
-              Option(instanceTpe.dealias.typeSymbol.primaryConstructor)
+              Option(dealiasRecursive(instanceTpe).typeSymbol.primaryConstructor)
                 .filterNot(ctor => ctor.isNoSymbol || isTraitConstructor(ctor))
                 .flatMap(
                   UntypedMethod
@@ -1246,7 +1255,7 @@ trait UntypedMethodsScala3 extends UntypedMethods { this: MacroCommonsScala3 =>
         // `CtorLikes` would then use to emit an uncompilable `new Name(...)`).
         case None if UntypedType.isOpaqueType(instanceTpe) => Nil
         case None                                          =>
-          instanceTpe.dealias.typeSymbol.declarations // dealias for `export`-created aliases
+          dealiasRecursive(instanceTpe).typeSymbol.declarations // dealias for `export`-created aliases
             .filterNot(_.isNoSymbol)
             .filter(ctor => ctor.isClassConstructor && !isTraitConstructor(ctor))
             .flatMap(
@@ -1301,7 +1310,7 @@ trait UntypedMethodsScala3 extends UntypedMethods { this: MacroCommonsScala3 =>
 
     private def unsortedMethodsOfSingleSymbol(instanceTpe: UntypedType): List[UntypedMethod] = {
       // An alias's own symbol has no case fields nor primary constructor; those of the aliased class do.
-      val symbol = instanceTpe.dealias.typeSymbol
+      val symbol = dealiasRecursive(instanceTpe).typeSymbol
       // `fieldMembers` only returns the type's OWN fields, so `val` fields inherited from parent CLASSES (e.g. the
       // constructor vals of an abstract parent) are neither methods nor own fields and would vanish entirely. Walk the
       // base classes and pick up their public, non-synthetic fields, deduplicating by name (closest class wins, since

@@ -336,6 +336,9 @@ trait Classes { this: MacroCommons =>
     * synthetic case fields `_1`..`_N` (read with `productElement` and cast to the element type). `EmptyTuple` is a
     * [[SingletonValue]], not a case class.
     *
+    * A recursive type alias of a tuple (`type Tree = (Int, Option[Tree])`, Scala 3) is parsed as the tuple it stands
+    * for, with the recursive mention kept as the alias in the field types (`_2: Option[Tree]`).
+    *
     * @since 0.1.0
     */
   final class CaseClass[A] private (
