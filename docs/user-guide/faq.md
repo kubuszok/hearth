@@ -228,6 +228,20 @@ The features introduced by later versions of Scala/JDK (when already supported) 
 These requirements might change, but we'll **try to stay on the lowest version** of Scala/JDK possible, **while testing against the newest**
 (currently {{ scala.newest_2_13 }}, {{ scala.newest_3 }}).
 
+## Why doesn't `CaseClass.construct` build my type, when a `Mirror` does?
+
+Because its primary constructor is private, e.g. `final case class Email private (value: String)` with a smart
+constructor `Email.from`. `CaseClass.construct` gives `None` when the constructor is not accessible under the
+requested `visibility` (`Everywhere` by default; `AtCallSite` follows Scala's access rules for the place where the
+macro expands), so a Hearth-based macro cannot silently skip the smart constructor's validation.
+
+Scala 3's `Mirror.ProductOf[Email].fromProduct` builds such a value from anywhere. That is a known bug which the Scala
+team plans to fix
+([discussion](https://contributors.scala-lang.org/t/smart-constructors-bypassed-by-fromproduct-method-when-combined-with-mirrors/7586/32),
+[core team meeting notes](https://contributors.scala-lang.org/t/core-team-meeting-notes/7529/18)). Do not pass
+`visibility = Anywhere` to get the same behaviour: report an error, or call the smart constructor instead (see
+"Private constructors and smart constructors" in [Basic Utilities](basic-utilities.md)).
+
 ## Can a coding agent (Claude Code, Codex, Cursor, ...) help me write macros with Hearth?
 
 Yes. The [kubuszok agent skills marketplace](https://github.com/kubuszok/agent-skills) has a `hearth` plugin: skills
