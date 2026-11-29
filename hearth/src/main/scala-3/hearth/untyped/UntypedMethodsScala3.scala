@@ -797,6 +797,39 @@ trait UntypedMethodsScala3 extends UntypedMethods { this: MacroCommonsScala3 =>
           .getOrElse(method.symbol, Int.MaxValue)
     }
 
+    /** Whether a later parameter type or the result type of `memberType` mentions an earlier parameter (`def m(f:
+      * DepFn)(out: f.Out): f.Out`).
+      */
+    private[untyped] def dependsOnEarlierParams(memberType: TypeRepr): Boolean = {
+      // The reflection API has no type traversal, so the type shapes a parameter reference can hide in are walked here.
+      def mentions(binder: TypeRepr)(tpe: TypeRepr): Boolean = {
+        val loop = mentions(binder)
+        tpe match {
+          case ParamRef(paramBinder, _)           => paramBinder == binder
+          case TermRef(qualifier, _)              => loop(qualifier)
+          case TypeRef(qualifier, _)              => loop(qualifier)
+          case AppliedType(tycon, args)           => loop(tycon) || args.exists(loop)
+          case AndType(left, right)               => loop(left) || loop(right)
+          case OrType(left, right)                => loop(left) || loop(right)
+          case Refinement(parent, _, info)        => loop(parent) || loop(info)
+          case AnnotatedType(underlying, _)       => loop(underlying)
+          case ByNameType(underlying)             => loop(underlying)
+          case TypeBounds(low, high)              => loop(low) || loop(high)
+          case MethodType(_, paramTypes, result)  => paramTypes.exists(loop) || loop(result)
+          case PolyType(_, bounds, result)        => bounds.exists(loop) || loop(result)
+          case TypeLambda(_, bounds, result)      => bounds.exists(loop) || loop(result)
+          case MatchType(bound, scrutinee, cases) => loop(bound) || loop(scrutinee) || cases.exists(loop)
+          case recursive: RecursiveType           => loop(recursive.underlying)
+          case _                                  => false
+        }
+      }
+      memberType match {
+        case mt: MethodType => mentions(mt)(mt.resType) || dependsOnEarlierParams(mt.resType)
+        case pt: PolyType   => dependsOnEarlierParams(pt.resType)
+        case _              => false
+      }
+    }
+
     // Workaround to contain @experimental (`Flags.AbsOverride` on 3.3) from polluting the whole codebase
     private[UntypedMethodsScala3] lazy val absOverrideFlag: Flags =
       Flags.getClass.getMethod("AbsOverride").invoke(Flags).asInstanceOf[Flags]
@@ -959,6 +992,69 @@ trait UntypedMethodsScala3 extends UntypedMethods { this: MacroCommonsScala3 =>
             normalizeRepeatedParamType(instantiate(memberType, args)).as_??
           }
 
+      // Whether the later parameter types or the result type of the method mention its earlier parameters
+      // (`def m(f: DepFn)(out: f.Out): f.Out`); such a type is expected of the argument passed for that parameter, not
+      // of the parameter itself.
+      lazy val hasDependentTypes: Boolean =
+        !untyped.isConstructor && !untyped.symbol.isNoSymbol &&
+          UntypedMethod.dependsOnEarlierParams(safeMemberType(instanceTpe, untyped.symbol))
+      // The argument trees are always typed on Scala 3, so the separately passed argument types are not needed.
+      val resolveForValueArgs: (
+          UntypedTypeArguments,
+          UntypedArguments,
+          Map[String, ??]
+      ) => Option[(List[MethodExpectation], Option[() => ??])] = (typeArgs, args, _) =>
+        Option.when(hasDependentTypes) {
+          // The compiler types an application by substituting the arguments for the parameters (a stable argument as
+          // its path, any other approximated by its type), so typing a never-emitted application of the method
+          // resolves the clauses that follow the applied ones.
+          def standIn(tpe: TypeRepr): Term = Typed(Literal(NullConstant()), Inferred(tpe))
+          val receiver = untyped.invocation match {
+            case Invocation.OnModule(module) => module
+            case _                           => standIn(instanceTpe)
+          }
+          def applyClauses(fn: Term, remainingTypeParams: List[Symbol]): TypeRepr = fn.tpe.widen match {
+            case pt: PolyType =>
+              val (own, rest) = remainingTypeParams.splitAt(pt.paramNames.size)
+              if own.forall(typeArgs.contains) then applyClauses(
+                fn.appliedToTypes(own.map(tp => typeArgs(tp).Underlying.asUntyped: TypeRepr)),
+                rest
+              )
+              else pt
+            case mt: MethodType if mt.paramNames.isEmpty || mt.paramNames.exists(args.contains) =>
+              val argTerms = mt.paramNames.zip(mt.paramTypes).map { case (name, paramType) =>
+                args.getOrElse(name, standIn(paramType))
+              }
+              applyClauses(Apply(fn, argTerms), remainingTypeParams)
+            case other => other
+          }
+          val remaining = applyClauses(receiver.select(untyped.symbol), methodTypeParamSyms)
+          def collect(tpe: TypeRepr): Map[String, TypeRepr] = tpe match {
+            case mt: MethodType => mt.paramNames.zip(mt.paramTypes).toMap ++ collect(mt.resType)
+            case pt: PolyType   => collect(pt.resType)
+            case _              => Map.empty
+          }
+          val remainingTypesByName = collect(remaining)
+          val expectations = resolveExpectations(typeArgs).map {
+            case MethodExpectation.NeedsValues(parameters) =>
+              MethodExpectation.NeedsValues(parameters.map(_.map { case (name, param) =>
+                name -> remainingTypesByName.get(name).fold(param) { tpe =>
+                  Parameter(
+                    asUntyped = param.asUntyped,
+                    untypedInstanceType = instanceTpe,
+                    tpe = normalizeRepeatedParamType(tpe).as_??
+                  )
+                }
+              }))
+            case other => other
+          }
+          val returnType: Option[() => ??] = remaining match {
+            case _: MethodType | _: PolyType => None
+            case result                      => Some(() => normalizeRepeatedParamType(result.widenByName).as_??)
+          }
+          (expectations, returnType)
+        }
+
       val buildExpr: (Option[UntypedExpr], UntypedTypeArguments, UntypedArguments) => Either[String, UntypedExpr] =
         (instance, typeArgs, args) => Right(untyped.unsafeApplyWithTypes(instanceTpe)(typeArgs, instance, args))
 
@@ -972,7 +1068,8 @@ trait UntypedMethodsScala3 extends UntypedMethods { this: MacroCommonsScala3 =>
         buildExpr = buildExpr,
         pathDepResolvers = Map.empty,
         resolveExpectationsForTypeArgs = resolveExpectations,
-        resolveReturnTypeForTypeArgs = resolveReturnType
+        resolveReturnTypeForTypeArgs = resolveReturnType,
+        resolveForValueArgs = resolveForValueArgs
       )
     }
 

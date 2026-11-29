@@ -10,6 +10,8 @@ final private class MethodsFixtures(val c: blackbox.Context) extends MacroCommon
 
   def testFoldSubstitutesTypeArgsImpl: c.Expr[Data] = testFoldSubstitutesTypeArgs
 
+  def testFoldResolvesDependentTypesImpl: c.Expr[Data] = testFoldResolvesDependentTypes
+
   def testConstructorsExtractionImpl[A: c.WeakTypeTag]: c.Expr[Data] =
     testConstructorsExtraction[A]
 
@@ -197,6 +199,8 @@ object MethodsFixtures {
   def testJavaAccessorNames[A]: Data = macro MethodsFixtures.testJavaAccessorNamesImpl[A]
 
   def testFoldSubstitutesTypeArgs: Data = macro MethodsFixtures.testFoldSubstitutesTypeArgsImpl
+
+  def testFoldResolvesDependentTypes: Data = macro MethodsFixtures.testFoldResolvesDependentTypesImpl
 
   def testConstructorsExtraction[A]: Data = macro MethodsFixtures.testConstructorsExtractionImpl[A]
 

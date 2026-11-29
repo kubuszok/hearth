@@ -783,6 +783,34 @@ trait AnonymousInstanceFixturesImpl { this: MacroCommons =>
     }
   }
 
+  /** Builds `new A { override def m[..](..)(..) = source.m[..](..)(..) }` for every abstract method, passing each
+    * override's type and value parameters on to the source's method with [[Method.fold]].
+    */
+  def testAnonymousInstanceForwardTo[A: Type](source: Expr[A]): Expr[A] =
+    AnonymousInstance.parse[A] match {
+      case ClassViewResult.Compatible(ai) =>
+        val overrides: Map[UntypedMethod, OverrideBody] = ai.mustOverride.map { cm =>
+          cm.method.asUntyped -> new OverrideBody {
+            def apply(ctx: OverrideContext): Expr_?? =
+              cm.method
+                .fold(
+                  onInstance = _ => source.as_??,
+                  onTypes = at => at.typeParams.flatten.zip(ctx.typeParameters).toMap,
+                  onValues = av => {
+                    val byName = av.totalParameters.flatten.map(_._1).zip(ctx.parameters).toMap
+                    av.parameters.flatten.map { case (name, _) => name -> byName(name) }.toMap
+                  }
+                )
+                .fold(error => Environment.reportErrorAndAbort(s"${cm.method.name}: $error"), identity)
+          }
+        }.toMap
+        ai.construct(None, Map.empty, overrides) match {
+          case Right(constructed) => constructed
+          case Left(errors)       => Environment.reportErrorAndAbort(errors.toVector.mkString("; "))
+        }
+      case ClassViewResult.Incompatible(reason) => Environment.reportErrorAndAbort(reason)
+    }
+
   private val unitTypeAI: Type[Unit] = Type.of[Unit]
 
   /** The getter returns a constant and the setter does nothing, so reading after writing shows both were overridden. */

@@ -2915,6 +2915,14 @@ val result: Either[String, Expr_??] = method.fold(
 Each callback receives the full `Method` variant (`OnInstance`, `ApplyTypes`, or `ApplyValues`) so you can inspect
 `oi.Instance`, `at.typeParams`, `av.parameters`, etc. to decide what to provide.
 
+A method with *dependent types* - a parameter or result type that mentions an earlier parameter, like
+`def m[A](f: DepFn[A])(out: f.Out): List[A => f.Out]` - gets a separate `ApplyValues` step for each clause such a type
+depends on. Once the earlier clause is applied, the parameters of the following steps and the result type are resolved
+against the arguments, as the compiler does: a stable argument (a path such as `f` or `Instances.intToString`) is
+substituted for its parameter (`out: f.Out` becomes `out: Instances.intToString.Out`), any other argument is replaced
+by its type (`out: DepFn[Int]#Out` on Scala 2, an approximation of it on Scala 3). So an override built with
+`AnonymousInstance` can forward its own parameters to another instance's method with `fold`.
+
 For effectful traversal, use `foldF` with any effect that has a `DirectStyle` instance (`Either`, `Option`, `Try`, `MIO`, etc.):
 
 ```scala

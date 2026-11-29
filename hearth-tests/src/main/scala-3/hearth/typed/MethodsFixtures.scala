@@ -21,6 +21,10 @@ object MethodsFixtures {
   private def testFoldSubstitutesTypeArgsImpl(using q: Quotes): Expr[Data] =
     new MethodsFixtures(q).testFoldSubstitutesTypeArgs
 
+  inline def testFoldResolvesDependentTypes: Data = ${ testFoldResolvesDependentTypesImpl }
+  private def testFoldResolvesDependentTypesImpl(using q: Quotes): Expr[Data] =
+    new MethodsFixtures(q).testFoldResolvesDependentTypes
+
   inline def testConstructorsExtraction[A]: Data = ${ testConstructorsExtractionImpl[A] }
   private def testConstructorsExtractionImpl[A: Type](using q: Quotes): Expr[Data] =
     new MethodsFixtures(q).testConstructorsExtraction[A]

@@ -193,3 +193,27 @@ object AlgebraWithExtra {
   type FixedString[F[_]] = AlgebraWithExtra[F, String]
   type Witness[A] = Any
 }
+
+/** A type class with a type member, which the methods of [[AlgebraWithDependentTypes]] depend on. */
+trait DepFn[A] {
+  type Out
+  def apply(a: A): Out
+}
+object DepFn {
+  val intToString: DepFn[Int] { type Out = String } = new DepFn[Int] {
+    type Out = String
+    def apply(a: Int): String = s"int:$a"
+  }
+}
+
+/** An algebra whose methods have dependent types: a later parameter or the result mentions an earlier parameter. */
+trait AlgebraWithDependentTypes {
+  def dependent[A](f: DepFn[A])(out: f.Out): List[A => f.Out]
+  def dependentResult[A](f: DepFn[A])(a: A): f.Out
+}
+object AlgebraWithDependentTypes {
+  val impl: AlgebraWithDependentTypes = new AlgebraWithDependentTypes {
+    def dependent[A](f: DepFn[A])(out: f.Out): List[A => f.Out] = List((_: A) => out, (a: A) => f(a))
+    def dependentResult[A](f: DepFn[A])(a: A): f.Out = f(a)
+  }
+}

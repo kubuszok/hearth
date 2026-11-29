@@ -783,6 +783,42 @@ trait Methods { this: MacroCommons =>
         // `returnType` is `None` (it references the method's own type parameters), so this is what makes
         // `knownReturning`/`Result.Returned` known after `ApplyTypes`, instead of falling back to the built tree's type.
         resolveReturnTypeForTypeArgs: UntypedTypeArguments => Option[() => ??]
+    ): Method = buildChain(
+      asUntyped = asUntyped,
+      untypedInstanceType = untypedInstanceType,
+      instanceEvidence = instanceEvidence,
+      expectations = expectations,
+      totalParameters = totalParameters,
+      returnType = returnType,
+      buildExpr = buildExpr,
+      pathDepResolvers = pathDepResolvers,
+      resolveExpectationsForTypeArgs = resolveExpectationsForTypeArgs,
+      resolveReturnTypeForTypeArgs = resolveReturnTypeForTypeArgs,
+      resolveForValueArgs = (_: UntypedTypeArguments, _: UntypedArguments, _: Map[String, ??]) => None
+    )
+
+    // Overload instead of a changed signature: the methods above stay in the bytecode (binary compatibility).
+    private[hearth] def buildChain(
+        asUntyped: UntypedMethod,
+        untypedInstanceType: UntypedType,
+        instanceEvidence: ??,
+        expectations: List[MethodExpectation],
+        totalParameters: Parameters,
+        returnType: Option[() => ??],
+        buildExpr: (Option[UntypedExpr], UntypedTypeArguments, UntypedArguments) => Either[String, UntypedExpr],
+        pathDepResolvers: Map[Int, UntypedArguments => Parameters],
+        resolveExpectationsForTypeArgs: UntypedTypeArguments => List[MethodExpectation],
+        resolveReturnTypeForTypeArgs: UntypedTypeArguments => Option[() => ??],
+        // Given ALL type and value arguments applied so far (and the types of the value arguments, which an argument's
+        // tree does not always carry), the expectations and the return type of a method with a dependent type
+        // (`def m(f: DepFn)(out: f.Out): f.Out`): its later parameter types and its result type mention the arguments
+        // of the earlier clauses. `None` for a method without one; the returned return type is `None` until every
+        // clause is applied.
+        resolveForValueArgs: (
+            UntypedTypeArguments,
+            UntypedArguments,
+            Map[String, ??]
+        ) => Option[(List[MethodExpectation], Option[() => ??])]
     ): Method = {
       val initialState = AppliedState(hadKnownReturning = returnType.isDefined)
 
@@ -792,6 +828,7 @@ trait Methods { this: MacroCommons =>
           accInstance: Option[UntypedExpr],
           accTypeArgs: UntypedTypeArguments,
           accArgs: UntypedArguments,
+          accArgTypes: Map[String, ??],
           appliedState: AppliedState,
           returnType: Option[() => ??],
           argumentErrors: Vector[String]
@@ -842,6 +879,7 @@ trait Methods { this: MacroCommons =>
                     Some(instanceExpr),
                     accTypeArgs,
                     accArgs,
+                    accArgTypes,
                     nextState,
                     returnType,
                     argumentErrors
@@ -868,6 +906,7 @@ trait Methods { this: MacroCommons =>
                     accInstance,
                     allTypeArgs,
                     accArgs,
+                    accArgTypes,
                     nextState,
                     resolvedReturnType,
                     argumentErrors
@@ -888,13 +927,20 @@ trait Methods { this: MacroCommons =>
                   val nextState = appliedState.copy(
                     steps = appliedState.steps :+ AppliedStep.Values(newArgs, paramOrder)
                   )
+                  val nextAccArgTypes = accArgTypes ++ argumentTypes
+                  val (dependentExpectations, dependentReturnType) =
+                    resolveForValueArgs(accTypeArgs, nextAccArgs, nextAccArgTypes) match {
+                      case Some((resolvedExpectations, resolvedReturnType)) =>
+                        (resolvedExpectations, resolvedReturnType.orElse(returnType))
+                      case None => (expectations, returnType)
+                    }
                   val nextExpectations = pathDepResolvers.get(stepIndex + 1) match {
                     case Some(resolver) =>
-                      expectations.updated(
+                      dependentExpectations.updated(
                         stepIndex + 1,
                         MethodExpectation.NeedsValues(resolver(newArgs))
                       )
-                    case None => expectations
+                    case None => dependentExpectations
                   }
                   // `unsafeApply` would splice an argument of the wrong type as is, so the expansion would fail with a
                   // compiler error instead of `build()` returning a `Left`.
@@ -914,15 +960,16 @@ trait Methods { this: MacroCommons =>
                     accInstance,
                     accTypeArgs,
                     nextAccArgs,
+                    nextAccArgTypes,
                     nextState,
-                    returnType,
+                    dependentReturnType,
                     argumentErrors ++ wrongTypes
                   )
                 }
               )(instanceEvidence, appliedState)
           }
 
-      buildFromStep(expectations, 0, None, Map.empty, Map.empty, initialState, returnType, Vector.empty)
+      buildFromStep(expectations, 0, None, Map.empty, Map.empty, Map.empty, initialState, returnType, Vector.empty)
     }
 
     /** Needs an instance expression (the receiver of a non-static, non-constructor method).

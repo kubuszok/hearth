@@ -689,7 +689,18 @@ trait UntypedTypesScala3 extends UntypedTypes { this: MacroCommonsScala3 =>
                 // resolve the return type against this member's own type parameters.
                 val typeParamReprs: List[TypeRepr] = argss.flatten.collect { case t: TypeTree => t.tpe }
                 val flatParams: List[Term] = argss.flatten.collect { case t: Term => t }
-                val returnTpe: TypeRepr = methodResultType(memberType, typeParamReprs)
+                val returnTpe: TypeRepr =
+                  // A result type mentioning a parameter (`def m(f: DepFn): f.Out`) has to mention this member's own
+                  // parameter, which applying the member to its parameters substitutes.
+                  if !isThisTypeTarget && UntypedMethod.dependsOnEarlierParams(memberType) then {
+                    val applied = argss.foldLeft(This(cls).select(newMethodSym): Term) { (fn, clause) =>
+                      clause.collect { case t: TypeTree => t.tpe } match {
+                        case Nil      => fn.appliedToArgs(clause.collect { case t: Term => t })
+                        case typeArgs => fn.appliedToTypes(typeArgs)
+                      }
+                    }
+                    methodResultType(applied.tpe, Nil)
+                  } else methodResultType(memberType, typeParamReprs)
                 Some(
                   ovr.body(selfExpr, flatParams, returnTpe, typeParamReprs, isThisTypeTarget).changeOwner(newMethodSym)
                 )
