@@ -2204,6 +2204,11 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
     * [[DestructuredExpr.findReferences]] finds references to bindings anywhere in the underlying tree, and
     * [[DestructuredExpr.MethodCall.receiver]] reads `implicit class` and `extension` methods alike.
     *
+    * '''Tuples.''' A tuple literal `(a, b)` is a [[DestructuredExpr.MethodCall]] of `apply` on the `Tuple2` companion
+    * [[DestructuredExpr.Singleton]] (with the element types as `AppliedTypes`), the same as `Tuple2(a, b)` - on Scala 2
+    * and, since 0.4.6, on Scala 3. On Scala 3, a tuple of more than 22 elements is `scala.runtime.TupleXXL.apply` with
+    * the elements as one [[DestructuredExpr.Varargs]], typed as the tuple.
+    *
     * '''Recovering a singleton / enum value (the `Type.Ctor` idiom).''' To pull a singleton or (Java/Scala) enum value
     * back out of a destructured expression, collect the [[DestructuredExpr.Singleton]] nodes (its `name` is the module
     * path) or match a node's `tpe` against a `Type.Ctor` extractor. Beware: on Scala 2 the typer WIDENS singleton

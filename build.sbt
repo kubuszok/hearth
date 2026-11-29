@@ -220,9 +220,15 @@ def tierSourceDirs(tiers: String*): Seq[Setting[?]] = {
           for2_13 = Seq(srcDir.resolve(s"$scope/scala-$tier-2").toFile)
         )
     }
+  // The tier rows inherit the settings of the project's LTS row, so its tier directories have to be dropped before
+  // a row adds its own - appending alone would compile `scala-lts*` sources on the Next tier too.
+  val tierDir = "scala-(lts|next-lts|next)(-2|-3)?".r
+  def withoutTierDirs(dirs: Seq[File]): Seq[File] = dirs.filterNot(dir => tierDir.pattern.matcher(dir.getName).matches)
   Seq(
-    Compile / unmanagedSourceDirectories ++= resolveDirs(sourceDirectory.value.toPath, "main", scalaVersion.value),
-    Test / unmanagedSourceDirectories ++= resolveDirs(sourceDirectory.value.toPath, "test", scalaVersion.value)
+    Compile / unmanagedSourceDirectories := withoutTierDirs((Compile / unmanagedSourceDirectories).value) ++
+      resolveDirs(sourceDirectory.value.toPath, "main", scalaVersion.value),
+    Test / unmanagedSourceDirectories := withoutTierDirs((Test / unmanagedSourceDirectories).value) ++
+      resolveDirs(sourceDirectory.value.toPath, "test", scalaVersion.value)
   )
 }
 

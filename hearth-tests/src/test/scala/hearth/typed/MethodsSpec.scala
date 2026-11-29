@@ -55,6 +55,22 @@ final class MethodsSpec extends MacroSuite {
     }
   }
 
+  group("regression: generated apply of a case class companion") {
+
+    test("is listed among the methods of the companion object's type") {
+      MethodsFixtures.testMethodDefaults[examples.methods.CaseWithDefaults.type]("apply") <==> Data.list(
+        Data.map(
+          "name" -> Data("apply"),
+          "arity" -> Data(2),
+          "parameters" -> Data.list(
+            Data.map("name" -> Data("a"), "hasDefault" -> Data(false)),
+            Data.map("name" -> Data("b"), "hasDefault" -> Data(true))
+          )
+        )
+      )
+    }
+  }
+
   group("regression: JavaBean accessor capitalization") {
 
     // The JavaBeans convention requires an UPPER-CASE character after the `get`/`is`/`set` prefix. `getters`/`island`/

@@ -1369,8 +1369,10 @@ trait UntypedMethodsScala3 extends UntypedMethods { this: MacroCommonsScala3 =>
         .filterNot(_.isClassConstructor) // Constructors are handled by `primaryConstructor` and `constructors`
         .filterNot { s =>
           val name = s.name
-          (name == "apply" && s.flags
-            .is(Flags.Synthetic)) || // Generated apply methods that just forward the arguments to the constructor
+          // A generated `apply` only forwards to the constructor, so it is noise among the methods of the CLASS (where
+          // the companion's members are merged in). On the companion object's own type it is a genuine member, though:
+          // what `Tuple2(a, b)` and `(a, b)` call, and what Scala 2 lists there too.
+          (name == "apply" && s.flags.is(Flags.Synthetic) && moduleBySymbol.contains(s)) ||
           name.contains("$default$") || // Default parameters are methods, but we don't want them
           name == "<clinit>" || // Class static initializer is a method, but we don't want it
           isScala2LocalField(s)

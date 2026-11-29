@@ -2395,6 +2395,10 @@ you look methods up by name, `unsortedMethodsNamed` - it converts only the match
 order of a few methods, filter the unsorted list first and sort the rest with `Method.sort(methods)` (or
 `Method.sortBy(values)(toMethod)` for e.g. name-method pairs) - the result is the same as filtering `methods`.
 
+The `apply` the compiler generates in a case class's companion is not listed among the methods of the class (it only
+forwards to the constructor), but it is listed among the methods of the companion object's own type
+(`Type[MyCaseClass.type].methods`) on both Scala 2 and Scala 3 (on Scala 3 since 0.4.6).
+
 ### `Method` Operations
 
 **Metadata**:
@@ -3311,6 +3315,33 @@ param.annotations.foreach { ann =>
 !!! note "Annotation type matching on Scala 2"
     `ann.Underlying =:= Type.of[MyAnnotation]` works reliably on both platforms because `annotationTypes`
     captures the type from the symbol before `c.untypecheck` strips it on Scala 2.
+
+### Tuples
+
+A tuple literal is sugar for a call of the `TupleN` companion's `apply`, so `(a, b)`, `Tuple2(a, b)`,
+`Tuple2.apply(a, b)` and `Tuple2.apply[A, B](a, b)` all parse to the same node on Scala 2 and Scala 3 (on Scala 3
+since 0.4.6 - before, it was `NonDestructurable`):
+
+```
+// (a, "x")
+MethodCall(method=<apply>, applied=[
+  AppliedInstance(Singleton(Tuple2)),
+  AppliedTypes([Int, String]),
+  AppliedValues([ParamRef(a), Literal("x")])
+])
+```
+
+The same holds for the `apply` of any case class companion (`Address(street, city)`). The other forms:
+
+| Form                                           | Parsed as                                                                                           |
+|------------------------------------------------|-----------------------------------------------------------------------------------------------------|
+| `new Tuple2(a, b)`                             | `MethodCall` of the constructor, like any `new`                                                     |
+| `t._1`                                         | `MethodCall` of the accessor - `extractFieldPath` reads it as a field                               |
+| `a -> b`                                       | `MethodCall` of `->` on `Predef.ArrowAssoc(a)` (`receiver` is `a`); on Scala 3.10+, where both are inlined, the same as `(a, b)` |
+| `EmptyTuple` (Scala 3)                         | `Singleton`                                                                                         |
+| a tuple of more than 22 elements (Scala 3)     | `MethodCall` of `scala.runtime.TupleXXL.apply` with all elements as one `Varargs`, typed as the tuple |
+| `a *: t`, `t(0)`, `t.head` (Scala 3)           | these are `inline` methods, so their inlined bodies are parsed (`Block`s calling `scala.runtime.Tuples`) |
+| `(x = a, y = b)` (Scala 3.7+ named tuple)      | the inlined `NamedTuple.build`: a `Block` whose last `val` is the plain tuple `(a, b)`                |
 
 ### Traversal
 

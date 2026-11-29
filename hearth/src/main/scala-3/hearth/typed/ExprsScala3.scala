@@ -5679,6 +5679,16 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
       case Block(Nil, inner)                                 => dstrImpl(inner, lambdaParams)
       case Typed(inner, tpt) if !dstrIsRepeatedParamTpt(tpt) => dstrImpl(inner, lambdaParams)
 
+      // A tuple of more than 22 elements is built as `TupleXXL.apply(elems*)` cast to the tuple type with the
+      // compiler-internal `$asInstanceOf$`, which no type lists among its methods. The cast is not in the source, so we
+      // keep the call it wraps and only give it the tuple type.
+      case TypeApply(cast @ Select(inner, _), List(_)) if dstrIsTypeCast(cast.symbol) =>
+        dstrImpl(inner, lambdaParams) match {
+          case call: DestructuredExpr.MethodCall =>
+            new DestructuredExpr.MethodCall(dstrTpeOf(term), call.method, call.applied, () => term)
+          case other => other
+        }
+
       case Literal(constant) =>
         new DestructuredExpr.Literal(dstrTpeOf(term), dstrExtractConstant(constant), () => term)
 
@@ -5711,6 +5721,13 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
           )
         }
     }
+  }
+
+  // The quotes API does not expose `defn.Any_typeCast`.
+  private def dstrIsTypeCast(symAny: Any): Boolean = {
+    import quotes.reflect.*
+    val sym = symAny.asInstanceOf[Symbol]
+    sym.name == "$asInstanceOf$" && sym.owner == defn.AnyClass
   }
 
   // A reference to an object nested in another object (`Shape.Circle`), a parameterless enum case (`Color.Red`) and
