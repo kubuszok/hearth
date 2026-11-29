@@ -23,6 +23,30 @@ final private class SummoningFixtures(val c: blackbox.Context) extends MacroComm
 
   def summonWithGivenImpl[A: c.WeakTypeTag, G: c.WeakTypeTag](value: c.Expr[G]): c.Expr[A] =
     summonWithGiven[A, G](value)
+
+  def testSummonImplicitIgnoringImpl[A: c.WeakTypeTag, Companion: c.WeakTypeTag](
+      excludedName: c.Expr[String]
+  ): c.Expr[Data] = testSummonImplicitIgnoring[A, Companion](excludedName)
+
+  def summonWithGivenExcludingImpl[A: c.WeakTypeTag, G: c.WeakTypeTag, Companion: c.WeakTypeTag](
+      excludedName: c.Expr[String]
+  )(value: c.Expr[G]): c.Expr[A] = summonWithGivenExcluding[A, G, Companion](excludedName, value)
+
+  def deriveDescribeImpl[A: c.WeakTypeTag]: c.Expr[hearth.examples.summoning.Describe[A]] = deriveDescribe[A]
+
+  def deriveDescribeConstantImpl[A: c.WeakTypeTag]: c.Expr[hearth.examples.summoning.Describe[A]] =
+    deriveDescribeConstant[A]
+}
+
+/** Auto-derivations meant to be imported, so that they are candidates of the nested implicit searches too. */
+object DescribeAuto {
+
+  implicit def derived[A]: hearth.examples.summoning.Describe[A] = macro SummoningFixtures.deriveDescribeImpl[A]
+}
+object DescribeConstantAuto {
+
+  implicit def derived[A]: hearth.examples.summoning.Describe[A] =
+    macro SummoningFixtures.deriveDescribeConstantImpl[A]
 }
 
 object SummoningFixtures {
@@ -39,4 +63,10 @@ object SummoningFixtures {
     macro SummoningFixtures.testSummonImplicitWithExcludedImpl[A, G1, Companion]
 
   def summonWithGiven[A, G](value: G): A = macro SummoningFixtures.summonWithGivenImpl[A, G]
+
+  def testSummonImplicitIgnoring[A, Companion](excludedName: String): Data =
+    macro SummoningFixtures.testSummonImplicitIgnoringImpl[A, Companion]
+
+  def summonWithGivenExcluding[A, G, Companion](excludedName: String)(value: G): A =
+    macro SummoningFixtures.summonWithGivenExcludingImpl[A, G, Companion]
 }

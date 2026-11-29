@@ -119,13 +119,22 @@ trait ExprsScala2 extends Exprs { this: MacroCommonsScala2 =>
       val givenList = givens.toList
       val givenTypes = givenList.toVector.map(offered => UntypedType.fromTyped(using offered.Underlying))
       val excludedSymbols: Set[Symbol] = excluded.map(_.symbol: Symbol).toSet
+      val hiddenNames = ExcludedImplicitsHiding.namesToHide(excluded)
 
+      // The values of the givens stay outside of the block hiding the excluded names, so that they cannot refer to
+      // the hiding vals.
       def block(indices: List[Int], values: List[Tree]): Tree = {
         val definitions = indices.zip(values).map { case (index, value) =>
           q"implicit val ${freshTerm("given")}: ${givenTypes(index)} = $value"
         }
-        val summoned = q"_root_.scala.Predef.implicitly[${Type[A].tpe}]"
+        val hiding = hiddenNames.flatMap(name => List(q"val $name: _root_.scala.Unit = ()", q"val _ = $name"))
+        val implicitlyA = q"_root_.scala.Predef.implicitly[${Type[A].tpe}]"
+        val summoned = if (hiding.isEmpty) implicitlyA else q"{ ..$hiding; $implicitlyA }"
         if (definitions.isEmpty) summoned else q"{ ..$definitions; $summoned }"
+      }
+      def innermost(tree: Tree): Tree = tree match {
+        case Block(_, expr) => innermost(expr)
+        case other          => other
       }
 
       // The indices of the givens that the instance found with `indices` defined uses.
@@ -139,10 +148,10 @@ trait ExprsScala2 extends Exprs { this: MacroCommonsScala2 =>
           }
         typed.flatMap { typedTree =>
           val (definitions, summoned) = typedTree match {
-            case Block(stats, expr) => stats -> expr
-            case expr               => Nil -> expr
+            case Block(stats, expr) if indices.nonEmpty => stats -> expr
+            case expr                                   => Nil -> expr
           }
-          val instance = summoned match {
+          val instance = innermost(summoned) match {
             case Apply(_, List(found)) => found
             case other                 => other
           }
@@ -202,17 +211,20 @@ trait ExprsScala2 extends Exprs { this: MacroCommonsScala2 =>
         )
         // $COVERAGE-ON$
       } { inferImplicitValueIgnoring =>
+        val hiddenNames = ExcludedImplicitsHiding.namesToHide(excluded)
         def search(silent: Boolean): c.Tree =
-          inferImplicitValueIgnoring
-            .invoke(
-              c,
-              /* tp = */ Type[A].tpe,
-              /* silent = */ Boolean.box(silent),
-              /* withMacrosDisabled = */ Boolean.box(false),
-              /* position = */ c.enclosingPosition,
-              /* excluded = */ excluded.map(_.symbol)
-            )
-            .asInstanceOf[c.Tree]
+          if (hiddenNames.isEmpty)
+            inferImplicitValueIgnoring
+              .invoke(
+                c,
+                /* tp = */ Type[A].tpe,
+                /* silent = */ Boolean.box(silent),
+                /* withMacrosDisabled = */ Boolean.box(false),
+                /* position = */ c.enclosingPosition,
+                /* excluded = */ excluded.map(_.symbol)
+              )
+              .asInstanceOf[c.Tree]
+          else ExcludedImplicitsHiding.searchIgnoring(Type[A].tpe, silent, excluded, hiddenNames)
         // Type-checking `implicitly[A]` for the reason, as `summonImplicit` does, would not ignore `excluded` - e.g. it
         // would expand the very macro that excluded itself.
         def failureMessage: Option[String] =
@@ -245,6 +257,80 @@ trait ExprsScala2 extends Exprs { this: MacroCommonsScala2 =>
     private lazy val inferImplicitValueIgnoringOption =
       c.getClass.getMethods.find(_.getName == "inferImplicitValueIgnoring")
     // $COVERAGE-ON$
+
+    /** The compiler ignores the excluded implicits only as the candidate of the searched type: the search for the
+      * implicit parameters of a candidate starts afresh, so an excluded implicit that is imported (or defined locally)
+      * would be found there - a macro excluding itself would expand itself again, without end for a recursive type.
+      * Such an implicit is used only while its name refers to it, so a same-named binding in a scope around the search
+      * hides it at every depth. Only the names whose nearest binding at the expansion site is an excluded implicit are
+      * hidden, so nothing else is.
+      */
+    private object ExcludedImplicitsHiding {
+
+      private val macroContext = c.asInstanceOf[scala.reflect.macros.contexts.Context]
+      private val global: macroContext.universe.type = macroContext.universe
+
+      def namesToHide(excluded: Seq[UntypedMethod]): List[TermName] =
+        if (excluded.isEmpty) Nil
+        else {
+          val excludedSymbols = excluded.map(_.symbol.asInstanceOf[global.Symbol]).toSet
+          val callsite = macroContext.callsiteTyper.context
+          excludedSymbols.toList
+            .map(_.name.toTermName)
+            .distinct
+            .filter { name =>
+              val nearest = callsite.lookupSymbol(name, _ => true).symbol
+              nearest != null && nearest.alternatives.exists(excludedSymbols)
+            }
+            .map(name => TermName(name.toString))
+        }
+
+      /** Like `c.inferImplicitValueIgnoring`, in a scope that binds `hiddenNames` to values that are not implicit. */
+      def searchIgnoring(
+          tpe: c.Type,
+          silent: Boolean,
+          excluded: Seq[UntypedMethod],
+          hiddenNames: List[TermName]
+      ): Tree = {
+        val callsite = macroContext.callsiteTyper.context
+        val hiding = callsite.makeNewScope(callsite.tree, callsite.owner)
+        hiddenNames.foreach { name =>
+          hiding.scope.enter(
+            callsite.owner
+              .newValue(global.TermName(name.toString), callsite.tree.pos)
+              .setInfo(global.definitions.UnitTpe)
+          )
+        }
+        val onError: (global.Position, String) => Unit = (position, message) =>
+          throw scala.reflect.macros.TypecheckException(position, message)
+        inferImplicitIgnoringOption
+          .getOrElse(
+            // $COVERAGE-OFF$
+            hearthRequirementFailed(
+              "Expr.summonImplicitIgnoring on Scala 2 relies on analyzer.inferImplicitIgnoring, available since Scala 2.13.17"
+            )
+            // $COVERAGE-ON$
+          )
+          .invoke(
+            global.analyzer,
+            /* tree = */ global.EmptyTree,
+            /* pt = */ tpe.asInstanceOf[global.Type],
+            /* isView = */ Boolean.box(false),
+            /* context = */ hiding,
+            /* silent = */ Boolean.box(silent),
+            /* withMacrosDisabled = */ Boolean.box(false),
+            /* pos = */ c.enclosingPosition.asInstanceOf[global.Position],
+            /* onError = */ onError,
+            /* ignoredSymbols = */ excluded.map(_.symbol.asInstanceOf[global.Symbol]).toSet
+          )
+          .asInstanceOf[Tree]
+      }
+
+      // $COVERAGE-OFF$
+      private lazy val inferImplicitIgnoringOption =
+        global.analyzer.getClass.getMethods.find(_.getName == "inferImplicitIgnoring")
+      // $COVERAGE-ON$
+    }
 
     override def upcast[A: Type, B: Type](expr: Expr[A]): Expr[B] = {
       assert(
