@@ -297,6 +297,22 @@ These examples show how to write Scala-specific macros with Hearth.
     The Scala 2 extractors exist only in the Scala 2 build and the Scala 3 ones only in the Scala 3 build, so the
     match belongs in a platform-specific source directory.
 
+    The optional Standard Extensions mixin has the same kind of extractor (since 0.4.6), in shared code: `StdExtensions`
+    matches a cake that has `std.StdExtensions` mixed in, keeping what was already known about it, so it nests with the
+    platform extractors:
+
+    ```scala
+    (commons: MacroCommons) match {
+      case MacroCommonsScala3(StdExtensions(std)) => // std: MacroCommons & MacroCommonsScala3 & StdExtensions
+      case StdExtensions(std)                      => // std: MacroCommons & StdExtensions, on either platform
+      case _                                       => // this cake has no Standard Extensions
+    }
+    ```
+
+    It is useful when code receives a `MacroCommons` from a cake it does not control - e.g. a `MacroExtension` of a
+    library whose cake may or may not mix in `StdExtensions`. A cake that extends `StdExtensions` itself (as
+    `MacroCommonsScala2`/`MacroCommonsScala3` do) does not need it.
+
 ## Library conventions
 
 Inside a shared-logic trait (`MacroCommons`) we work with abstract types and abstract methods:

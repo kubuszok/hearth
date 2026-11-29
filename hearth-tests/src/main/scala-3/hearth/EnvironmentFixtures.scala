@@ -18,7 +18,15 @@ final private class EnvironmentFixtures(q: Quotes) extends MacroCommonsScala3(us
           case MacroCommonsScala3(platformCommons) => Data(platformCommons.quotes.reflect ne null)
           case _                                   => Data(false)
         }),
-        "not commons" -> Data(MacroCommonsScala3.unapply(notCommons).isDefined)
+        "not commons" -> Data(MacroCommonsScala3.unapply(notCommons).isDefined),
+        "std extensions" -> matches(std.StdExtensions.unapply(commons)),
+        "nested in platform" -> (commons match {
+          case MacroCommonsScala3(std.StdExtensions(withStd)) =>
+            val typed: MacroCommons & MacroCommonsScala3 & std.StdExtensions = withStd
+            Data(typed.IsCollection ne null)
+          case _ => Data(false)
+        }),
+        "std extensions of not commons" -> Data(std.StdExtensions.unapply(notCommons).isDefined)
       )
     )
   }

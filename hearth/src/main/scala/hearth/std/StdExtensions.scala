@@ -6,6 +6,33 @@ import hearth.typed.ImportedCrossTypeImplicit
 
 import scala.collection.immutable.ListMap
 
+/** Matches a [[MacroCommons]] (or any other value) that has [[StdExtensions]] mixed in, so that code which only has a
+  * `MacroCommons` (e.g. a [[MacroExtension]] of a library's own cake) can use the Standard Extensions when they are
+  * available.
+  *
+  * It keeps everything already known about the value, so it nests with the platform extractors:
+  *
+  * {{{
+  * (commons: MacroCommons) match {
+  *   case MacroCommonsScala3(StdExtensions(std)) => // std: MacroCommons & MacroCommonsScala3 & StdExtensions
+  *   case StdExtensions(std)                      => // std: MacroCommons & StdExtensions
+  *   case _                                       => // no Standard Extensions in this cake
+  * }
+  * }}}
+  *
+  * Not needed when a macro's cake already extends [[StdExtensions]] (as `MacroCommonsScala2`/`MacroCommonsScala3` do) -
+  * then its type says so.
+  *
+  * @since 0.4.6
+  */
+object StdExtensions {
+
+  def unapply[A](commons: A): Option[A with StdExtensions] = commons match {
+    case withStdExtensions: StdExtensions => Some(withStdExtensions.asInstanceOf[A with StdExtensions])
+    case _                                => None
+  }
+}
+
 trait StdExtensions { this: MacroCommons =>
 
   // Cached across all shape companions of one cake: on Scala 3 each `Type.of[X]` call unpickles a quoted type
