@@ -104,6 +104,13 @@ final private class AnonymousInstanceFixtures(val c: blackbox.Context)
   def testAnonymousInstanceTypeConstructorMemberFromSourceImpl
       : c.Expr[hearth.examples.anonymous_instances.AlgWithAbstractTypeClass[List] => String] =
     testAnonymousInstanceTypeConstructorMemberFromSource
+
+  def testAnonymousInstanceOverriddenParametersImpl[A: c.WeakTypeTag]: c.Expr[Data] =
+    testAnonymousInstanceOverriddenParameters[A]
+
+  def testAnonymousInstanceAliasTypeConstructorImpl: c.Expr[
+    hearth.examples.anonymous_instances.AlgWithTypeMember[hearth.examples.anonymous_instances.ErasedWitness.W] => String
+  ] = testAnonymousInstanceAliasTypeConstructor
 }
 
 object AnonymousInstanceFixtures {
@@ -212,4 +219,12 @@ object AnonymousInstanceFixtures {
   def testAnonymousInstanceTypeConstructorMemberFromSource
       : hearth.examples.anonymous_instances.AlgWithAbstractTypeClass[List] => String =
     macro AnonymousInstanceFixtures.testAnonymousInstanceTypeConstructorMemberFromSourceImpl
+
+  def testAnonymousInstanceOverriddenParameters[A]: Data =
+    macro AnonymousInstanceFixtures.testAnonymousInstanceOverriddenParametersImpl[A]
+
+  def testAnonymousInstanceAliasTypeConstructor: hearth.examples.anonymous_instances.AlgWithTypeMember[
+    hearth.examples.anonymous_instances.ErasedWitness.W
+  ] => String =
+    macro AnonymousInstanceFixtures.testAnonymousInstanceAliasTypeConstructorImpl
 }

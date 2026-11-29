@@ -439,17 +439,26 @@ trait UntypedTypesScala2 extends UntypedTypes { this: MacroCommonsScala2 =>
         case _             => false
       }
       def mentionsParentThis(tpe: UntypedType): Boolean = tpe.exists(isParentThis)
-      def typeConstructorTree(tpe: UntypedType): Tree = {
-        val typeConstructor = tpe.typeConstructor
-        val sym = typeConstructor.typeSymbol
-        if (sym.isClass && sym.isStatic) c.internal.gen.mkAttributedRef(sym) else TypeTree(typeConstructor)
+      // `tpe.typeConstructor.typeSymbol` would dealias an alias constructor (`type W[A] = Any` gives `Any`), so the
+      // symbol is taken from the `TypeRef` itself. An alias that cannot be referred to statically is applied first.
+      def isStaticTypeConstructor(typeSym: Symbol): Boolean =
+        typeSym.isStatic && (typeSym.isClass || (typeSym.isType && typeSym.asType.isAliasType))
+      def typeConstructorTree(tpe: UntypedType): Tree = tpe match {
+        case TypeRef(_, typeSym, _) if isStaticTypeConstructor(typeSym) => c.internal.gen.mkAttributedRef(typeSym)
+        case _                                                          => TypeTree(tpe.typeConstructor)
+      }
+      def isNonStaticAlias(tpe: UntypedType): Boolean = tpe match {
+        case TypeRef(_, typeSym, _) =>
+          typeSym.isType && typeSym.asType.isAliasType && !typeSym.isStatic && (tpe.dealias ne tpe)
+        case _ => false
       }
       def typeTreeInNewInstance(tpe: UntypedType): Tree = tpe match {
         case TypeRef(prefix, typeSym, args) if isParentThis(prefix) =>
           val inner = Select(This(typeNames.EMPTY), typeSym.name.toTypeName)
           if (args.isEmpty) inner else AppliedTypeTree(inner, args.map(typeTreeInNewInstance))
         case TypeRef(_, _, args) if args.nonEmpty && mentionsParentThis(tpe) =>
-          AppliedTypeTree(typeConstructorTree(tpe), args.map(typeTreeInNewInstance))
+          if (isNonStaticAlias(tpe)) typeTreeInNewInstance(tpe.dealias)
+          else AppliedTypeTree(typeConstructorTree(tpe), args.map(typeTreeInNewInstance))
         case _ => TypeTree(tpe)
       }
 
@@ -564,7 +573,8 @@ trait UntypedTypesScala2 extends UntypedTypes { this: MacroCommonsScala2 =>
             val ref = Ident(typeSym.name.toTypeName)
             if (args.isEmpty) ref else AppliedTypeTree(ref, args.map(loop))
           case TypeRef(_, _, args) if args.nonEmpty && mentionsTypeParams(tpe) =>
-            AppliedTypeTree(typeConstructorTree(tpe), args.map(loop))
+            if (isNonStaticAlias(tpe)) loop(tpe.dealias)
+            else AppliedTypeTree(typeConstructorTree(tpe), args.map(loop))
           case _ => TypeTree(tpe)
         }
         loop(rhs)

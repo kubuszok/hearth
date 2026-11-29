@@ -655,6 +655,20 @@ final class AnonymousInstanceSpec extends MacroSuite {
           testAnonymousInstanceTypeConstructorMemberFromSource(AlgWithAbstractTypeClass.ofOrdering) <==> "constructed"
         }
 
+        test("a type member applied to an alias type constructor that is not a class is kept in the signature") {
+          testAnonymousInstanceAliasTypeConstructor(examples.anonymous_instances.ErasedWitness.typeMemberAlg) <==>
+            "aa|bbb"
+        }
+
+        test("parameters whose type is an abstract type-constructor member are listed") {
+          testAnonymousInstanceOverriddenParameters[
+            examples.anonymous_instances.AlgWithTypeClassMemberAndOrdering[Option]
+          ] <==> Data.map(
+            "a" -> Data("(t)(evidence)"),
+            "b" -> Data("(t)(evidence)")
+          )
+        }
+
         test("an abstract type member without a definition is reported") {
           testAnonymousInstanceConstruct[AlgWithTypeMember[Option]] <==>
             "errors: Missing definition of abstract type member: T (declared in " +

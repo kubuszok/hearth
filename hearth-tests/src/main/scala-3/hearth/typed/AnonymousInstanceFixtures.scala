@@ -210,4 +210,20 @@ object AnonymousInstanceFixtures {
       q: Quotes
   ): Expr[hearth.examples.anonymous_instances.AlgWithAbstractTypeClass[List] => String] =
     new AnonymousInstanceFixtures(q).testAnonymousInstanceTypeConstructorMemberFromSource
+
+  inline def testAnonymousInstanceOverriddenParameters[A]: Data = ${
+    testAnonymousInstanceOverriddenParametersImpl[A]
+  }
+  private def testAnonymousInstanceOverriddenParametersImpl[A: Type](using q: Quotes): Expr[Data] =
+    new AnonymousInstanceFixtures(q).testAnonymousInstanceOverriddenParameters[A]
+
+  inline def testAnonymousInstanceAliasTypeConstructor: hearth.examples.anonymous_instances.AlgWithTypeMember[
+    hearth.examples.anonymous_instances.ErasedWitness.W
+  ] => String = ${ testAnonymousInstanceAliasTypeConstructorImpl }
+  private def testAnonymousInstanceAliasTypeConstructorImpl(using
+      q: Quotes
+  ): Expr[
+    hearth.examples.anonymous_instances.AlgWithTypeMember[hearth.examples.anonymous_instances.ErasedWitness.W] => String
+  ] =
+    new AnonymousInstanceFixtures(q).testAnonymousInstanceAliasTypeConstructor
 }
