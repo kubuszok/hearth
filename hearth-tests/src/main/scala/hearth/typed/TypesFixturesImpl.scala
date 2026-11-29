@@ -80,6 +80,21 @@ trait TypesFixturesImpl { this: MacroCommons =>
     Expr(Data.map("annotations" -> Data.list(results*)))
   }
 
+  def testAvailability[A: Type]: Expr[Data] = Expr(
+    Data.map(
+      "Everywhere" -> Data(Type[A].isAvailable(Everywhere)),
+      "AtCallSite" -> Data(Type[A].isAvailable(AtCallSite)),
+      "Anywhere" -> Data(Type[A].isAvailable(Anywhere))
+    )
+  )
+
+  /** Methods whose names end with `Def`, so that the inherited ones (`toString`, `clone`, ...) stay out. */
+  def testMethodsAvailableAtCallSite[A: Type]: Expr[Data] = Expr(
+    Data.map(Type[A].methods.collect {
+      case method if method.name.endsWith("Def") => method.name -> Data(method.isAvailable(AtCallSite))
+    }*)
+  )
+
   def testFlags[A: Type]: Expr[Data] = Expr(
     Data.map(
       "Type.isPrimitive" -> Data(Type[A].isPrimitive),

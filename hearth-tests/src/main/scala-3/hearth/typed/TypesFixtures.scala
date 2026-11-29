@@ -137,6 +137,13 @@ object TypesFixtures {
   private def testAnnotationTypeComparisonImpl[A: Type](using q: Quotes): Expr[Data] =
     new TypesFixtures(q).testAnnotationTypeComparison[A]
 
+  inline def testMethodsAvailableAtCallSite[A]: Data = ${ testMethodsAvailableAtCallSiteImpl[A] }
+  private def testMethodsAvailableAtCallSiteImpl[A: Type](using q: Quotes): Expr[Data] =
+    new TypesFixtures(q).testMethodsAvailableAtCallSite[A]
+
+  inline def testAvailability[A]: Data = ${ testAvailabilityImpl[A] }
+  private def testAvailabilityImpl[A: Type](using q: Quotes): Expr[Data] = new TypesFixtures(q).testAvailability[A]
+
   inline def testFlags[A]: Data = ${ testFlagsImpl[A] }
   private def testFlagsImpl[A: Type](using q: Quotes): Expr[Data] = new TypesFixtures(q).testFlags[A]
 

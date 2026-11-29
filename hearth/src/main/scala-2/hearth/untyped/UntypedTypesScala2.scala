@@ -129,17 +129,44 @@ trait UntypedTypesScala2 extends UntypedTypes { this: MacroCommonsScala2 =>
 
         def privateWithin: Option[Symbol] = Option(symbol.privateWithin).filterNot(_ == NoSymbol)
 
+        def enclosings = Iterator.iterate(enclosing)(_.owner).takeWhile(_ != NoSymbol)
+
+        // `private` (and `protected`) members can be referred to from anywhere inside the owner - its methods, vals and
+        // nested definitions, which is what the enclosing owner usually is - and from the owner's companion.
+        def withItsCompanions(sym: Symbol): Set[Symbol] = {
+          val companions =
+            if (sym.isModuleClass) {
+              val module = sym.asClass.module
+              List(module, module.companion)
+            } else if (sym.isModule) List(sym.asModule.moduleClass, sym.companion)
+            else if (sym.isClass) {
+              val module = sym.companion
+              List(module, if (module == NoSymbol) NoSymbol else module.asModule.moduleClass)
+            } else Nil
+          (sym :: companions).filter(_ != NoSymbol).toSet
+        }
+        def isInsideOwnerOrItsCompanion: Boolean = {
+          val candidates = withItsCompanions(owner)
+          enclosings.exists(candidates)
+        }
+
         def isPublic: Boolean = symbol.isPublic
-        def isPrivateButInTheSameClass: Boolean = symbol.isPrivate && enclosing == owner
-        def isProtectedButInTheSameClass: Boolean =
-          symbol.isProtected && enclosing.isClass && enclosing.asClass.toType <:< owner.asClass.toType
+        // `private[this]` is treated like `private`, as on Scala 3, which infers it for plain `private` definitions.
+        // `protected` is not extended to subclasses: there a member can be selected only on a value of the subclass'
+        // type, and we do not know which value the macro will select it on.
+        def isPrivateButInTheSameClass: Boolean = symbol.isPrivate && isInsideOwnerOrItsCompanion
+        def isProtectedButInTheSameClass: Boolean = symbol.isProtected && isInsideOwnerOrItsCompanion
         def isPrivateWithinButInTheRightPlace: Boolean = privateWithin.exists { pw =>
           def isPackagePrivateButInTheRightPackage: Boolean = pw.isPackage && {
             val en = enclosing.fullName.toString
             val pn = pw.fullName.toString
             en == pn || en.startsWith(pn + ".")
           }
-          isPackagePrivateButInTheRightPackage
+          def isClassPrivateButInsideTheClass: Boolean = !pw.isPackage && {
+            val qualifiers = withItsCompanions(pw)
+            enclosings.exists(qualifiers)
+          }
+          isPackagePrivateButInTheRightPackage || isClassPrivateButInsideTheClass
         }
 
         scope match {
