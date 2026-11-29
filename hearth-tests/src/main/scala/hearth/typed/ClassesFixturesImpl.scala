@@ -172,6 +172,20 @@ trait ClassesFixturesImpl { this: MacroCommons =>
     }
   }
 
+  /** The names of the case fields available at the call site, in the order `caseFieldValuesAt` returns them. */
+  def testCaseClassCaseFieldNamesInOrder[A: Type](expr: Expr[A]): Expr[String] = Expr {
+    CaseClass.parse[A].toOption.fold("<no case class>") { caseClass =>
+      caseClass.caseFieldValuesAt(expr, visibility = AtCallSite).keys.mkString("(", ", ", ")")
+    }
+  }
+
+  /** The names of all case fields, in the order `caseFieldValuesAt` returns them. */
+  def testCaseClassAllCaseFieldNamesInOrder[A: Type](expr: Expr[A]): Expr[String] = Expr {
+    CaseClass.parse[A].toOption.fold("<no case class>") { caseClass =>
+      caseClass.caseFieldValuesAt(expr, visibility = Anywhere).keys.mkString("(", ", ", ")")
+    }
+  }
+
   def testCaseClassCaseFieldValuesAtCallSite[A: Type](expr: Expr[A]): Expr[String] = Expr {
     CaseClass.parse[A].toOption.fold("<no case class>") { caseClass =>
       caseClass

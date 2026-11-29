@@ -27,6 +27,18 @@ object ClassesFixtures {
   private def testCaseClassCaseFieldValuesAtImpl[A: Type](expr: Expr[A])(using q: Quotes): Expr[String] =
     new ClassesFixtures(q).testCaseClassCaseFieldValuesAt[A](expr)
 
+  inline def testCaseClassCaseFieldNamesInOrder[A](inline expr: A): String = ${
+    testCaseClassCaseFieldNamesInOrderImpl[A]('expr)
+  }
+  private def testCaseClassCaseFieldNamesInOrderImpl[A: Type](expr: Expr[A])(using q: Quotes): Expr[String] =
+    new ClassesFixtures(q).testCaseClassCaseFieldNamesInOrder[A](expr)
+
+  inline def testCaseClassAllCaseFieldNamesInOrder[A](inline expr: A): String = ${
+    testCaseClassAllCaseFieldNamesInOrderImpl[A]('expr)
+  }
+  private def testCaseClassAllCaseFieldNamesInOrderImpl[A: Type](expr: Expr[A])(using q: Quotes): Expr[String] =
+    new ClassesFixtures(q).testCaseClassAllCaseFieldNamesInOrder[A](expr)
+
   inline def testCaseClassCaseFieldValuesAtCallSite[A](inline expr: A): String = ${
     testCaseClassCaseFieldValuesAtCallSiteImpl[A]('expr)
   }

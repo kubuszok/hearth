@@ -716,6 +716,8 @@ trait UntypedMethodsScala2 extends UntypedMethods { this: MacroCommonsScala2 =>
         }
         .getOrElse((classMembers, classDeclared, Map.empty[Symbol, UntypedExpr]))
 
+      val syntheticCaseAccessorName = "(.+)\\$access\\$\\d+".r
+
       val constructorArguments: Map[String, Int] = (for {
         symbol <- List(instanceTpe.typeSymbol)
         if symbol.isClass
@@ -740,7 +742,13 @@ trait UntypedMethodsScala2 extends UntypedMethods { this: MacroCommonsScala2 =>
           name == "<clinit>"
         }
         .flatMap { s =>
-          val fieldNames = Set(symbolName(s), symbolName(s) + "_=")
+          // The case accessor of a non-public constructor field `b` is the public synthetic `b$access$1`, which has to
+          // take the field's place among the constructor arguments.
+          val name = symbolName(s) match {
+            case syntheticCaseAccessorName(fieldName) if s.isMethod && s.asMethod.isCaseAccessor => fieldName
+            case other                                                                           => other
+          }
+          val fieldNames = Set(name, name + "_=")
           val module = moduleBySymbol.get(s)
           parseOption(
             isDeclared = declared(s) && !methodsConsideredSynthetic(s),
