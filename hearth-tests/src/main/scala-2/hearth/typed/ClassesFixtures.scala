@@ -19,6 +19,12 @@ final private class ClassesFixtures(val c: blackbox.Context) extends MacroCommon
   def testCaseClassCaseFieldValuesAtImpl[A: c.WeakTypeTag](expr: c.Expr[A]): c.Expr[String] =
     testCaseClassCaseFieldValuesAt[A](expr)
 
+  def testCaseClassCaseFieldNamesInOrderImpl[A: c.WeakTypeTag](expr: c.Expr[A]): c.Expr[String] =
+    testCaseClassCaseFieldNamesInOrder[A](expr)
+
+  def testCaseClassAllCaseFieldNamesInOrderImpl[A: c.WeakTypeTag](expr: c.Expr[A]): c.Expr[String] =
+    testCaseClassAllCaseFieldNamesInOrder[A](expr)
+
   def testCaseClassCaseFieldValuesAtCallSiteImpl[A: c.WeakTypeTag](expr: c.Expr[A]): c.Expr[String] =
     testCaseClassCaseFieldValuesAtCallSite[A](expr)
 
@@ -124,6 +130,12 @@ object ClassesFixtures {
     macro ClassesFixtures.testSingletonExprImpl[A]
 
   def testCaseClassCaseFieldValuesAt[A](expr: A): String = macro ClassesFixtures.testCaseClassCaseFieldValuesAtImpl[A]
+
+  def testCaseClassCaseFieldNamesInOrder[A](expr: A): String =
+    macro ClassesFixtures.testCaseClassCaseFieldNamesInOrderImpl[A]
+
+  def testCaseClassAllCaseFieldNamesInOrder[A](expr: A): String =
+    macro ClassesFixtures.testCaseClassAllCaseFieldNamesInOrderImpl[A]
 
   def testCaseClassCaseFieldValuesAtCallSite[A](expr: A): String =
     macro ClassesFixtures.testCaseClassCaseFieldValuesAtCallSiteImpl[A]
