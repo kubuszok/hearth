@@ -210,7 +210,7 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
       * @param givens
       *   the types of the implicit values to search with
       * @param excluded
-      *   implicit definitions (as [[UntypedMethod]]s) to omit from the implicit search
+      *   implicit definitions (as `UntypedMethod`s) to omit from the implicit search
       * @return
       *   the found instance (with the givens it uses), or the failure as [[summonImplicit]] reports it (never
       *   [[SummoningResult.Found]])
