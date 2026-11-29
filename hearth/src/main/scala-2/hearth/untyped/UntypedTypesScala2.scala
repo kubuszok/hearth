@@ -701,6 +701,46 @@ trait UntypedTypesScala2 extends UntypedTypes { this: MacroCommonsScala2 =>
     override def applyTypeArgs(untyped: UntypedType, args: List[UntypedType]): UntypedType =
       appliedType(widenSingletons(untyped).typeConstructor, args)
 
+    override def lambdaOver(body: UntypedType, params: List[UntypedType]): Either[String, UntypedType] = {
+      val symbols = params.map { param =>
+        param.dealias match {
+          case TypeRef(_, symbol, Nil) if symbol.isType => Right(symbol)
+          case _ => Left(s"${plainPrint(param)} is not a named type without type arguments")
+        }
+      }
+      symbols.collectFirst { case Left(error) => error } match {
+        case Some(error)                                    => Left(error)
+        case None if params.isEmpty                         => Left("no types to abstract over were given")
+        case None if symbols.distinct.sizeIs < symbols.size =>
+          Left(s"types to abstract over are not distinct: ${params.map(plainPrint).mkString(", ")}")
+        case None =>
+          val paramSymbols = symbols.collect { case Right(symbol) => symbol }
+          val anyKind = c.internal.typeBounds(definitions.NothingTpe, definitions.AnyTpe)
+          val lambdaParams = paramSymbols.map { symbol =>
+            val lambdaParam =
+              c.internal.newTypeSymbol(NoSymbol, symbol.name.toTypeName, NoPosition, Flag.PARAM | Flag.DEFERRED)
+            val typeParams = symbol.asType.typeParams.indices.toList.map { i =>
+              val typeParam =
+                c.internal.newTypeSymbol(lambdaParam, TypeName(s"X$i"), NoPosition, Flag.PARAM | Flag.DEFERRED)
+              c.internal.setInfo(typeParam, anyKind)
+            }
+            c.internal.setInfo(
+              lambdaParam,
+              if (typeParams.isEmpty) anyKind else c.internal.polyType(typeParams, anyKind)
+            )
+          }
+          val replacements = paramSymbols.zip(lambdaParams).toMap
+          // `substSym` would keep the prefix of the replaced reference (`pkg.Marker` -> `pkg.F`), which is not a valid
+          // reference to a lambda parameter.
+          val substituted = body.map {
+            case TypeRef(_, symbol, args) if replacements.contains(symbol) =>
+              c.internal.typeRef(NoPrefix, replacements(symbol), args)
+            case other => other
+          }
+          Right(c.internal.polyType(lambdaParams, substituted))
+      }
+    }
+
     override def sameTypeConstructorAs(a: UntypedType, b: UntypedType): Boolean =
       typeConstructor(a).typeSymbol == typeConstructor(b).typeSymbol
 

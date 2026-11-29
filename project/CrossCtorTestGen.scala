@@ -1346,7 +1346,7 @@ object CrossCtorTestGen {
         |          "unapplyIsDefined" -> Data("true"),
         |          "asUntyped" -> Data(
         |            if (isScala3)
-        |              "hearth.examples.kinds.HigherKinded1[F >: scala.Nothing <: [_$1 >: scala.Nothing <: scala.Any] => scala.Any] => hearth.examples.kinds.HigherKinded1[F]"
+        |              "[F[_]] =>> hearth.examples.kinds.HigherKinded1[F]"
         |            else "hearth.examples.kinds.HigherKinded1"
         |          )
         |        )
@@ -1453,44 +1453,38 @@ object CrossCtorTestGen {
     sb.toString
   }
 
-  /** Generates "_$1 >: scala.Nothing <: scala.Any, _$2 >: ..." for count params. */
-  private def scala3SetBoundParams(count: Int): String =
-    (1 to count).map(i => s"_$$$i >: scala.Nothing <: scala.Any").mkString(", ")
-
   /** Generates "_$1, _$2, ..." for count params. */
   private def scala3SetArgs(count: Int): String =
     (1 to count).map(i => s"_$$$i").mkString(", ")
 
-  /** Generates Scala 3 setA untyped string: FQN[_$1 >: ..., _$2 >: ...] => FQN[java.lang.String, _$1, _$2] */
+  /** Generates Scala 3 setA untyped string: [_$1, _$2] =>> FQN[java.lang.String, _$1, _$2] */
   private def scala3SetAUntyped(n: Int): String = {
     val fqn = scala3Fqn(n)
     val remaining = n - 1
-    val params = scala3SetBoundParams(remaining)
     val resultArgs = "java.lang.String, " + scala3SetArgs(remaining)
-    s"$fqn[$params] => $fqn[$resultArgs]"
+    s"[${scala3SetArgs(remaining)}] =>> $fqn[$resultArgs]"
   }
 
   /** Generates Scala 3 setLast untyped string. */
   private def scala3SetLastUntyped(n: Int): String = {
     val fqn = scala3Fqn(n)
     val remaining = n - 1
-    val params = scala3SetBoundParams(remaining)
     val resultArgs = scala3SetArgs(remaining) + ", scala.Int"
-    s"$fqn[$params] => $fqn[$resultArgs]"
+    s"[${scala3SetArgs(remaining)}] =>> $fqn[$resultArgs]"
   }
 
-  /** Generates Scala 2 setA untyped string: "({type λ[remaining params] = FQN})#λ" */
+  /** Generates Scala 2 setA untyped string: "[remaining params] =>> FQN" */
   private def scala2SetAUntyped(n: Int): String = {
     val fqn = scala2Fqn(n)
     val remaining = ArityGen.params(n).drop(1).mkString(", ")
-    s"({type λ[$remaining] = $fqn})#λ"
+    s"[$remaining] =>> $fqn"
   }
 
   /** Generates Scala 2 setLast untyped string. */
   private def scala2SetLastUntyped(n: Int): String = {
     val fqn = scala2Fqn(n)
     val remaining = ArityGen.params(n).dropRight(1).mkString(", ")
-    s"({type λ[$remaining] = $fqn})#λ"
+    s"[$remaining] =>> $fqn"
   }
 
   private def genSpecCtorSetAsUntyped(maxArity: Int): String = {
@@ -1823,7 +1817,6 @@ object CrossCtorTestGen {
   private def scala3SetMiddleUntyped(n: Int, setIdx: Int): String = {
     val fqn = scala3Fqn(n)
     val remaining = n - 1
-    val params = scala3SetBoundParams(remaining)
     // Build the result args: params are _$1.._$(remaining), with scala.Int inserted at setIdx
     val resultArgs = {
       var dollIdx = 0
@@ -1835,14 +1828,14 @@ object CrossCtorTestGen {
         }
       }.mkString(", ")
     }
-    s"$fqn[$params] => $fqn[$resultArgs]"
+    s"[${scala3SetArgs(remaining)}] =>> $fqn[$resultArgs]"
   }
 
   /** Generates Scala 2 middle setter untyped string for arity n, setting param at position setIdx (0-based). */
   private def scala2SetMiddleUntyped(n: Int, setIdx: Int): String = {
     val fqn = scala2Fqn(n)
     val remaining = (0 until n).filter(_ != setIdx).map(i => ArityGen.paramName(i)).mkString(", ")
-    s"({type λ[$remaining] = $fqn})#λ"
+    s"[$remaining] =>> $fqn"
   }
 
   private def genSpecCtorContextBound(maxArity: Int): String = {

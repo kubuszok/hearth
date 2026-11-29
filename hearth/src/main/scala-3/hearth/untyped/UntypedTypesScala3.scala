@@ -1254,6 +1254,65 @@ trait UntypedTypesScala3 extends UntypedTypes { this: MacroCommonsScala3 =>
       // producing a malformed `F[Any, ?][Int, String]`. This matches Scala 2's `appliedType(typeConstructor, args)`.
       typeConstructor(untyped).appliedTo(args)
 
+    override def lambdaOver(body: UntypedType, params: List[UntypedType]): Either[String, UntypedType] = {
+      def isNamedType(ref: TypeRef): Boolean = !ref.typeSymbol.isNoSymbol && ref.typeSymbol.isType
+      val symbols = params.map { param =>
+        param.dealias match {
+          case ref: TypeRef if isNamedType(ref) => Right(ref.typeSymbol)
+          // A type constructor (`TypeRepr.of[F]`, `Type.Ctor1.of[F].asUntyped`) is represented by its eta-expansion.
+          case tl: TypeLambda =>
+            tl.resType match {
+              case AppliedType(ref: TypeRef, args)
+                  if isNamedType(ref) && args == tl.paramNames.indices.map(tl.param).toList =>
+                Right(ref.typeSymbol)
+              case _ => Left(s"${plainPrint(param)} is not a named type without type arguments")
+            }
+          case _ => Left(s"${plainPrint(param)} is not a named type without type arguments")
+        }
+      }
+      symbols.collectFirst { case Left(error) => error } match {
+        case Some(error)                                    => Left(error)
+        case None if params.isEmpty                         => Left("no types to abstract over were given")
+        case None if symbols.distinct.sizeIs < symbols.size =>
+          Left(s"types to abstract over are not distinct: ${params.map(plainPrint).mkString(", ")}")
+        case None =>
+          val paramSymbols = symbols.collect { case Right(symbol) => symbol }
+          val anyKind = TypeBounds(TypeRepr.of[Nothing], TypeRepr.of[Any])
+          def kindBounds(typeParamCount: Int): TypeBounds =
+            if typeParamCount == 0 then anyKind
+            else
+              TypeBounds(
+                TypeRepr.of[Nothing],
+                TypeLambda(
+                  List.tabulate(typeParamCount)(i => s"X$i"),
+                  _ => List.fill(typeParamCount)(anyKind),
+                  _ => TypeRepr.of[Any]
+                )
+              )
+          Right(
+            TypeLambda(
+              paramSymbols.map(_.name),
+              _ => paramSymbols.map(symbol => kindBounds(typeParamCount(symbol))),
+              lambda => body.substituteTypes(paramSymbols, paramSymbols.indices.map(lambda.param).toList)
+            )
+          )
+      }
+    }
+
+    // `Symbol.info` (which would give the kind of any type symbol) is experimental on Scala 3.3, so the kind is read
+    // from the class' type parameters or from the abstract type's bounds as seen from its owner.
+    private def typeParamCount(symbol: Symbol): Int =
+      if symbol.isClassDef then symbol.declaredTypes.count(_.isTypeParam)
+      else
+        scala.util
+          .Try(symbol.owner.typeRef.memberType(symbol))
+          .toOption
+          .collect {
+            case TypeBounds(_, hi: TypeLambda) => hi.paramNames.size
+            case alias: TypeLambda             => alias.paramNames.size
+          }
+          .getOrElse(0)
+
     override def sameTypeConstructorAs(a: UntypedType, b: UntypedType): Boolean =
       typeConstructor(a).typeSymbol == typeConstructor(b).typeSymbol
 
