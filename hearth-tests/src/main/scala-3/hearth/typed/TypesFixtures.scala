@@ -210,6 +210,24 @@ object TypesFixtures {
   private def testCtorK1FromDiscoveredPartsImpl[A: Type](using q: Quotes): Expr[Data] =
     new TypesFixtures(q).testCtorK1FromDiscoveredParts[A]
 
+  inline def testLambdaOverTypeConstructor[A, AppliedToOption]: Data =
+    ${ testLambdaOverTypeConstructorImpl[A, AppliedToOption] }
+  private def testLambdaOverTypeConstructorImpl[A: Type, AppliedToOption: Type](using q: Quotes): Expr[Data] =
+    new TypesFixtures(q).testLambdaOverTypeConstructor[A, AppliedToOption]
+
+  inline def testLambdaOverProperType[A, AppliedToInt]: Data = ${ testLambdaOverProperTypeImpl[A, AppliedToInt] }
+  private def testLambdaOverProperTypeImpl[A: Type, AppliedToInt: Type](using q: Quotes): Expr[Data] =
+    new TypesFixtures(q).testLambdaOverProperType[A, AppliedToInt]
+
+  inline def testLambdaOverTwoTypes[A, AppliedToIntString]: Data =
+    ${ testLambdaOverTwoTypesImpl[A, AppliedToIntString] }
+  private def testLambdaOverTwoTypesImpl[A: Type, AppliedToIntString: Type](using q: Quotes): Expr[Data] =
+    new TypesFixtures(q).testLambdaOverTwoTypes[A, AppliedToIntString]
+
+  inline def testLambdaOverInvalidParams: Data = ${ testLambdaOverInvalidParamsImpl }
+  private def testLambdaOverInvalidParamsImpl(using q: Quotes): Expr[Data] =
+    new TypesFixtures(q).testLambdaOverInvalidParams
+
   inline def testTypeConstructorPrimitives[A]: Data = ${ testTypeConstructorPrimitivesImpl[A] }
   private def testTypeConstructorPrimitivesImpl[A: Type](using q: Quotes): Expr[Data] =
     new TypesFixtures(q).testTypeConstructorPrimitives[A]

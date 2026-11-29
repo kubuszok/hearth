@@ -56,6 +56,17 @@ final private class TypesFixtures(val c: blackbox.Context) extends MacroCommonsS
 
   def testCtorK1FromDiscoveredPartsImpl[A: c.WeakTypeTag]: c.Expr[Data] = testCtorK1FromDiscoveredParts[A]
 
+  def testLambdaOverTypeConstructorImpl[A: c.WeakTypeTag, AppliedToOption: c.WeakTypeTag]: c.Expr[Data] =
+    testLambdaOverTypeConstructor[A, AppliedToOption]
+
+  def testLambdaOverProperTypeImpl[A: c.WeakTypeTag, AppliedToInt: c.WeakTypeTag]: c.Expr[Data] =
+    testLambdaOverProperType[A, AppliedToInt]
+
+  def testLambdaOverTwoTypesImpl[A: c.WeakTypeTag, AppliedToIntString: c.WeakTypeTag]: c.Expr[Data] =
+    testLambdaOverTwoTypes[A, AppliedToIntString]
+
+  def testLambdaOverInvalidParamsImpl: c.Expr[Data] = testLambdaOverInvalidParams
+
   def testTypeConstructorPrimitivesImpl[A: c.WeakTypeTag]: c.Expr[Data] = testTypeConstructorPrimitives[A]
 
   def testTypeConstructorPrimitivesOfExprImpl[A: c.WeakTypeTag](expr: c.Expr[A]): c.Expr[Data] =
@@ -149,6 +160,17 @@ object TypesFixtures {
   def testDecomposeSummonName[A]: String = macro TypesFixtures.testDecomposeSummonNameImpl[A]
 
   def testCtorK1FromDiscoveredParts[A]: Data = macro TypesFixtures.testCtorK1FromDiscoveredPartsImpl[A]
+
+  def testLambdaOverTypeConstructor[A, AppliedToOption]: Data =
+    macro TypesFixtures.testLambdaOverTypeConstructorImpl[A, AppliedToOption]
+
+  def testLambdaOverProperType[A, AppliedToInt]: Data =
+    macro TypesFixtures.testLambdaOverProperTypeImpl[A, AppliedToInt]
+
+  def testLambdaOverTwoTypes[A, AppliedToIntString]: Data =
+    macro TypesFixtures.testLambdaOverTwoTypesImpl[A, AppliedToIntString]
+
+  def testLambdaOverInvalidParams: Data = macro TypesFixtures.testLambdaOverInvalidParamsImpl
 
   def testTypeConstructorPrimitives[A]: Data = macro TypesFixtures.testTypeConstructorPrimitivesImpl[A]
 

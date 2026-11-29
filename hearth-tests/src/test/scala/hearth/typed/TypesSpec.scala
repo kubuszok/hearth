@@ -1878,6 +1878,82 @@ final class TypesSpec extends MacroSuite {
         }
       }
 
+      group("methods: UntypedType.lambdaOver, expected behavior") {
+        import TypesFixtures.{
+          testLambdaOverInvalidParams,
+          testLambdaOverProperType,
+          testLambdaOverTwoTypes,
+          testLambdaOverTypeConstructor
+        }
+        import examples.typelambdas.{EitherTLike, Marker, Marker2, MarkerK}
+
+        test("abstracting over a type constructor builds [F[_]] =>> T[F], which applies and summons like an alias") {
+          testLambdaOverTypeConstructor[EitherTLike[MarkerK, String, Int], EitherTLike[Option, String, Int]] <==> Data
+            .map(
+              "lambda" -> Data(
+                "[MarkerK[_]] =>> hearth.examples.typelambdas.EitherTLike[MarkerK, java.lang.String, scala.Int]"
+              ),
+              "appliedToOption" -> Data(
+                "hearth.examples.typelambdas.EitherTLike[scala.Option, java.lang.String, scala.Int]"
+              ),
+              "appliedToOption =:= expected" -> Data(true),
+              "appliedToList" -> Data(
+                "hearth.examples.typelambdas.EitherTLike[scala.collection.immutable.List, java.lang.String, scala.Int]"
+              ),
+              "applyTypeArgs(Option) =:= expected" -> Data(true),
+              "=:= EitherTOfStringInt alias" -> Data(true),
+              "AlgTC instance found" -> Data(true)
+            )
+        }
+
+        test("abstracting over a type constructor builds a lambda that does not match instances of other lambdas") {
+          testLambdaOverTypeConstructor[EitherTLike[MarkerK, String, Long], EitherTLike[Option, String, Long]] <==> Data
+            .map(
+              "lambda" -> Data(
+                "[MarkerK[_]] =>> hearth.examples.typelambdas.EitherTLike[MarkerK, java.lang.String, scala.Long]"
+              ),
+              "appliedToOption" -> Data(
+                "hearth.examples.typelambdas.EitherTLike[scala.Option, java.lang.String, scala.Long]"
+              ),
+              "appliedToOption =:= expected" -> Data(true),
+              "appliedToList" -> Data(
+                "hearth.examples.typelambdas.EitherTLike[scala.collection.immutable.List, java.lang.String, scala.Long]"
+              ),
+              "applyTypeArgs(Option) =:= expected" -> Data(true),
+              "=:= EitherTOfStringInt alias" -> Data(false),
+              "AlgTC instance found" -> Data(false)
+            )
+        }
+
+        test("abstracting over a proper type builds [A] =>> T[A], usable as a Ctor1") {
+          testLambdaOverProperType[Map[String, Marker], Map[String, Int]] <==> Data.map(
+            "lambda" -> Data("[Marker] =>> scala.collection.immutable.Map[java.lang.String, Marker]"),
+            "appliedToInt" -> Data("scala.collection.immutable.Map[java.lang.String, scala.Int]"),
+            "appliedToInt =:= expected" -> Data(true),
+            "CtorTC instance found" -> Data(true)
+          )
+        }
+
+        test("abstracting over 2 types builds [A, B] =>> T[A, B], usable as a Ctor2") {
+          testLambdaOverTwoTypes[Either[Marker2, List[Marker]], Either[String, List[Int]]] <==> Data.map(
+            "appliedToIntString" -> Data(
+              "scala.util.Either[java.lang.String, scala.collection.immutable.List[scala.Int]]"
+            ),
+            "appliedToIntString =:= expected" -> Data(true)
+          )
+        }
+
+        test("abstracting over no types, an applied type or the same type twice is an error") {
+          testLambdaOverInvalidParams <==> Data.map(
+            "no params" -> Data("no types to abstract over were given"),
+            "applied type" -> Data("scala.Option[scala.Int] is not a named type without type arguments"),
+            "duplicated param" -> Data(
+              "types to abstract over are not distinct: hearth.examples.typelambdas.Marker, hearth.examples.typelambdas.Marker"
+            )
+          )
+        }
+      }
+
       group("methods: Type.{typeArguments, decompose1, decompose2}, Ctor.sameTypeConstructorAs, expected behavior") {
         import TypesFixtures.{
           testTypeArguments,

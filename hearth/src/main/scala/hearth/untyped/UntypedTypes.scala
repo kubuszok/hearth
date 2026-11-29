@@ -509,6 +509,50 @@ trait UntypedTypes { this: MacroCommons =>
       */
     def applyTypeArgs(untyped: UntypedType, args: List[UntypedType]): UntypedType
 
+    /** Builds a type lambda from `body` by abstracting over `params`: every occurrence of the i-th of `params` in
+      * `body` becomes the lambda's i-th parameter - the inverse of [[applyTypeArgs]].
+      *
+      * It lets a macro build a type constructor it cannot name in its own sources, e.g. `[F[_]] =>> EitherT[F, E, A]`
+      * for some `E` and `A` known only during the expansion, to summon `FunctorK` for it:
+      * {{{
+      * // `nested` is `EitherT[Marker, E, A]`: some type built with a marker type constructor `Marker[_]` in place of `F`.
+      * // [Marker[_]] =>> EitherT[Marker, E, A]
+      * val lambda = UntypedType.lambdaOver(nested, List(Type.Ctor1.of[Marker].asUntyped))
+      * val functorK = UntypedType.applyTypeArgs(UntypedType.fromTyped[FunctorK[Option]], List(lambda.toOption.get))
+      * Expr.summonImplicit(using functorK.asTyped[Any]) // FunctorK[[Marker[_]] =>> EitherT[Marker, E, A]]
+      * }}}
+      *
+      * Each of `params` is a named type without type arguments: a proper type (e.g. a marker `class Marker` or a type
+      * parameter `A`), giving a lambda parameter of kind `*`, or a type constructor (e.g. `Type.Ctor1.of[Marker]
+      * .asUntyped`), giving a lambda parameter with the same number of type parameters (`F[_]`, `F[_, _]`, ...). The
+      * lambda's parameters are unbounded (and so are their own type parameters) and named after `params`.
+      *
+      * Occurrences are found by the param's symbol (after dealiasing the param), so an alias of a param used in `body`
+      * is not abstracted over. A param which does not occur in `body` gives a lambda ignoring that argument.
+      *
+      * The result:
+      *   - can be applied with [[applyTypeArgs]], `Type.CtorN.fromUntyped(lambda).apply` or
+      *     `Type.CtorK1.fromUntyped(lambda).apply` (application beta-reduces, so `lambda` applied to `Option` is `=:=`
+      *     to `EitherT[Option, E, A]`),
+      *   - can be passed as a type argument of another type (with [[applyTypeArgs]]), e.g. to summon a type class for
+      *     it,
+      *   - is `=:=` to an equivalent lambda or type alias (e.g. `type EitherTOf[F[_]] = EitherT[F, E, A]`).
+      *
+      * `Type.CtorN.unapply` / `Type.CtorK1.unapply` of a lambda built this way is not supported (it may return `None`
+      * or a wrong match).
+      *
+      * @since 0.4.6
+      *
+      * @param body
+      *   the type to abstract over
+      * @param params
+      *   the types (or type constructors) to replace with the lambda's parameters, in order
+      * @return
+      *   the type lambda, or `Left` with an explanation when some of `params` is not a named type without type
+      *   arguments, or `params` is empty or contains duplicates
+      */
+    def lambdaOver(body: UntypedType, params: List[UntypedType]): Either[String, UntypedType]
+
     /** Checks whether 2 types are built from the same type constructor (compared by type symbol, after dealiasing),
       * ignoring their type arguments, e.g. `List[Int]` and `List[String]` agree, but `List[Int]` and `Vector[Int]` do
       * not.
