@@ -51,6 +51,18 @@ print a placeholder instead of failing on a tree they do not support.
     //> using dep com.kubuszok::hearth-better-printers::{{ hearth_version() }}
     ```
 
+!!! tip "Using a coding agent?"
+
+    Install the `hearth` agent skills, so that the agent knows Hearth's API and pitfalls. In Claude Code:
+
+    ```
+    /plugin marketplace add kubuszok/agent-skills
+    /plugin install hearth@kubuszok
+    ```
+
+    For Codex, Cursor, GitHub Copilot, OpenCode, Gemini CLI and others, see the
+    [agent-skills README](https://github.com/kubuszok/agent-skills#installation).
+
 ## Standalone usage
 
 ### When to Use What

@@ -67,6 +67,18 @@ completely.
 
     However, all runnable examples are tested using [Scala CLI](https://scala-cli.virtuslab.org/) and contain the directives needed to make it happy.
 
+!!! tip "Using a coding agent?"
+
+    Install the `hearth` agent skills, so that the agent knows Hearth's API and pitfalls. In Claude Code:
+
+    ```
+    /plugin marketplace add kubuszok/agent-skills
+    /plugin install hearth@kubuszok
+    ```
+
+    For Codex, Cursor, GitHub Copilot, OpenCode, Gemini CLI and others, see the
+    [agent-skills README](https://github.com/kubuszok/agent-skills#installation).
+
 ## Library's Scope
 
 From my experience, when writing macros you may need to:
