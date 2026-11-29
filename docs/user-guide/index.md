@@ -39,9 +39,20 @@ dependency injection, mocking and parser generation.
  * macro-extension system that allows you to extend your macros just by adding a dependency to the class path - without any additional imports!
  * a macro API with implementations for the Scala 2 and Scala 3 macro systems - use it with either or both
 
-Working with a coding agent? Install the `hearth` plugin from the
-[kubuszok agent skills marketplace](https://github.com/kubuszok/agent-skills) (see the
-[FAQ](faq.md#can-a-coding-agent-claude-code-codex-cursor-help-me-write-macros-with-hearth)).
+## Working with a coding agent
+
+The `hearth` plugin of the [kubuszok agent skills marketplace](https://github.com/kubuszok/agent-skills) teaches Claude
+Code, Codex, Cursor, GitHub Copilot and other coding agents how to use Hearth: project setup, Cross Quotes, type class
+derivation, `CaseClass`/`Enum`, debugging and testing macros, and a review checklist before you release them.
+
+```
+/plugin marketplace add kubuszok/agent-skills    # Claude Code
+/plugin install hearth@kubuszok
+```
+
+The [agent-skills README](https://github.com/kubuszok/agent-skills#installation) shows how to install it in the other
+agents, and the [FAQ](faq.md#can-a-coding-agent-claude-code-codex-cursor-help-me-write-macros-with-hearth) says more
+about the skills.
 
 Hearth encourages [sanely-automatic type class derivation](https://kubuszok.com/2025/sanely-automatic-derivation/) — a pattern where the macro handles recursion internally, producing better error messages and supporting recursive types out of the box. To learn how the Scala ecosystem converged on this approach, see [Prior Art & Influences](prior-art.md).
 

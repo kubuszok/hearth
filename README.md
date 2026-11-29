@@ -23,6 +23,19 @@ Hearth helps you write robust, fast-to-compile, easy-to-maintain macros - for Sc
  - **agent skills** - the `hearth` plugin of the [kubuszok agent skills marketplace](https://github.com/kubuszok/agent-skills)
    teaches Claude Code, Codex, Cursor and other coding agents how to use Hearth
 
+## AI coding agents
+
+Agent skills for writing macros with Hearth (and for using Hearth's runtime utilities) are published as the `hearth`
+plugin of the [kubuszok/agent-skills](https://github.com/kubuszok/agent-skills) marketplace, for Claude Code, Codex,
+Cursor, GitHub Copilot, OpenCode, Gemini CLI and other agents:
+
+```
+/plugin marketplace add kubuszok/agent-skills    # Claude Code
+/plugin install hearth@kubuszok
+```
+
+See the [agent-skills README](https://github.com/kubuszok/agent-skills#installation) for the other agents.
+
 ## Call for Feedback
 
 Hearth is an evolution of the [chimney-macro-commons](https://github.com/scalalandio/chimney-macro-commons/) idea,
