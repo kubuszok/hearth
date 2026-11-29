@@ -56,12 +56,6 @@ backed by abstract methods that we later implement for a particular macro system
 
 Once you add Hearth to your project, you can start writing Hearth-powered macros.
 
-!!! tip "Using a coding agent?"
-
-    Install the `hearth` plugin from the [kubuszok agent skills marketplace](https://github.com/kubuszok/agent-skills)
-    (`/plugin marketplace add kubuszok/agent-skills` and `/plugin install hearth@kubuszok` in Claude Code), so that the
-    agent knows Hearth's API and pitfalls - see [Working with a coding agent](index.md#working-with-a-coding-agent).
-
 You can either:
 
  - write cross-compilable macros (we suggest also using [cross-quotes](cross-quotes.md) in that case)
