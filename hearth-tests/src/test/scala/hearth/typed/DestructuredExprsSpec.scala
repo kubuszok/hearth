@@ -219,6 +219,194 @@ final class DestructuredExprsSpec extends MacroSuite {
       }
     }
 
+    group("parseDetailed: tuples") {
+      import DestructuredExprsFixtures.*
+
+      def lambdaOfA(body: Data): Data = Data.map(
+        "nodeType" -> Data("Lambda"),
+        "params" -> Data.list(Data.map("name" -> Data("a"), "type" -> Data("scala.Int"))),
+        "body" -> body
+      )
+      def paramRef(name: String): Data = Data.map("nodeType" -> Data("ParamRef"), "paramName" -> Data(name))
+      def literal(value: String): Data = Data.map("nodeType" -> Data("Literal"), "value" -> Data(value))
+      def tupleApply(arity: Int, typeArgs: List[String], args: List[Data]): Data = Data.map(
+        "nodeType" -> Data("MethodCall"),
+        "methodName" -> Data("apply"),
+        "returnType" -> Data(s"scala.Tuple$arity[${typeArgs.mkString(", ")}]"),
+        "applied" -> Data.list(
+          Data.map(
+            "kind" -> Data("Instance"),
+            "value" -> Data.map("nodeType" -> Data("Singleton"), "name" -> Data(s"Tuple$arity"))
+          ),
+          Data.map("kind" -> Data("Types"), "typeArgs" -> Data(typeArgs.map(Data(_)))),
+          Data.map("kind" -> Data("Values"), "args" -> Data(args))
+        )
+      )
+      val pairOfAAndX =
+        lambdaOfA(tupleApply(2, List("scala.Int", "java.lang.String"), List(paramRef("a"), literal("\"x\""))))
+
+      test("a tuple literal is apply on the TupleN companion") {
+        testParseDetailed((a: Int, b: String) => (b, a)) <==> Data.map(
+          "nodeType" -> Data("Lambda"),
+          "params" -> Data.list(
+            Data.map("name" -> Data("a"), "type" -> Data("scala.Int")),
+            Data.map("name" -> Data("b"), "type" -> Data("java.lang.String"))
+          ),
+          "body" -> tupleApply(2, List("java.lang.String", "scala.Int"), List(paramRef("b"), paramRef("a")))
+        )
+        testParseDetailed((a: Int) => (a, "x", 1.0)) <==> lambdaOfA(
+          tupleApply(
+            3,
+            List("scala.Int", "java.lang.String", "scala.Double"),
+            List(paramRef("a"), literal("\"x\""), literal("1.0"))
+          )
+        )
+      }
+
+      test("explicit TupleN(...), TupleN.apply(...) and TupleN.apply[...](...) are the same as the literal") {
+        testParseDetailed((a: Int) => (a, "x")) <==> pairOfAAndX
+        testParseDetailed((a: Int) => Tuple2(a, "x")) <==> pairOfAAndX
+        testParseDetailed((a: Int) => Tuple2.apply(a, "x")) <==> pairOfAAndX
+        testParseDetailed((a: Int) => Tuple2.apply[Int, String](a, "x")) <==> pairOfAAndX
+        testParseDetailed((a: Int) => Tuple1(a)) <==> lambdaOfA(tupleApply(1, List("scala.Int"), List(paramRef("a"))))
+      }
+
+      test("nested tuples are nested apply calls") {
+        testParseDetailed((a: Int) => ((a, a), a)) <==> lambdaOfA(
+          tupleApply(
+            2,
+            List("scala.Tuple2[scala.Int, scala.Int]", "scala.Int"),
+            List(tupleApply(2, List("scala.Int", "scala.Int"), List(paramRef("a"), paramRef("a"))), paramRef("a"))
+          )
+        )
+      }
+
+      test("new TupleN(...) is a constructor call") {
+        testParseDetailed((a: Int) => new Tuple2(a, "x")) <==> lambdaOfA(
+          Data.map(
+            "nodeType" -> Data("MethodCall"),
+            "methodName" -> Data("<init>"),
+            "returnType" -> Data("scala.Tuple2[scala.Int, java.lang.String]"),
+            "applied" -> Data.list(
+              Data.map("kind" -> Data("Values"), "args" -> Data.list(paramRef("a"), literal("\"x\"")))
+            )
+          )
+        )
+      }
+
+      test("a case class companion's generated apply is resolved like TupleN.apply") {
+        testParseDetailed((s: String) => examples.parsed_exprs.Address(s, "x")) <==> Data.map(
+          "nodeType" -> Data("Lambda"),
+          "params" -> Data.list(Data.map("name" -> Data("s"), "type" -> Data("java.lang.String"))),
+          "body" -> Data.map(
+            "nodeType" -> Data("MethodCall"),
+            "methodName" -> Data("apply"),
+            "returnType" -> Data("hearth.examples.parsed_exprs.Address"),
+            "applied" -> Data.list(
+              Data.map(
+                "kind" -> Data("Instance"),
+                "value" -> Data.map("nodeType" -> Data("Singleton"), "name" -> Data("Address"))
+              ),
+              Data.map("kind" -> Data("Values"), "args" -> Data.list(paramRef("s"), literal("\"x\"")))
+            )
+          )
+        )
+      }
+
+      test("applied steps of a tuple literal mirror the expectations of TupleN.apply") {
+        testAppliedMirrorsExpectations((a: Int) => (a, "x")) <==> Data.list(
+          Data.map(
+            "method" -> Data("apply"),
+            "applied" -> Data.list(Data("Instance"), Data("Types"), Data("Values")),
+            "expectations" -> Data.list(Data("Instance"), Data("Types"), Data("Values"))
+          )
+        )
+      }
+
+      test("the nodes of a tuple literal rebuild to expressions of their types") {
+        testNodeSummaries((a: Int) => (a, "x")) <==> Data.list(
+          Data.map(
+            "node" -> Data("Lambda"),
+            "plainPrint" -> Data("(a: scala.Int) => applyTuple2[scala.Int, java.lang.String](a, \"x\")"),
+            "type" -> Data("scala.Function1[scala.Int, scala.Tuple2[scala.Int, java.lang.String]]"),
+            "rebuiltConforms" -> Data(true),
+            "line" -> Data(0)
+          ),
+          Data.map(
+            "node" -> Data("MethodCall"),
+            "plainPrint" -> Data("applyTuple2[scala.Int, java.lang.String](a, \"x\")"),
+            "type" -> Data("scala.Tuple2[scala.Int, java.lang.String]"),
+            "rebuiltConforms" -> Data(true),
+            "line" -> Data(0)
+          ),
+          Data.map(
+            "node" -> Data("Singleton"),
+            "plainPrint" -> Data("Tuple2"),
+            "type" -> Data("scala.Tuple2.type"),
+            "rebuiltConforms" -> Data(true),
+            "line" -> Data(0)
+          ),
+          Data.map(
+            "node" -> Data("ParamRef"),
+            "plainPrint" -> Data("a"),
+            "type" -> Data("scala.Int"),
+            "rebuiltConforms" -> Data(true),
+            "line" -> Data(0)
+          ),
+          Data.map(
+            "node" -> Data("Literal"),
+            "plainPrint" -> Data("\"x\""),
+            "type" -> Data("java.lang.String"),
+            "rebuiltConforms" -> Data(true),
+            "line" -> Data(0)
+          )
+        )
+      }
+
+      test("extractLambda reads a lambda returning a tuple") {
+        testParseLambda((a: Int, b: String) => (b, a)) <==> Data.map(
+          "params" -> Data.list(
+            Data.map("name" -> Data("a"), "type" -> Data("scala.Int"), "declaredType" -> Data("scala.Int")),
+            Data
+              .map("name" -> Data("b"), "type" -> Data("java.lang.String"), "declaredType" -> Data("java.lang.String"))
+          ),
+          "body" -> Data.map(
+            "nodeType" -> Data("MethodCall"),
+            "plainPrint" -> Data("applyTuple2[java.lang.String, scala.Int](b, a)"),
+            "methodName" -> Data("apply"),
+            "appliedCount" -> Data(3)
+          )
+        )
+      }
+
+      test("extractFieldPath reads a tuple accessor") {
+        testParseFieldPath((t: (Int, String)) => t._2) <==> Data.map(
+          "fieldNames" -> Data.list(Data("_2")),
+          "depth" -> Data(1),
+          "plainPrint" -> Data("_._2"),
+          "rootType" -> Data("scala.Tuple2[scala.Int, java.lang.String]"),
+          "leafType" -> Data("java.lang.String"),
+          "segments" -> Data.list(
+            Data.map(
+              "name" -> Data("_2"),
+              "sourceType" -> Data("scala.Tuple2[scala.Int, java.lang.String]"),
+              "resultType" -> Data("java.lang.String"),
+              "methodName" -> Data("_2")
+            )
+          )
+        )
+      }
+
+      test("findReferences finds parameters passed as tuple elements") {
+        testFindReferences((a: Int, b: String) => (b, (a, a))) <==> Data.map(
+          "unusedParams" -> Data.list(),
+          "referenceCounts" -> Data.map("a" -> Data(2), "b" -> Data(1)),
+          "allReferencesHavePositions" -> Data(true),
+          "firstParamReferenced" -> Data(true)
+        )
+      }
+    }
+
     group("outermost MethodCall: DSL patterns with implicit evidence") {
       import DestructuredExprsFixtures.testOutermostMethodCall
       import examples.parsed_exprs.dsl.*

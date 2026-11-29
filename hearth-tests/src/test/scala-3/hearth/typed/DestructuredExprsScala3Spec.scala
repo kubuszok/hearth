@@ -142,4 +142,54 @@ final class DestructuredExprsScala3Spec extends MacroSuite {
       )
     }
   }
+
+  group("typed.DestructuredExpr (Scala 3 tuples)") {
+    import DestructuredExprsFixtures.*
+
+    test("EmptyTuple is a Singleton") {
+      testParseDetailed(EmptyTuple) <==> Data.map("nodeType" -> Data("Singleton"), "name" -> Data("EmptyTuple"))
+    }
+
+    test("a tuple of more than 22 elements is TupleXXL.apply with the elements as Varargs, typed as the tuple") {
+      val elements = (2 to 23).toList.map(i => Data.map("nodeType" -> Data("Literal"), "value" -> Data(i.toString)))
+      val tupleType =
+        List.fill(23)("scala.Int").foldRight("scala.Tuple$package.EmptyTuple")((h, t) => s"scala.*:[$h, $t]")
+      testParseDetailed((a: Int) =>
+        (a, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23)
+      ) <==> Data.map(
+        "nodeType" -> Data("Lambda"),
+        "params" -> Data.list(Data.map("name" -> Data("a"), "type" -> Data("scala.Int"))),
+        "body" -> Data.map(
+          "nodeType" -> Data("MethodCall"),
+          "methodName" -> Data("apply"),
+          "returnType" -> Data(tupleType),
+          "applied" -> Data.list(
+            Data.map(
+              "kind" -> Data("Instance"),
+              "value" -> Data.map("nodeType" -> Data("Singleton"), "name" -> Data("TupleXXL"))
+            ),
+            Data.map(
+              "kind" -> Data("Values"),
+              "args" -> Data.list(
+                Data.map(
+                  "nodeType" -> Data("Varargs"),
+                  "type" -> Data("scala.collection.immutable.Seq[scala.Any]"),
+                  "elements" -> Data(Data.map("nodeType" -> Data("ParamRef"), "paramName" -> Data("a")) :: elements)
+                )
+              )
+            )
+          )
+        )
+      )
+    }
+
+    test("*: is an inline method, so its inlined body (scala.runtime.Tuples.cons) is parsed") {
+      testCollectMethodCalls((a: Int) => a *: "a" *: EmptyTuple) <==> Data.list(
+        Data("asInstanceOf"),
+        Data("cons"),
+        Data("asInstanceOf"),
+        Data("cons")
+      )
+    }
+  }
 }
