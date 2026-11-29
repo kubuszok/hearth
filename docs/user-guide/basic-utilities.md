@@ -3466,6 +3466,24 @@ Specialized view for case classes, providing access to primary constructor and c
     chain with an abstract tail (`Int *: Tuple`) has no known arity and is not a case class. Named tuples have their own
     view, `NamedTuple[A]` (above).
 
+!!! warning "Private constructors and smart constructors"
+
+    `construct` respects the visibility of the primary constructor: with the default `visibility = Everywhere` it gives
+    `None` for `final case class Email private (value: String)`, and so does `AtCallSite` - unless the macro expands
+    where Scala itself allows `new Email(...)`, e.g. inside the companion object. Only `Anywhere` builds it anyway, so
+    do not pass `Anywhere` when constructing: a type with a private constructor usually has a smart constructor
+    (`Email.from(value)`) that validates or normalizes the value, and building it directly would skip that.
+
+    Scala 3's `Mirror.ProductOf[A].fromProduct` does not respect it: `summon[Mirror.ProductOf[Email]]
+    .fromProduct(Tuple1("X@Y"))` builds an `Email` anywhere, bypassing `Email.from`. The Scala team recognized it as a
+    bug to be fixed in a future version
+    ([discussion](https://contributors.scala-lang.org/t/smart-constructors-bypassed-by-fromproduct-method-when-combined-with-mirrors/7586/32),
+    [core team meeting notes](https://contributors.scala-lang.org/t/core-team-meeting-notes/7529/18)), but until then a
+    Mirror-based derivation (e.g. a JSON decoder) can produce values that the type's own API would reject. A
+    Hearth-based macro does not have this problem as long as it uses `construct` with `Everywhere` or `AtCallSite`: when
+    the result is `None`, report an error (or call the smart constructor, e.g. through a configured or discovered
+    companion method) instead of building the value.
+
 !!! tip "`cc.copyMethod()` for updating case class instances"
 
     `copyMethod` returns the compiler-synthesized `copy` — the instance method whose value-parameter clauses mirror the
