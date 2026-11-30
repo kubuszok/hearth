@@ -190,18 +190,48 @@ object ScalaVersion extends ScalaVersionsCompanionCompat {
   /** Pass Quotes or something from Scala 3 standard library to resolve the version. */
   def resolveByScala3Library(ctx: Any): Option[ScalaVersion] = libraryJarName(ctx).flatMap(matchScala3Library.lift)
 
-  /** Resolves the runtime Scala version. It does not have to be the same as the compiler version. */
-  lazy val byJVMRuntime: ScalaVersion =
-    try
-      resolveByScala3Library(java.lang.Class.forName("scala.util.NotGiven$").getField("MODULE$").get(null)).get
-    catch {
-      case parent: Throwable =>
-        scala.util.Properties.versionNumberString match {
-          case s"$major.$minor.$patch" => ScalaVersion(major.toInt, minor.toInt, patchVersion(patch))
-          case versionString           =>
-            throw new RuntimeException(s"Cannot resolve Scala version from version string: $versionString", parent)
+  /** Resolves the runtime Scala version. It does not have to be the same as the compiler version.
+    *
+    * Throws when the runtime is Scala 3 but its version cannot be told: `scala.util.Properties.versionNumberString`
+    * would report the version of the Scala 2.13 standard library that Scala 3 (before 3.8) uses.
+    */
+  lazy val byJVMRuntime: ScalaVersion = {
+    val scala3Marker = scala.util.Try(java.lang.Class.forName("scala.util.NotGiven$").getField("MODULE$").get(null))
+    scala3Marker.toOption
+      .flatMap(marker => libraryJarName(marker).flatMap(matchScala3Library.orElse(matchScala2Library).lift))
+      .orElse(byScala3Compiler)
+      .getOrElse {
+        val versionString = scala.util.Properties.versionNumberString
+        parseVersionString(versionString) match {
+          case Some(version) if scala3Marker.isFailure || version.isScala3 => version
+          case _                                                           =>
+            throw new RuntimeException(
+              s"Cannot resolve the Scala 3 version: its library's jar name is unknown, the Scala 3 compiler is not on the classpath, and scala.util.Properties reports the version of the Scala 2.13 standard library ($versionString)",
+              scala3Marker.failed.toOption.orNull
+            )
         }
+      }
+  }
+
+  /** The version of the Scala 3 compiler on the classpath, from its own `dotty.tools.dotc.config.Properties`.
+    *
+    * In a Scala 3 macro it is the compiler expanding the macro. It does not depend on the name of the jar the compiler
+    * was loaded from, which compilers' class loaders do not always expose.
+    */
+  private[hearth] def byScala3Compiler: Option[ScalaVersion] = scala.util
+    .Try {
+      val properties = java.lang.Class.forName("dotty.tools.dotc.config.Properties$")
+      val module = properties.getField("MODULE$").get(null)
+      properties.getMethod("versionNumberString").invoke(module).asInstanceOf[String]
     }
+    .toOption
+    .flatMap(parseVersionString)
+
+  private def parseVersionString(versionString: String): Option[ScalaVersion] = versionString match {
+    case s"$major.$minor.$patch" =>
+      scala.util.Try(ScalaVersion(major.toInt, minor.toInt, patchVersion(patch))).toOption
+    case _ => None
+  }
 
   implicit val ordering: Ordering[ScalaVersion] = Ordering.by((v: ScalaVersion) => (v.major, v.minor, v.patch))
 

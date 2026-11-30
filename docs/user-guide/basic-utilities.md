@@ -4548,6 +4548,14 @@ For obvious reasons, we do not recommend using it for production code in multipl
 `byJVMRuntime` is the Scala version of the standard library on the runtime classpath (JVM only - on Scala.js/Native
 it fails at link time), `byCompileTime` the version of the compiler that compiled the call site.
 
+On Scala 3 `byJVMRuntime` reads the version from the name of the Scala 3 library's jar, or from the Scala 3 compiler
+(`dotty.tools.dotc.config.Properties`) when it is on the classpath. It never answers with
+`scala.util.Properties.versionNumberString` there, because before Scala 3.8 that is the version of the Scala 2.13
+standard library Scala 3 uses ([Scala FAQ](https://docs.scala-lang.org/tutorials/FAQ/index.html#i-want-scala-3-why-does-versionnumberstring-say-im-on-213)):
+when neither is available (e.g. the library was repackaged into a fat JAR) it throws.
+
+Inside a macro, use `Environment.currentScalaVersion` - on Scala 3 it is read from the compiler expanding the macro.
+
 !!! example
 
     ```scala

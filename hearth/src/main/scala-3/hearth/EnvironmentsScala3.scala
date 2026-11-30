@@ -224,7 +224,8 @@ trait EnvironmentsScala3 extends Environments { this: MacroCommonsScala3 =>
       loop(Symbol.spliceOwner)
     }
 
-    override lazy val currentScalaVersion: ScalaVersion = ScalaVersion.byScalaLibrary(quotes)
+    override lazy val currentScalaVersion: ScalaVersion =
+      ScalaVersion.byScala3Compiler.getOrElse(ScalaVersion.byScalaLibrary(quotes))
 
     override lazy val XMacroSettings: List[String] = {
       // workaround to contain @experimental from polluting the whole codebase
