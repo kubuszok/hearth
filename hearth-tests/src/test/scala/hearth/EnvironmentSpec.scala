@@ -320,6 +320,7 @@ final class EnvironmentSpec extends MacroSuite {
           "scalaLanguageVersion" -> Data(LanguageVersion.byHearth.toString),
           "scalaMajor" -> Data(if (LanguageVersion.byHearth.isScala3) 3 else 2),
           "scalaMinorIs13WhenScala2" -> Data(true),
+          "sameAsScala3CompilerWhenScala3" -> Data(true),
           "jdkMajor" -> Data(1),
           "jdkMinorAtLeast8" -> Data(true),
           "jdkSameAsRuntimeJDKVersion" -> Data(true)

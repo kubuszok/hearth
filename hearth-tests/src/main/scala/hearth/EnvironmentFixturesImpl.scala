@@ -153,6 +153,10 @@ trait EnvironmentFixturesImpl { this: MacroCommons =>
         "scalaLanguageVersion" -> Data(scalaVersion.toLanguageVersion.toString),
         "scalaMajor" -> Data(scalaVersion.major),
         "scalaMinorIs13WhenScala2" -> Data(!scalaVersion.isScala2_13 || scalaVersion.minor == 13),
+        "sameAsScala3CompilerWhenScala3" -> Data(
+          if (scalaVersion.isScala3) ScalaVersion.byScala3Compiler.contains(scalaVersion)
+          else ScalaVersion.byScala3Compiler.isEmpty
+        ),
         "jdkMajor" -> Data(jdkVersion.major),
         "jdkMinorAtLeast8" -> Data(jdkVersion.minor >= 8),
         "jdkSameAsRuntimeJDKVersion" -> Data(jdkVersion == JDKVersion.runtimeJDKVersion)
