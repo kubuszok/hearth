@@ -24,8 +24,8 @@ import scala.collection.immutable.ListMap
   * then its type says so.
   *
   * The bound value is a different path than the matched one: its `Type`/`Expr` are not the enclosing cake's
-  * `this.Type`/`this.Expr`, so continue through it, or use a `MacroCommons & StdExtensions` self-type when the enclosing
-  * cake's own values have to be passed to the Standard Extensions.
+  * `this.Type`/`this.Expr`, so continue through it, or use a `MacroCommons & StdExtensions` self-type when the
+  * enclosing cake's own values have to be passed to the Standard Extensions.
   *
   * @since 0.4.6
   */
