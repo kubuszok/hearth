@@ -313,6 +313,12 @@ These examples show how to write Scala-specific macros with Hearth.
     library whose cake may or may not mix in `StdExtensions`. A cake that extends `StdExtensions` itself (as
     `MacroCommonsScala2`/`MacroCommonsScala3` do) does not need it.
 
+    The bound value is a different path than the cake you matched on, even though it is the same object: `std.Type[A]`
+    and `this.Type[A]` are different types to the compiler. So work through `std` after the match (`std.Type.of[A]`,
+    `std.IsOption.unapply(...)` on `std`'s own `Type`s). Code that has to mix the enclosing cake's own `Type`/`Expr`
+    values with the Standard Extensions is better served by a `MacroCommons & StdExtensions` self-type (or would need a
+    cast).
+
 ## Library conventions
 
 Inside a shared-logic trait (`MacroCommons`) we work with abstract types and abstract methods:
