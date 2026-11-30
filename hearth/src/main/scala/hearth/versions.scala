@@ -29,8 +29,9 @@ private[hearth] object LibraryJar {
 
   /** File name of the jar that the class of `ctx` was loaded from, if it can be told.
     *
-    * Since Scala 3.10.2 the macro class loader defines classes without a `CodeSource` location, so the URL of the class
-    * file itself (`memory:/.../name.jar...` there, `jar:file:/.../name.jar!/...` elsewhere) is the fallback.
+    * Since Scala 3.10.2 the macro class loader defines classes without a `CodeSource` location
+    * (https://github.com/scala/scala3/issues/27681), so the URL of the class file itself (`memory:/.../name.jar...`
+    * there, `jar:file:/.../name.jar!/...` elsewhere) is the fallback.
     */
   def nameOf(ctx: Any): Option[String] = scala.util
     .Try {
