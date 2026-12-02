@@ -244,6 +244,44 @@ final class ExprsEdgeCasesSpec extends MacroSuite {
         )
       }
 
+      test("should evaluate unqualified references to inherited members on the module that the reference names") {
+        checkAll(
+          (
+            "wrapString(\"abc\").size",
+            testSemiEvalOutcome(wrapString("abc").size),
+            Data("3 (java.lang.Integer)")
+          ),
+          (
+            "(s: String) => wrapString(s).size, \"abc\"",
+            testSemiEvalApply((s: String) => wrapString(s).size, "abc"),
+            Data("3 (java.lang.Integer)")
+          )
+        )
+        locally {
+          import SecondInheriting.*
+          checkAll(
+            ("SecondInheriting.inheritedDef(1)", testSemiEvalOutcome(inheritedDef(1)), Data("3 (java.lang.Integer)")),
+            (
+              "SecondInheriting.inheritedNullary",
+              testSemiEvalOutcome(inheritedNullary),
+              Data("20 (java.lang.Integer)")
+            ),
+            (
+              "SecondInheriting.inheritedVal",
+              testSemiEvalOutcome(inheritedVal),
+              Data("inherited (java.lang.String)")
+            )
+          )
+        }
+        locally {
+          import hearth.examples.exprsedge.inherited.*
+          checkAll(
+            ("inherited.inheritedDef(1)", testSemiEvalOutcome(inheritedDef(1)), Data("5 (java.lang.Integer)")),
+            ("inherited.inheritedNullary", testSemiEvalOutcome(inheritedNullary), Data("40 (java.lang.Integer)"))
+          )
+        }
+      }
+
       test("should evaluate lambdas of different arities and eta-expanded methods into callable functions") {
         checkAll(
           ("() => 42", testSemiEvalApply(() => 42), Data("42 (java.lang.Integer)")),

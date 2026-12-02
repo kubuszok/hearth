@@ -72,3 +72,21 @@ object SemiEvalVars {
 }
 
 final case class LiteralTypedFields(s: "VVV", i: 2, b: true)
+
+/** An unqualified reference to a member of this trait names the trait as its owner, not the module that inherits it. */
+trait InheritedMembers {
+  def offset: Int
+  def inheritedDef(x: Int): Int = x + offset
+  def inheritedNullary: Int = offset * 10
+  val inheritedVal: String = "inherited"
+}
+
+/** Declared before [[SecondInheriting]], so it is the first module of the package that extends [[InheritedMembers]].
+  */
+object FirstInheriting extends InheritedMembers {
+  def offset: Int = 1
+}
+
+object SecondInheriting extends InheritedMembers {
+  def offset: Int = 2
+}

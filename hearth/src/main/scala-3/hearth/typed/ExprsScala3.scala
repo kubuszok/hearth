@@ -516,10 +516,15 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
             resolveStaticField(term.symbol)
 
           case Ident(_) if term.symbol.isDefDef =>
-            resolveMethodOnOwner(term.symbol)
+            resolveMethodOnOwner(term)
 
           case Ident(_) if term.symbol.owner.flags.is(Flags.Module) =>
             resolveModule(term.symbol.owner).flatMap { receiver =>
+              invokeGetter(receiver, term.symbol.name)
+            }
+
+          case Ident(_) if term.symbol.owner.isClassDef && moduleOfPrefix(term).isDefined =>
+            resolveModule(moduleOfPrefix(term).get).flatMap { receiver =>
               invokeGetter(receiver, term.symbol.name)
             }
 
@@ -725,7 +730,7 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
               }
             }
           case Ident(_) if core.symbol.isDefDef =>
-            resolveModuleForInheritedMethod(core.symbol).flatMap { receiver =>
+            moduleOfPrefix(core).fold(resolveModuleForInheritedMethod(core.symbol))(resolveModule).flatMap { receiver =>
               allArgs.map(a => evalWithLocals(a, locals, overrides)).parSequence.flatMap { argValues =>
                 invokeMethod(receiver, core.symbol.name, argValues)
               }
@@ -801,6 +806,21 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
         def unapply(term: Term): Option[Any] = valueOfValue(term.tpe)
       }
 
+      // A member that a module inherits is owned by the parent (`wrapString` by `LowPriorityImplicits`, not `Predef`),
+      // so the module an unqualified reference was selected from is only known from the reference's prefix.
+      private def moduleOfPrefix(ident: Term): Option[Symbol] = ident.tpe match {
+        case TermRef(prefix, _) =>
+          val module = prefix match {
+            case ThisType(tref) => tref.typeSymbol
+            case _: TermRef     => prefix.termSymbol
+            case _              => Symbol.noSymbol
+          }
+          Option.when(!module.isNoSymbol && module.flags.is(Flags.Module) && !module.flags.is(Flags.Package))(module)
+        case _ => None
+      }
+
+      // Only reached when the reference's prefix does not name a module. Picks the first module of the owner's package
+      // that extends the owner, which is a guess when several do.
       private def resolveModuleForInheritedMethod(sym: Symbol): Result = {
         val owner = sym.owner
         val ownerClassName = owner.fullName.replace("$.", "$")
@@ -829,7 +849,8 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
         }
       }
 
-      private def resolveMethodOnOwner(sym: Symbol): Result = {
+      private def resolveMethodOnOwner(ident: Term): Result = {
+        val sym = ident.symbol
         val owner = sym.owner
         if owner.flags.is(Flags.Module) then resolveModule(owner).flatMap { receiver =>
           val clazz = receiver.getClass
@@ -859,7 +880,7 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
           }
         }
         else
-          resolveModuleForInheritedMethod(sym).flatMap { receiver =>
+          moduleOfPrefix(ident).fold(resolveModuleForInheritedMethod(sym))(resolveModule).flatMap { receiver =>
             invokeMethod(receiver, sym.name, Nil)
           }
       }
