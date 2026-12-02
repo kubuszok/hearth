@@ -46,6 +46,11 @@ final class ExprsEdgeCasesScala3Spec extends MacroSuite {
       testSemiEvalOutcome(Color.Green) <==> Data("Green (hearth.examples.Color$$anon$1)")
     }
 
+    test("Expr.semiEval evaluates an inherited member referenced through this of the enclosing object") {
+      testSemiEvalOutcome(hearth.examples.exprsedge.EnclosingInheriting.callInherited(1)) <==>
+        Data("4 (java.lang.Integer)")
+    }
+
     test("Expr.semiEval evaluates lambdas above arity 22 (FunctionXXL)") {
       // format: off
       testSemiEvalApply(

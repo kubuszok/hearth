@@ -1067,7 +1067,10 @@ It handles:
 - **Lambdas** (any arity) — `(x: Int) => x + 1`, including eta-expanded method references; uses `FunctionN` for arity 0–22 and `FunctionXXL` beyond that on Scala 3
 - **Eta-expanded methods as function arguments** — `config.withMapper(MyUtils.transform)` where a `def` is auto-converted to a function value
 - **Nested combinations** of the above — `Some(List(1, 2, 3).size)`, `2 + "foo".length`, etc.
-- **Inherited methods** — methods defined on a parent class but accessed via a module singleton (e.g., `Predef`'s methods inherited from `LowPriorityImplicits`)
+- **Inherited members** — methods and vals defined on a parent class but accessed via a module singleton, also through
+  an unqualified reference as an implicit search or an import inserts it (e.g., `wrapString`, which `Predef` inherits
+  from `LowPriorityImplicits`, or a member of an imported object or a package object). The member is called on the
+  module that the reference names, even when several modules extend the same parent
 
 It cannot handle:
 
