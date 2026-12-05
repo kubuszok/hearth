@@ -855,7 +855,7 @@ trait ExprsScala2 extends Exprs { this: MacroCommonsScala2 =>
             .collectFirst { case ModuleSingleton(module) => module }
             .flatMap { module =>
               val extensionName = scala.reflect.NameTransformer.encode(name) + "$extension"
-              val candidates = module.getClass.getMethods.filter(_.getName == extensionName).toList
+              val candidates = ReflectMethodsCache.methodsOf(module.getClass, extensionName)
               findMatchingMethod(candidates, receiver :: args).toOption.flatMap { case (method, preparedArgs) =>
                 scala.util.Try(method.invoke(module, preparedArgs.map(_.asInstanceOf[AnyRef])*)).toOption
               }
@@ -866,9 +866,9 @@ trait ExprsScala2 extends Exprs { this: MacroCommonsScala2 =>
         if (name == "asInstanceOf" && args.isEmpty) return Right(receiver)
         val clazz = receiver.getClass
         val encodedName = scala.reflect.NameTransformer.encode(name)
-        val candidates = (clazz.getMethods.filter(_.getName == name) ++
-          (if (encodedName != name) clazz.getMethods.filter(_.getName == encodedName)
-           else Array.empty[java.lang.reflect.Method])).distinct.toList
+        val candidates = (ReflectMethodsCache.methodsOf(clazz, name) ++
+          (if (encodedName != name) ReflectMethodsCache.methodsOf(clazz, encodedName)
+           else Nil)).distinct
         findMatchingMethod(candidates, args) match {
           case Right((method, preparedArgs)) =>
             try {
@@ -4553,4 +4553,23 @@ trait ExprsScala2 extends Exprs { this: MacroCommonsScala2 =>
       Expr.semiEval(codecExpr).toOption.map(_.asInstanceOf[ExprCodec[F]])
     } else None
   }
+}
+
+/** Cache of `Class.getMethods` lookups used by `SemiEval` to invoke methods reflectively.
+  *
+  * `Class.getMethods` scans the class's whole method table on every call, and the lookup used to happen for every
+  * method call evaluated during a macro expansion. The resulting `java.lang.reflect.Method` objects are stateless, so
+  * they are cached per receiver class in a [[ClassValue]] - one cache for the whole compiler run.
+  */
+private[hearth] object ReflectMethodsCache {
+  private val cache =
+    new ClassValue[java.util.concurrent.ConcurrentHashMap[String, Array[java.lang.reflect.Method]]] {
+      override def computeValue(
+          cls: Class[?]
+      ): java.util.concurrent.ConcurrentHashMap[String, Array[java.lang.reflect.Method]] =
+        new java.util.concurrent.ConcurrentHashMap()
+    }
+
+  def methodsOf(cls: Class[?], name: String): List[java.lang.reflect.Method] =
+    cache.get(cls).computeIfAbsent(name, n => cls.getMethods.filter(_.getName == n)).toList
 }

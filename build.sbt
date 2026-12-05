@@ -245,6 +245,9 @@ val dependencies = Seq(
     for3 = Seq.empty,
     for2_13 = Seq(
       "org.scala-lang" % "scala-reflect" % scalaVersion.value % Provided,
+      // some macro internals (e.g. `scala.reflect.macros.contexts.Context`) live in scala-compiler; Hearth needs it
+      // only to compile its own macros, which run inside the compiler - `Provided` keeps it off downstream classpaths
+      "org.scala-lang" % "scala-compiler" % scalaVersion.value % Provided,
       compilerPlugin("org.typelevel" % "kind-projector" % versions.kindProjector cross CrossVersion.full)
     )
   )
@@ -569,7 +572,9 @@ lazy val hearthBetterPrinters = projectMatrix
     description := "Better alternatiteves to Scala 2's showCode and showRaw, and Scala 3's Printer.TreeStructure",
     libraryDependencies ++= foldVersion(scalaVersion.value)(
       for3 = Seq(),
-      for2_13 = Seq("org.scala-lang" % "scala-compiler" % scalaVersion.value)
+      // Only needed to compile this module (the printers run inside the compiler, which already has it);
+      // `Provided` keeps the 12 MB compiler jar off the compile/runtime classpath of every downstream user.
+      for2_13 = Seq("org.scala-lang" % "scala-compiler" % scalaVersion.value % Provided)
     )
   )
   .settings(settings *)
@@ -589,7 +594,9 @@ lazy val hearthCrossQuotes = projectMatrix
     description := "Utilities for hurting little kittens",
     libraryDependencies ++= foldVersion(scalaVersion.value)(
       for3 = Seq("org.scala-lang" %% "scala3-compiler" % scalaVersion.value),
-      for2_13 = Seq("org.scala-lang" % "scala-compiler" % scalaVersion.value)
+      // Only needed to compile this module (the cross-quotes macros run inside the compiler, which already has
+      // it); `Provided` keeps the compiler jar off the classpath of every downstream user.
+      for2_13 = Seq("org.scala-lang" % "scala-compiler" % scalaVersion.value % Provided)
     ),
     SourceGenPlugin.autoImport.generateHearthSources := {
       val outDir = (Compile / sourceManaged).value

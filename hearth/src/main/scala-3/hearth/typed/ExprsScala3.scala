@@ -371,7 +371,17 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
           case _                                                   => Ref(module)
         }
         Some(ref.asExprOf[A])
-      } else if !termSym.isNoSymbol then Some(Ref(termSym).asExprOf[A])
+      } else if !termSym.isNoSymbol then {
+        // `Ref(termSym)` goes through the term's owner's `this` (`Trait.this.case`), valid only inside the owner; the
+        // prefix of the type (`Obj.Enum.case`, after the child types are re-anchored at the prefix of the type asked
+        // about) is valid where the type was written.
+        val ref = repr.dealias match {
+          case TermRef(prefix: TermRef, _) if isStablePath(prefix) => Ref.term(TermRef(prefix, termSym.name))
+          case TypeRef(prefix: TermRef, _) if isStablePath(prefix) => Ref.term(TermRef(prefix, termSym.name))
+          case _                                                   => Ref(termSym)
+        }
+        Some(ref.asExprOf[A])
+      }
       // A Java enum nested in a class is a static nested class, so the flags alone do not tell it from a constant.
       else if sym.flags.is(Flags.Enum) && (sym.flags.is(Flags.JavaStatic) || sym.flags.is(Flags.StableRealizable)) &&
       !sym.isClassDef

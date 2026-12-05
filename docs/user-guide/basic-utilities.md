@@ -575,6 +575,10 @@ Return `Some(expr)` to override the printing for that type, or `None` to use the
    unless the user provides a `scala.reflect.TypeTest` for the ambiguous members (see [Union types](#union-types-scala-3-only)).
    Stable singleton members (e.g. `Color.Red.type`, case objects) are matched by value, so they are
    accepted even when they share a runtime class. Tuples are not enums, also on Scala 3.8+ where `*:` is sealed.
+   Children of a type declared inside a trait and used through an object mixing that trait in (e.g.
+   `MyObject.Color` for a `sealed trait Color` inside `trait Cake`) are typed as seen from the object
+   (`MyObject.Red.type`), so they are subtypes of the type asked about and `Expr.singletonOf` + `upcast` work.
+   Scala 2 `Enumeration` value types are recognized through any number of type aliases (`type P = WeekDay.Value`).
 2. `pseudoCompanionObject` is `companionObject`, but when the type (after dealiasing) is an abstract or opaque type
    member of an object - the encoding of newtype libraries, e.g. `object UserName extends Newtype[String]` with
    `type UserName = UserName.Type` (neotype, zio-prelude, monix-newtypes) or the `@newtype` expansion of

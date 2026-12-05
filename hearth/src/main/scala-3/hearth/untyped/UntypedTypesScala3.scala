@@ -79,9 +79,71 @@ trait UntypedTypesScala3 extends UntypedTypes { this: MacroCommonsScala3 =>
         case _ => tpe
       }
 
+      /** Re-anchors a subtype's prefix at the prefix of the type asked about. A member of a trait used through a stable
+        * path to an object extending it (`Obj.Member`) must be seen from that path, not from the trait's `this`
+        * (`Trait.this.Member`), which is not a subtype of `Obj.Member` - so `Expr.singletonOf(child).upcast[Parent]`
+        * would fail for children of a sealed type declared in a trait and asked about through a mixing-in object.
+        */
+      private def throughInstancePrefix(instanceTpe: UntypedType, tpe: TypeRepr): TypeRepr =
+        // The `TypeRef`/`TermRef` extractors can throw on refs whose name kind does not match (e.g. Java enum values).
+        try
+          dealiasRecursive(instanceTpe) match {
+            case TypeRef(qual: TermRef, _) =>
+              val asked = dealiasRecursive(instanceTpe)
+              // Symbols selected along the path from `qual` to the asked type, each paired with the prefix selecting it
+              // (e.g. for `Obj.Outer.Inner` and `qual = Obj.type`: `(Outer, Obj.Outer)`, `(Inner, Obj.Outer.Inner)`).
+              def pathOf(t: TypeRepr, acc: List[(Symbol, TypeRepr)]): List[(Symbol, TypeRepr)] = t match {
+                case TypeRef(pre, _)       => pathOf(pre, (t.typeSymbol, t) :: acc)
+                case TermRef(pre, _)       => pathOf(pre, (t.termSymbol, t) :: acc)
+                case AppliedType(tycon, _) => pathOf(tycon, acc)
+                case _                     => acc
+              }
+              val path = pathOf(asked, Nil)
+              // Whether `c.this` (the root of the child's prefix) can be named from outside at all: a class nested
+              // (possibly through objects) in an instance - a trait or class - has no stable path, unlike a top-level
+              // class or a member of a static object.
+              def isStaticallyAddressable(c: Symbol): Boolean = {
+                def loop(s: Symbol): Boolean =
+                  if s.isNoSymbol || s.isPackageDef then true
+                  else if s.flags.is(Flags.Module) && s.isClassDef then loop(s.owner)
+                  else false
+                loop(c.owner)
+              }
+              // What to put in place of `ThisType(c)` at the root of the child's prefix: `qual` itself when it is
+              // already a subtype of `c` (a member of a trait used through an object extending it), otherwise - only
+              // when `c` is not statically addressable on its own - the prefix selecting `c` (or `c`'s companion, for
+              // a module class like an enum's companion, whose `this` the cases are reached through) from `qual`.
+              def replacement(c: Symbol): Option[TypeRepr] =
+                if qual <:< c.typeRef then Some(qual)
+                else if isStaticallyAddressable(c) then None
+                else
+                  path.find(_._1 == c).map(_._2).orElse {
+                    if c.flags.is(Flags.Module) then path
+                      .find(p => p._1.isClassDef && p._1.companionModule.moduleClass == c)
+                      .map(p => qual.select(p._1.companionModule))
+                    else None
+                  }
+              def rewrite(t: TypeRepr): TypeRepr = t match {
+                case thisType: ThisType              => replacement(thisType.typeSymbol).getOrElse(t)
+                case termRef @ TermRef(qualifier, _) =>
+                  val rewritten = rewrite(qualifier)
+                  if rewritten eq qualifier then termRef else rewritten.select(termRef.termSymbol)
+                case typeRef @ TypeRef(qualifier, _) =>
+                  val rewritten = rewrite(qualifier)
+                  if rewritten eq qualifier then typeRef else rewritten.select(typeRef.typeSymbol)
+                case AppliedType(tycon, args) =>
+                  val rewritten = rewrite(tycon)
+                  if rewritten eq tycon then t else rewritten.appliedTo(args)
+                case _ => t
+              }
+              rewrite(tpe)
+            case _ => tpe
+          }
+        catch { case _: ClassCastException => tpe }
+
       /** Applies type arguments from supertype to subtype if there are any */
       def subtypeTypeOf(instanceTpe: UntypedType, subtype: Symbol): UntypedType = {
-        val tpe = subtypeTypeOfSymbol(instanceTpe, subtype)
+        val tpe = throughInstancePrefix(instanceTpe, subtypeTypeOfSymbol(instanceTpe, subtype))
         def ownedByInstanceNestedModule(owner: Symbol): Boolean =
           !owner.isNoSymbol && !owner.isPackageDef &&
             (isInstanceNestedModule(owner) || ownedByInstanceNestedModule(owner.owner))
@@ -183,9 +245,9 @@ trait UntypedTypesScala3 extends UntypedTypes { this: MacroCommonsScala3 =>
 
       private def callReflectMethod[R](tpe: TypeRepr, methodName: String): R = {
         val q = quotes
-        val reflectModule = q.getClass.getMethod("reflect").invoke(q)
-        val typeReprMethods = reflectModule.getClass.getMethod("TypeReprMethods").invoke(reflectModule)
-        val method = typeReprMethods.getClass.getMethod(methodName, classOf[Object])
+        val reflectModule = ReflectMethodCache.method(q.getClass, "reflect").invoke(q)
+        val typeReprMethods = ReflectMethodCache.method(reflectModule.getClass, "TypeReprMethods").invoke(reflectModule)
+        val method = ReflectMethodCache.method(typeReprMethods.getClass, methodName, classOf[Object])
         method.invoke(typeReprMethods, tpe).asInstanceOf[R]
       }
       def typeReprBaseClasses(tpe: TypeRepr): List[Symbol] =
@@ -445,14 +507,14 @@ trait UntypedTypesScala3 extends UntypedTypes { this: MacroCommonsScala3 =>
             typeReprBaseClasses(moduleClassType).contains(enumSymbol)
           }
         }
-        // Case (b): Value type member of an Enumeration object (e.g. WeekDay.Value)
-        // Check if the type is a type member/alias whose owner is an Enumeration object
+        // Case (b): Value type member of an Enumeration object (e.g. WeekDay.Value, possibly through aliases of
+        // aliases like `type P2 = Planet.Planet`)
         val isEnumerationValue = !isEnumerationObject && {
           // TypeRef.unapply can crash with ClassCastException on some TypeReprs (SimpleName vs TypeName),
           // so we use try-catch to guard against it.
-          val isTypeRefToValue =
+          def isTypeRefToValue(tpe: UntypedType): Boolean =
             try
-              instanceTpe match {
+              tpe match {
                 case TypeRef(qual, name) if name == "Value" =>
                   // Check if qualifier is a module type that extends Enumeration
                   qual.typeSymbol.flags.is(Flags.Module) && qual <:< enumType
@@ -460,9 +522,9 @@ trait UntypedTypesScala3 extends UntypedTypes { this: MacroCommonsScala3 =>
               }
             catch { case _: ClassCastException => false }
 
-          isTypeRefToValue || {
+          isTypeRefToValue(instanceTpe) || isTypeRefToValue(dealiasRecursive(instanceTpe)) || {
             // Check via owner: the type symbol's owner chain
-            val dealiased = instanceTpe.dealias
+            val dealiased = dealiasRecursive(instanceTpe)
             val dealiasedSym = dealiased.typeSymbol
             def checkOwner(sym: Symbol): Boolean = {
               val owner = sym.owner
@@ -1130,15 +1192,18 @@ trait UntypedTypesScala3 extends UntypedTypes { this: MacroCommonsScala3 =>
     override def directChildren(instanceTpe: UntypedType): Option[ListMap[String, UntypedType]] =
       directChildrenList(instanceTpe).map(ListMap.from)
 
-    override def directChildrenList(instanceTpe: UntypedType): Option[List[(String, UntypedType)]] =
+    override def directChildrenList(instanceTpe: UntypedType): Option[List[(String, UntypedType)]] = {
+      // See through aliases of aliases (`type P2 = Planet.Planet`): the enum object is the prefix of the DEALIASED
+      // type, not of the outermost alias (whose prefix would be an unrelated object).
+      val enumTpe = dealiasRecursive(instanceTpe)
       if isEnumeration(instanceTpe) then {
-        val enumObjectTypeOpt: Option[UntypedType] = if instanceTpe.typeSymbol.flags.is(Flags.Module) then {
-          Some(instanceTpe)
+        val enumObjectTypeOpt: Option[UntypedType] = if enumTpe.typeSymbol.flags.is(Flags.Module) then {
+          Some(enumTpe)
         } else {
           // In Scala 3, WeekDay.Value might be a TypeRef(WeekDay.type, "Value")
           val fromTypeRef =
             try
-              instanceTpe match {
+              enumTpe match {
                 case TypeRef(qual, _) if qual.typeSymbol.flags.is(Flags.Module) =>
                   Some(qual)
                 case _ => None
@@ -1146,7 +1211,7 @@ trait UntypedTypesScala3 extends UntypedTypes { this: MacroCommonsScala3 =>
             catch { case _: ClassCastException => None }
 
           fromTypeRef.orElse {
-            val owner = instanceTpe.typeSymbol.owner
+            val owner = enumTpe.typeSymbol.owner
             if owner.isNoSymbol || !owner.flags.is(Flags.Module) then None
             else {
               Some(owner.typeRef)
@@ -1224,6 +1289,7 @@ trait UntypedTypesScala3 extends UntypedTypes { this: MacroCommonsScala3 =>
         else None
       }
       else None
+    }
 
     /** The compiler registers a constant of a Java enum read from a class file as the enum's child only once the
       * constant's info is completed, so `children` lists only the constants the compiled code has referred to so far,
@@ -1591,4 +1657,26 @@ trait UntypedTypesScala3 extends UntypedTypes { this: MacroCommonsScala3 =>
     override def typeAnnotationTypes(untyped: UntypedType): List[UntypedType] =
       annotatedTypeTerms(untyped).map(_.tpe)
   }
+}
+
+/** Cache of `Class.getMethod` lookups for the reflective calls into `quotes.reflect` extension methods.
+  *
+  * `Class.getMethod`/`getMethods` scan the class's whole method table on every call, and these lookups used to happen
+  * for every type inspected during a macro expansion. The `java.lang.reflect.Method` objects are stateless, so they are
+  * cached per receiver class in a [[ClassValue]] - one cache for the whole compiler run (the receiver classes are the
+  * compiler's own singletons-per-quotes classes, stable across macro expansions).
+  */
+private[hearth] object ReflectMethodCache {
+  private val cache =
+    new ClassValue[java.util.concurrent.ConcurrentHashMap[String, java.lang.reflect.Method]] {
+      override def computeValue(
+          cls: Class[?]
+      ): java.util.concurrent.ConcurrentHashMap[String, java.lang.reflect.Method] =
+        new java.util.concurrent.ConcurrentHashMap()
+    }
+
+  def method(cls: Class[?], name: String, paramTypes: Class[?]*): java.lang.reflect.Method =
+    cache
+      .get(cls)
+      .computeIfAbsent(name + paramTypes.map(_.getName).mkString("(", ",", ")"), _ => cls.getMethod(name, paramTypes*))
 }

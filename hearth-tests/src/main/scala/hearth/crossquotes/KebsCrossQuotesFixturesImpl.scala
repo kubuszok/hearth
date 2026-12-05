@@ -1,0 +1,16 @@
+package hearth
+package crossquotes
+
+trait KebsCrossQuotesFixturesImpl { this: MacroCommons =>
+
+  /** Issue: on Scala 2 cross-quotes, a type from the macro's own package is printed unqualified in the expansion, so it
+    * does not resolve at a call site in another package.
+    */
+  def testSamePackageTypeInQuote: Expr[SamePackageBox] = Expr.quote(new SamePackageBox(42))
+
+  /** Issue: on Scala 2 cross-quotes, the bounds of the macro's own type parameters are lost inside `Expr.quote`, so
+    * `new Holder[V, E](Nil)` does not typecheck against `Holder`'s bounds.
+    */
+  def testBoundedTypeParamsInQuote[V: Type, E <: Entry[V]: Type]: Expr[Holder[V, E]] =
+    Expr.quote(new Holder[V, E](Nil))
+}

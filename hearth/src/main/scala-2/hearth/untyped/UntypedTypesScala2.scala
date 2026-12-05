@@ -73,12 +73,86 @@ trait UntypedTypesScala2 extends UntypedTypes { this: MacroCommonsScala2 =>
         val sEta = subtypeSymbol.toType.etaExpand
 
         throughModulePaths(
-          sEta.finalResultType.substituteTypes(
-            sEta.baseType(instanceTpe.typeSymbol).typeArgs.map(_.typeSymbol),
-            // dealiased: an alias' type arguments need not line up with the parent's type parameters
-            instanceTpe.dealias.typeArgs
+          throughInstancePrefix(
+            instanceTpe,
+            sEta.finalResultType.substituteTypes(
+              sEta.baseType(instanceTpe.typeSymbol).typeArgs.map(_.typeSymbol),
+              // dealiased: an alias' type arguments need not line up with the parent's type parameters
+              instanceTpe.dealias.typeArgs
+            )
           )
         )
+      }
+
+      /** Re-anchors a subtype's prefix at the prefix of the type asked about. A member of a trait used through a stable
+        * path to an object extending it (`Obj.Member`) must be seen from that path, not from the trait's `this`
+        * (`Trait.this.Member`), which is not a subtype of `Obj.Member` - so `Expr.singletonOf(child).upcast[Parent]`
+        * would fail for children of a sealed type declared in a trait and asked about through a mixing-in object.
+        */
+      def throughInstancePrefix(instanceTpe: UntypedType, tpe: UntypedType): UntypedType = {
+        // `dealias` until a fixed point: aliases of aliases (`type A = B; type B = Obj.Type`)
+        def dealiasAll(t: UntypedType): UntypedType = {
+          val d = t.dealias
+          if (d eq t) t else dealiasAll(d)
+        }
+        // Only a stable value path (an object, or a val) can name the members of the type asked about from outside
+        def isStableValuePath(qual: UntypedType): Boolean = qual match {
+          case SingleType(_, sym) => sym != NoSymbol && !sym.isPackage && !sym.isPackageClass
+          case ThisType(sym)      => sym.isModuleClass && sym.isStatic
+          case _                  => false
+        }
+        dealiasAll(instanceTpe) match {
+          case TypeRef(qual, _, _) if isStableValuePath(qual) =>
+            val asked = dealiasAll(instanceTpe)
+            // Symbols selected along the path from `qual` to the asked type, each paired with the prefix selecting it
+            // (e.g. for `Obj.Outer.Inner` and `qual = Obj.type`: `(Outer, Obj.Outer)`, `(Inner, Obj.Outer.Inner)`).
+            def pathOf(t: UntypedType, acc: List[(Symbol, UntypedType)]): List[(Symbol, UntypedType)] = t match {
+              case TypeRef(pre, sym, _) => pathOf(pre, (sym, t) :: acc)
+              case SingleType(pre, sym) => pathOf(pre, (sym, t) :: acc)
+              case _                    => acc
+            }
+            val path = pathOf(asked, Nil)
+            // Whether `cls.this` (the root of the child's prefix) can be named from outside at all: a class nested
+            // (possibly through objects) in an instance - a trait or class - has no stable path, unlike a top-level
+            // class or a member of a static object.
+            def isStaticallyAddressable(cls: Symbol): Boolean = {
+              def loop(s: Symbol): Boolean =
+                if (s == NoSymbol || s.isPackage || s.isPackageClass) true
+                else if (s.isModuleClass) loop(s.owner)
+                else false
+              loop(cls.owner)
+            }
+            // What to put in place of `ThisType(cls)` at the root of the child's prefix: `qual` itself when it is
+            // already a subtype of `cls` (a member of a trait used through an object extending it), otherwise - only
+            // when `cls` is not statically addressable on its own - the prefix selecting `cls` (or its companion
+            // module) from `qual`.
+            def replacement(cls: Symbol): Option[UntypedType] =
+              if (cls.isClass && qual <:< cls.asClass.toType) Some(qual)
+              else if (isStaticallyAddressable(cls)) None
+              else
+                path.find(_._1 == cls).map(_._2).orElse {
+                  if (cls.isModuleClass)
+                    path
+                      .find(p =>
+                        p._1.isClass && p._1.companion != NoSymbol && p._1.companion.isModule &&
+                          p._1.companion.asModule.moduleClass == cls
+                      )
+                      .map(p => c.internal.singleType(qual, p._1.companion))
+                  else None
+                }
+            def rewrite(t: UntypedType): UntypedType = t match {
+              case ThisType(cls)           => replacement(cls).getOrElse(t)
+              case TypeRef(pre, sym, args) =>
+                val rewritten = rewrite(pre)
+                if (rewritten eq pre) t else c.internal.typeRef(rewritten, sym, args)
+              case SingleType(pre, sym) =>
+                val rewritten = rewrite(pre)
+                if (rewritten eq pre) t else c.internal.singleType(rewritten, sym)
+              case _ => t
+            }
+            rewrite(tpe)
+          case _ => tpe
+        }
       }
 
       /** A type built from a symbol refers to a member of an object through the object's `this` (`Shape.this.Empty`),
@@ -309,6 +383,13 @@ trait UntypedTypesScala2 extends UntypedTypes { this: MacroCommonsScala2 =>
       if (A == NoSymbol) false
       else {
         val enumClass = c.mirror.staticClass("scala.Enumeration")
+        // See through aliases of aliases (`type P2 = Planet.Planet`): the check below needs the underlying
+        // `Planet.Value` type, not the outermost alias.
+        def dealiasAll(tpe: UntypedType): UntypedType = {
+          val d = tpe.dealias
+          if (d eq tpe) tpe else dealiasAll(d)
+        }
+        val dealiased = dealiasAll(instanceTpe)
         // Case (a): Object extending Enumeration (e.g. WeekDay.type)
         val isEnumerationObject = A.isModuleClass &&
           A.asClass.baseClasses.contains(enumClass)
@@ -316,15 +397,16 @@ trait UntypedTypesScala2 extends UntypedTypes { this: MacroCommonsScala2 =>
         // Value's owner is scala.Enumeration (the class), not the specific enum object.
         // We check the type's prefix to see if it comes through an Enumeration-extending module.
         val isEnumerationValue = !isEnumerationObject && {
-          instanceTpe match {
+          dealiased match {
             case TypeRef(prefix, sym, _) if sym.name == TypeName("Value") =>
               prefix.typeSymbol != NoSymbol && prefix.typeSymbol.isModuleClass &&
               prefix.typeSymbol.asClass.baseClasses.contains(enumClass)
             case _ =>
               // Fallback: check if the type itself is or extends scala.Enumeration#Value
               // and is accessed through an Enumeration object
-              A.isType && A.owner == enumClass && {
-                instanceTpe match {
+              val dA = dealiased.typeSymbol
+              dA.isType && dA.owner == enumClass && {
+                dealiased match {
                   case TypeRef(prefix, _, _) =>
                     prefix.typeSymbol != NoSymbol && prefix.typeSymbol.isModuleClass &&
                     prefix.typeSymbol.asClass.baseClasses.contains(enumClass)
@@ -796,15 +878,23 @@ trait UntypedTypesScala2 extends UntypedTypes { this: MacroCommonsScala2 =>
       val A = instanceTpe.typeSymbol
 
       if (isEnumeration(instanceTpe)) {
-        val enumObjectTypeOpt: Option[UntypedType] = if (A.isModuleClass) {
-          Some(instanceTpe)
+        // See through aliases of aliases (`type P2 = Planet.Planet`): the enum object is the prefix of the DEALIASED
+        // type, not of the outermost alias (whose prefix would be an unrelated object).
+        def dealiasAll(tpe: UntypedType): UntypedType = {
+          val d = tpe.dealias
+          if (d eq tpe) tpe else dealiasAll(d)
+        }
+        val enumTpe = dealiasAll(instanceTpe)
+        val enumA = enumTpe.typeSymbol
+        val enumObjectTypeOpt: Option[UntypedType] = if (enumA.isModuleClass) {
+          Some(enumTpe)
         } else {
-          instanceTpe match {
+          enumTpe match {
             case TypeRef(prefix, _, _) if prefix.typeSymbol != NoSymbol && prefix.typeSymbol.isModuleClass =>
               Some(prefix)
             case _ =>
               // Fallback: try owner chain
-              val owner = A.owner
+              val owner = enumA.owner
               if (owner == NoSymbol || !owner.isModuleClass) None
               else Some(owner.asClass.toType)
           }

@@ -536,15 +536,28 @@ final class CrossQuotesMacros(val c: blackbox.Context) extends ShowCodePrettySca
   private def qualifyStaticModuleRefs(tree: c.Tree): c.Tree = {
     def rootedSelect(fullName: String): c.Tree =
       fullName.split('.').foldLeft(Ident(TermName("_root_")): c.Tree)((acc, part) => Select(acc, TermName(part)))
+    def rootedTypeSelect(fullName: String): c.Tree = {
+      val parts = fullName.split('.')
+      val init = parts.init.foldLeft(Ident(TermName("_root_")): c.Tree)((acc, part) => Select(acc, TermName(part)))
+      Select(init, TypeName(parts.last))
+    }
     def qualifiedName(sym: Symbol): Option[String] =
-      if (sym == null || sym == NoSymbol || !sym.isTerm || !sym.asTerm.isModule || !sym.isPublic) None
-      else {
+      if (sym == null || sym == NoSymbol || !sym.isPublic) None
+      else if (sym.isTerm && sym.asTerm.isModule) {
         val full = sym.fullName
         if (full.isEmpty || full.contains('$') || full.contains('<')) None
         // `mirror.staticModule(full)` succeeds and returns THIS symbol iff `_root_.full` is a valid stable path to it
         // (i.e. it is a genuinely static, top-level-reachable object) — the robust addressability check.
         else scala.util.Try(c.mirror.staticModule(full)).toOption.filter(_ == sym).map(_ => full)
-      }
+      } else if (sym.isType && sym.isClass) {
+        // Same hygiene for TYPE references: a class of the macro's own package needs no import in the macro's sources,
+        // so it would otherwise be printed by its bare name and not resolve at an expansion site in another package.
+        val full = sym.fullName
+        if (full.isEmpty || full.contains('$') || full.contains('<')) None
+        // `mirror.staticClass(full)` succeeds and returns THIS symbol iff `_root_.full` is a valid path to it.
+        else scala.util.Try(c.mirror.staticClass(full)).toOption.filter(_ == sym).map(_ => full)
+      } else None
+    def qualifiedNameIsType(sym: Symbol): Boolean = sym != null && sym != NoSymbol && sym.isType
     def isPackageSym(sym: Symbol): Boolean =
       sym != null && sym != NoSymbol && (sym.isPackage || sym.isPackageClass) &&
         sym != c.mirror.RootPackage && sym != c.mirror.RootClass && sym != c.mirror.EmptyPackage &&
@@ -570,7 +583,10 @@ final class CrossQuotesMacros(val c: blackbox.Context) extends ShowCodePrettySca
         case sel @ Select(qual, name) if packageOf(qual, sel.symbol).isDefined =>
           treeCopy.Select(sel, rootedSelect(packageOf(qual, sel.symbol).get.fullName), name)
         case id: Ident if isPackageSym(id.symbol) => rootedSelect(id.symbol.fullName)
-        case id: Ident                            => qualifiedName(id.symbol).fold(super.transform(t))(rootedSelect)
+        case id: Ident                            =>
+          qualifiedName(id.symbol).fold(super.transform(t))(fullName =>
+            if (qualifiedNameIsType(id.symbol)) rootedTypeSelect(fullName) else rootedSelect(fullName)
+          )
         // Types written in the quote are printed from TypeTree.original, which Transformer does not visit.
         case tt: TypeTree if tt.original != null =>
           val original = transform(tt.original)
@@ -693,7 +709,7 @@ final class CrossQuotesMacros(val c: blackbox.Context) extends ShowCodePrettySca
 
     val selfShadowedNames = selfReferenceShadowNames
 
-    val importedUnderlying = candidates.view
+    val collected: Seq[(Type, String, Tree)] = candidates.view
       .filterNot { case (_, renamed) => excludingSet(renamed) }
       .flatMap { case (tpeToReplace, renamed) =>
         try {
@@ -706,12 +722,7 @@ final class CrossQuotesMacros(val c: blackbox.Context) extends ShowCodePrettySca
               Iterable.empty
             case _ =>
               val weakTypeTagValue = q"""$typeValue.asInstanceOf[$ctx2.WeakTypeTag[$tpeToReplace]]"""
-
-              val paramName = freshTypeName(renamed)
-              val paramDef: TypeDef = q"type $paramName"
-              val paramVal: ValDef = q"val ${freshName(renamed)}: $ctx2.WeakTypeTag[$paramName]"
-
-              Iterable((paramDef, paramVal, tpeToReplace, weakTypeTagValue))
+              Iterable((tpeToReplace, renamed, weakTypeTagValue))
           }
         } catch {
           // Scala 2 WeakTypeTag does not support higher-kinded types (F[_] from Type.CtorN[F]) - these are handled by
@@ -721,6 +732,77 @@ final class CrossQuotesMacros(val c: blackbox.Context) extends ShowCodePrettySca
         }
       }
       .toSeq
+
+    // The workaround re-declares the type parameters under fresh names, so their bounds have to be carried over
+    // (with the references to sibling parameters renamed as well) - otherwise e.g. `E <: Entry[V]` would be lost and
+    // `Holder[V, E]` in the workaround's body would not typecheck against Holder's bounds.
+    val paramNames: Seq[TypeName] = collected.map { case (_, renamed, _) => freshTypeName(renamed) }
+    val paramSymToName: Map[Symbol, TypeName] =
+      collected.map(_._1.typeSymbol).zip(paramNames).filter(_._1 != NoSymbol).toMap
+    def pkgRef(sym: Symbol): Tree = {
+      // sym is a package *class* symbol
+      val parts = sym.fullName.split('.')
+      parts.foldLeft[Tree](Ident(termNames.ROOTPKG)) { case (acc, part) => Select(acc, TermName(part)) }
+    }
+    def boundTree(tpe: Type): Tree = tpe.dealias match {
+      case TypeRef(NoPrefix, sym, Nil) if paramSymToName.contains(sym) => Ident(paramSymToName(sym))
+      case TypeRef(pre, sym, args)                                     =>
+        val base: Tree = pre match {
+          case NoPrefix                            => Ident(sym.name.toTypeName)
+          case ThisType(pkg) if pkg.isPackageClass => Select(pkgRef(pkg), sym.name.toTypeName)
+          case _                                   => Select(boundTree(pre), sym.name.toTypeName)
+        }
+        if (args.isEmpty) base else AppliedTypeTree(base, args.map(boundTree))
+      case SingleType(pre, sym) =>
+        pre match {
+          case ThisType(pkg) if pkg.isPackageClass => Select(pkgRef(pkg), sym.name.toTermName)
+          case _                                   => Select(boundTree(pre), sym.name.toTermName)
+        }
+      case ThisType(sym) if sym.isPackageClass => pkgRef(sym)
+      case _                                   => TypeTree(tpe)
+    }
+    // A bound is only carried over when it consists of plain type references: some symbols report bounds that
+    // reference term members (e.g. a private implicit evidence val like `instanceEvidence.Underlying`), and
+    // injecting those would break the prototype's typecheck with an accessibility error.
+    def boundIsPlainTypeRefs(tpe: Type): Boolean = {
+      def loop(t: Type): Boolean = t.dealias match {
+        case TypeRef(pre, sym, args) =>
+          sym.isType && !sym.isPrivate && loop(pre) && args.forall(loop)
+        case SingleType(_, _) => false // references a term (val/object)
+        case ThisType(sym)    => sym.isPackageClass || !sym.isPrivate
+        case _                => true
+      }
+      loop(tpe)
+    }
+    def safeBoundTree(tpe: Type): Option[Tree] =
+      if (boundIsPlainTypeRefs(tpe)) Some(boundTree(tpe)) else None
+    def paramDefOf(tpeToReplace: Type, paramName: TypeName): TypeDef = {
+      val sym = tpeToReplace.typeSymbol
+      val bounds =
+        if (sym != NoSymbol && sym.isType && sym.asType.isParameter) scala.util.Try(sym.asType.typeSignature).toOption
+        else None
+      val (loTree, hiTree) = bounds match {
+        case Some(TypeBounds(lo, hi)) =>
+          (
+            if (lo =:= c.universe.definitions.NothingTpe) None else safeBoundTree(lo),
+            if (hi =:= c.universe.definitions.AnyTpe) None else safeBoundTree(hi)
+          )
+        case _ => (None, None)
+      }
+      (loTree, hiTree) match {
+        case (None, None)         => q"type $paramName"
+        case (None, Some(hi))     => q"type $paramName <: $hi"
+        case (Some(lo), None)     => q"type $paramName >: $lo"
+        case (Some(lo), Some(hi)) => q"type $paramName >: $lo <: $hi"
+      }
+    }
+
+    val importedUnderlying = collected.zipWithIndex.map { case ((tpeToReplace, renamed, weakTypeTagValue), i) =>
+      val paramName = paramNames(i)
+      val paramDef: TypeDef = paramDefOf(tpeToReplace, paramName)
+      val paramVal: ValDef = q"val ${freshName(renamed)}: $ctx2.WeakTypeTag[$paramName]"
+      (paramDef, paramVal, tpeToReplace, weakTypeTagValue)
+    }
 
     def wrapWithHKTSubstitution(baseResult: c.Tree): c.Tree =
       if (hktCandidates.isEmpty) baseResult

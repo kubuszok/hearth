@@ -334,8 +334,8 @@ code which Hearth's macros generate in our test suite refers only to the package
 | `hearth.fp`                                                        | `hearth-micro-fp` (whole artifact)        | unless you use micro-FP in your own production code, which [is not recommended](#can-i-use-micro-fpmio-in-the-production-code) |
 | `hearth.treeprinter`                                               | `hearth-better-printers` (whole artifact) |                                                                                                                               |
 | `hearth.cq`                                                        | `hearth-cross-quotes` (whole artifact)    | on Scala 2 it is a library dependency; on Scala 3 it is a compiler plugin, which never gets on the runtime classpath          |
-| `scala-compiler`, `jline`, `java-diff-utils`                       | Scala 2.13 only, pulled in by Hearth      | unless your application uses them itself (e.g. it runs the Scala compiler or the REPL, or it uses JLine for its own terminal UI) |
-| `scala-reflect`                                                    | Scala 2.13 only, pulled in by Hearth      | Hearth's runtime classes do not need it, but other libraries that use Scala 2 runtime reflection do - remove it only if nothing else in your application uses it |
+| `scala-compiler` (with `jline`, `java-diff-utils`)                 | Scala 2.13 only, `provided` scope in Hearth's POMs | Hearth needs it only to compile its own macros, which run inside the compiler; it is no longer a transitive dependency, so it will not be on your classpath unless something else pulls it in (e.g. you run the Scala compiler or the REPL) |
+| `scala-reflect`                                                    | Scala 2.13 only, `provided` scope in Hearth's POMs | Hearth's runtime classes do not need it, but other libraries that use Scala 2 runtime reflection do - remove it only if nothing else in your application uses it |
 
 Libraries built with Hearth have the same split: their macro implementations are compile-time only, too. Check
 their documentation for the packages they can tell you to remove.
@@ -354,11 +354,12 @@ assembly / assemblyExcludedJars := {
   val compileTimeOnlyJars = Seq(
     "hearth-better-printers_",
     "hearth-cross-quotes_",
-    "hearth-micro-fp_",
-    // Scala 2.13 only - remove these lines if your application uses them itself
-    "scala-compiler-",
-    "jline-",
-    "java-diff-utils-"
+    "hearth-micro-fp_"
+    // Scala 2.13 only - no longer transitive dependencies of Hearth (`provided` scope),
+    // but still present if something else in your build pulls in the compiler (e.g. the REPL)
+    // "scala-compiler-",
+    // "jline-",
+    // "java-diff-utils-"
   )
   (assembly / fullClasspath).value.filter { jar =>
     compileTimeOnlyJars.exists(jar.data.getName.startsWith)
