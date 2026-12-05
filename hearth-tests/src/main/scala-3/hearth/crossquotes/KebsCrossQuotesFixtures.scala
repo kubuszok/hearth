@@ -3,9 +3,7 @@ package crossquotes
 
 import scala.quoted.*
 
-final private class KebsCrossQuotesFixtures(q: Quotes)
-    extends MacroCommonsScala3(using q),
-      KebsCrossQuotesFixturesImpl
+final private class KebsCrossQuotesFixtures(q: Quotes) extends MacroCommonsScala3(using q), KebsCrossQuotesFixturesImpl
 
 object KebsCrossQuotesFixtures {
 

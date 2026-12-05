@@ -340,6 +340,13 @@ code which Hearth's macros generate in our test suite refers only to the package
 Libraries built with Hearth have the same split: their macro implementations are compile-time only, too. Check
 their documentation for the packages they can tell you to remove.
 
+!!! note "Writing macros on Scala 2.13 outside sbt"
+
+    Because `scala-compiler` is `provided` (not transitive) since Hearth versions after 0.4.6, the module that
+    *implements* macros needs it on the compile classpath explicitly when you do not use sbt (which adds the compiler
+    by itself): `"org.scala-lang" % "scala-compiler" % "<scala-version>" % "provided"` in Maven/Gradle, or
+    `//> using dep org.scala-lang:scala-compiler:<scala-version>` in Scala CLI.
+
 !!! warning "Scala 3 multi-stage programming"
 
     With `scala.quoted.staging` the compiler runs inside your application, so macro code is called at runtime, and

@@ -11,7 +11,11 @@ final class KebsPortingSpec extends MacroSuite {
   group("Type.directChildren of a sealed type declared in a trait") {
 
     test("children are typed with the prefix of the type asked about, so singletons upcast to it") {
-      typed.KebsPortingFixtures.testCasesOf[examples.SealedCakeAll.Color].map(_.toString).sorted.mkString(",") <==> "Green,Red"
+      typed.KebsPortingFixtures
+        .testCasesOf[examples.SealedCakeAll.Color]
+        .map(_.toString)
+        .sorted
+        .mkString(",") <==> "Green,Red"
     }
 
     test("children print with the prefix of the type asked about") {
@@ -43,7 +47,11 @@ final class KebsPortingSpec extends MacroSuite {
     }
 
     test("bounds of the macro's type parameters are kept inside Expr.quote") {
-      crossquotes.KebsCrossQuotesFixtures.testBoundedTypeParamsInQuote[Int, IntEntry].entries.isEmpty.toString <==> "true"
+      crossquotes.KebsCrossQuotesFixtures
+        .testBoundedTypeParamsInQuote[Int, IntEntry]
+        .entries
+        .isEmpty
+        .toString <==> "true"
     }
   }
 }

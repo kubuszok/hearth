@@ -9,7 +9,7 @@ final private class KebsPortingFixtures(val c: blackbox.Context)
     with KebsPortingFixturesImpl {
 
   def testChildTypesOfImpl[A: c.WeakTypeTag]: c.Expr[String] = testChildTypesOf[A]
-  def testCasesOfImpl[A: c.WeakTypeTag]: c.Expr[List[A]]       = testCasesOf[A]
+  def testCasesOfImpl[A: c.WeakTypeTag]: c.Expr[List[A]] = testCasesOf[A]
   def testChildrenNamesOfImpl[A: c.WeakTypeTag]: c.Expr[String] = testChildrenNamesOf[A]
 }
 

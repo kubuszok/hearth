@@ -7,17 +7,24 @@ trait KebsPortingFixturesImpl { this: MacroCommons =>
     * prefix of the type asked about, so they are not subtypes of it and `Expr.singletonOf(...).upcast` fails.
     */
   def testChildTypesOf[A: Type]: Expr[String] =
-    Expr(Type.directChildren[A].toList.flatMap(_.toList).map { case (_, child) =>
-      import child.{Underlying => C}
-      Type.plainPrint[C]
-    }.mkString(", "))
+    Expr(
+      Type
+        .directChildren[A]
+        .toList
+        .flatMap(_.toList)
+        .map { case (_, child) =>
+          import child.Underlying as C
+          Type.plainPrint[C]
+        }
+        .mkString(", ")
+    )
 
   /** Same as [[testChildTypesOf]], but materializes a singleton of every child and upcasts it to `A` - which fails with
     * an assertion if the children are not seen from the prefix of `A`.
     */
   def testCasesOf[A: Type]: Expr[List[A]] = {
     val cases = Type.directChildren[A].toList.flatMap(_.toList).map { case (_, child) =>
-      import child.{Underlying => C}
+      import child.Underlying as C
       Expr.singletonOf[C].get.upcast[A]
     }
     cases.foldRight(Expr.quote(List.empty[A]))((head, tail) => Expr.quote(Expr.splice(head) +: Expr.splice(tail)))

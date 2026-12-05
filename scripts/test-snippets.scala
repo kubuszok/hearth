@@ -79,6 +79,32 @@ class HearthExtendedRunner(runner: Runner)(
       )
   }
 
+  /** Hearth's Scala 2.13 artifacts mark `scala-compiler` as `provided`, so it is no longer a transitive dependency:
+    * snippets that compile Scala 2 macros (they use `scala.reflect.macros`) have to declare it explicitly, just like
+    * users on Maven, Gradle or Scala CLI have to (sbt puts the compiler on the compile classpath by itself). On Scala 3
+    * runs the jar is simply unused.
+    */
+  val addScala2CompilerDep: Snippet => Snippet = { snippet =>
+    val scala2Versions = snippet.content.usingDirectives
+      .collect { case UsingDirective("scala", values) => values.filter(_.startsWith("2.")) }
+      .flatten
+      .toList
+      .distinct
+    if (scala2Versions.isEmpty) snippet
+    else {
+      val depLines = scala2Versions.map(v => s"//> using dep org.scala-lang:scala-compiler:$v").mkString("\n")
+      def prepend(content: Snippet.Content.Single): Snippet.Content.Single =
+        Snippet.Content.Single(s"$depLines\n${content.content}")
+      snippet.content match {
+        case single @ Snippet.Content.Single(_) =>
+          snippet.copy(content = prepend(single))
+        case Snippet.Content.Multiple(files) =>
+          val (fileName, first) = files.head
+          snippet.copy(content = Snippet.Content.Multiple(ListMap(fileName -> prepend(first)) ++ files.tail))
+      }
+    }
+  }
+
   export runner.{docsDir, filter, tmpDir}
 
   private val ignored = Map(
@@ -101,7 +127,7 @@ class HearthExtendedRunner(runner: Runner)(
       // add default Scala but only to those snippets that are already run (adding it before would make all of them run)
       howToRun(snippet) match
         case Runner.Strategy.Ignore(_) => snippet
-        case _                         => snippet.copy(content = addDefaultScala(snippet.content))
+        case _                         => addScala2CompilerDep(snippet.copy(content = addDefaultScala(snippet.content)))
     }
 }
 

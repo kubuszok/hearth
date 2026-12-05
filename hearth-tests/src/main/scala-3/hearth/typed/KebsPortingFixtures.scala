@@ -3,9 +3,7 @@ package typed
 
 import scala.quoted.*
 
-final private class KebsPortingFixtures(q: Quotes)
-    extends MacroCommonsScala3(using q),
-      KebsPortingFixturesImpl
+final private class KebsPortingFixtures(q: Quotes) extends MacroCommonsScala3(using q), KebsPortingFixturesImpl
 
 object KebsPortingFixtures {
 

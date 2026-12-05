@@ -4,7 +4,7 @@ package examples
 /** A sealed hierarchy declared inside a trait, used through an object mixing the trait in. */
 trait SealedCake {
   sealed trait Color
-  case object Red   extends Color
+  case object Red extends Color
   case object Green extends Color
 }
 object SealedCakeAll extends SealedCake

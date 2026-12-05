@@ -37,6 +37,20 @@ backed by abstract methods that we later implement for a particular macro system
     //> using dep "com.kubuszok::hearth::{{ hearth_version() }}"
     ```
 
+!!! note "Scala 2.13: `scala-compiler` is no longer transitive"
+
+    In Hearth versions after 0.4.6, `scala-compiler` is a `provided` dependency on Scala 2.13 (see the
+    [FAQ](faq.md#which-parts-of-hearth-end-up-in-my-application-at-runtime-can-i-remove-the-rest-from-a-fat-jar)), so it is
+    not pulled in transitively anymore. sbt puts the compiler on the compile classpath by itself, but with Maven, Gradle
+    or Scala CLI you have to declare it in the module that implements your macros:
+
+    ```scala
+    // Maven / Gradle, Scala 2.13:
+    // "org.scala-lang" % "scala-compiler" % "<scala-version>" % "provided"
+    // Scala CLI, Scala 2.13:
+    //> using dep org.scala-lang:scala-compiler:2.13.16
+    ```
+
 !!! warning
 
     If you want to cross-compile, you most likely also want to [add cross-quotes compiler plugin for Scala 3](cross-quotes.md#installation).
