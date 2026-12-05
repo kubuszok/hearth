@@ -111,7 +111,8 @@ log.cross-quotes = false
     sbt          # bare sbt without --client is forbidden
     ```
 
- - **prefer working with MCP server** when available, it allows for:
+ - **prefer working with MCP server** when available (the `metals` server from the `metals@kubuszok` plugin, see
+   [Metals MCP server](#metals-mcp-server)), it allows for:
 
     - **Compilation**: Request compilation through MCP tools
     - **Testing**: Run tests through MCP tools
@@ -120,8 +121,9 @@ log.cross-quotes = false
     - **Type information**: Query types at specific positions
 
  - **use `sbt --client` when MCP is insufficient** — e.g. when the task requires both Scala 2 and Scala 3
-   (MCP exposes only 1 version at a time), or when MCP is down. Always use `--client` flag as sbt startup
-   is expensive and kills the feedback loop — **never run bare `sbt` without `--client`**
+   (MCP exposes only 1 version at a time), or when MCP is down. How to drive the sbt server (one quoted
+   `;`-joined argument, shutting down servers of worktrees, what not to run) is covered by the
+   `sbt@kubuszok` plugin's skills and enforced by its hooks
  - **redirect sbt output to a temporary file** when running long compilation/test cycles — this avoids
    re-running the same expensive command just to inspect a different part of the output:
    ```bash
@@ -132,22 +134,11 @@ log.cross-quotes = false
  - **do not modify `dev.properties`** - it's primarily used by the developer to focus on working on one platform in their IDE without the issues related to shared sources
    (IDE not being able to identify whether source file should be treated as a part of Scala 2 project or Scala 3 project, JVM or JS or Native)
 
-### Finding the MCP Server Address
+### Metals MCP server
 
-The MCP server configuration is stored in one of these files:
-- `.metals/mcp.json` (standard Metals configuration)
-- `.cursor/mcp.json` (Cursor IDE configuration)
-
-Example configuration:
-```json
-{
-  "servers": {
-    "hearth-metals": {
-      "url": "http://localhost:58885/sse"
-    }
-  }
-}
-```
+The MCP server is `metals`, registered by the `metals@kubuszok` plugin (enabled in `.claude/settings.json`). It runs
+a headless Metals for the session's directory, so every worktree and subagent gets its own. Its tools and setup are
+described by the plugin's `metals-mcp` and `metals-headless` skills.
 
 ### MCP Server Project Configuration
 
@@ -174,19 +165,17 @@ Example configuration:
 3. **If the configuration doesn't match your work:**
    - **SUGGEST** to the user: "I notice `dev.properties` is set to Scala X.X and platform Y, but we're working on Scala A.B / platform Z code. Should I update `dev.properties` to match?"
    - **Wait for confirmation** before proceeding
-   - **After changing `dev.properties`:** The user must reload the Metals build server in their IDE
+   - **After changing `dev.properties`:** call the `import-build` MCP tool, so Metals re-imports the build
    - **DO NOT commit** the `dev.properties` changes
 
 **Example workflow:**
 ```
 Agent: I see we're working on Scala 3-specific code in `src/main/scala-3/`, but dev.properties
-       is configured for Scala 2.13. Should I update dev.properties to use Scala 3 and ask you
-       to reload the build server?
+       is configured for Scala 2.13. Should I update dev.properties to use Scala 3?
 
 User: Yes, go ahead
 
-Agent: [Updates dev.properties to set ide.scala = 3]
-       Please reload the Metals build server in your IDE for the changes to take effect.
+Agent: [Updates dev.properties to set ide.scala = 3, then calls the `import-build` MCP tool]
 ```
 
 ## Quality Assurance

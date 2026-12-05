@@ -10,6 +10,8 @@
   },
   "enabledPlugins": {
     "sbt-kubuszok@kubuszok": true,
-    "hearth@kubuszok": true
+    "hearth@kubuszok": true,
+    "sbt@kubuszok": true,
+    "metals@kubuszok": true
   }
 }
