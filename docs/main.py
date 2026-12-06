@@ -3,6 +3,19 @@ import re
 import subprocess
 
 
+def _with_int_key_aliases(mapping):
+    """mkdocs parsed YAML keys like `2_13` or `3` as integers (YAML 1.1), and Jinja renders
+    `{{ scala.2_13 }}` as the subscript `scala[213]`. TOML keys are always strings, so expose
+    the integer aliases alongside the string keys to keep the macros working unchanged."""
+    if not isinstance(mapping, dict):
+        return mapping
+    aliased = dict(mapping)
+    for key, value in mapping.items():
+        if isinstance(key, str) and key.replace('_', '').isdigit():
+            aliased[int(key.replace('_', ''))] = value
+    return aliased
+
+
 def define_env(env):
 
     hearth_version_string = ''
@@ -38,6 +51,12 @@ def define_env(env):
         hearth_version_string = hearth_version_string[0:-1] + '-SNAPSHOT'
     elif re.compile('.+-[0-9]+-[0-9a-z]{8}').match(hearth_version_string):
         hearth_version_string = hearth_version_string + '-SNAPSHOT'
+
+    # expose extra variables (scala, libraries, ...) with integer key aliases, see above
+    extra = env.variables.get('extra') or {}
+    for name, value in extra.items():
+        if isinstance(value, dict):
+            env.variables[name] = _with_int_key_aliases(value)
 
     @env.macro
     def hearth_version():
