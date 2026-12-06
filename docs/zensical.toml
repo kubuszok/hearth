@@ -3,6 +3,24 @@ site_name = "Hearth documentation"
 repo_url = "https://github.com/kubuszok/hearth"
 edit_uri = "edit/master/docs/user-guide/"
 docs_dir = "user-guide"
+
+nav = [
+  { "Welcome" = "index.md" },
+  { "Basic Utilities" = "basic-utilities.md" },
+  { "Better Printers" = "better-printers.md" },
+  { "Cross Quotes" = "cross-quotes.md" },
+  { "Micro FP" = "micro-fp.md" },
+  { "Standard Extensions" = "standard-extensions.md" },
+  { "Debug Utilities" = "debug-utilities.md" },
+  { "Source Utilities" = "source-utilities.md" },
+  { "Type Name Utilities" = "typename-utilities.md" },
+  { "Best Practices" = "best-practices.md" },
+  { "Derivation Checklist" = "derivation-checklist.md" },
+  { "Prior Art & Influences" = "prior-art.md" },
+  { "Resources & Further Reading" = "resources.md" },
+  { "FAQ" = "faq.md" },
+]
+
 strict = true # ensures that all links are valid
 
 copyright = """
@@ -65,23 +83,6 @@ primary = "black"
 [project.theme.palette.toggle]
 icon = "material/brightness-4"
 name = "Switch to system preference"
-
-nav = [
-  { "Welcome" = "index.md" },
-  { "Basic Utilities" = "basic-utilities.md" },
-  { "Better Printers" = "better-printers.md" },
-  { "Cross Quotes" = "cross-quotes.md" },
-  { "Micro FP" = "micro-fp.md" },
-  { "Standard Extensions" = "standard-extensions.md" },
-  { "Debug Utilities" = "debug-utilities.md" },
-  { "Source Utilities" = "source-utilities.md" },
-  { "Type Name Utilities" = "typename-utilities.md" },
-  { "Best Practices" = "best-practices.md" },
-  { "Derivation Checklist" = "derivation-checklist.md" },
-  { "Prior Art & Influences" = "prior-art.md" },
-  { "Resources & Further Reading" = "resources.md" },
-  { "FAQ" = "faq.md" },
-]
 
 [project.markdown_extensions]
 admonition = {}
