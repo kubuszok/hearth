@@ -1,5 +1,7 @@
 import os
 import re
+import subprocess
+
 
 def define_env(env):
 
@@ -9,26 +11,28 @@ def define_env(env):
     """
     if not hearth_version_string:
         try:
-            pipe = os.popen('git describe --tags')
-            hearth_version_string = pipe.read().replace("\n", '').strip()
-            pipe.close()
+            hearth_version_string = subprocess.run(
+                ['git', 'describe', '--tags'], capture_output=True, text=True, check=True
+            ).stdout.strip()
         except Exception:
             hearth_version_string = ''
     """
-    If that fails then fallback on CI_LATEST_TAG env var we passed manually to Docker image 
+    If that fails then fall back on the CI_LATEST_TAG env var passed manually to the build environment
     """
     if not hearth_version_string:
         try:
             hearth_version_string = env.conf['extra']['local']['tag']
-        except KeyError:
+        except (KeyError, TypeError):
             hearth_version_string = ''
+    if not hearth_version_string:
+        hearth_version_string = os.environ.get('CI_LATEST_TAG', '')
     """
-    Finally fallback on something :/
+    Finally fall back on something :/
     """
     if not hearth_version_string:
         hearth_version_string = 'hearth_version'
     """
-    If git describe tells us that this is NOT a git tag but git tag + some offset, we need to add -SNAPSHOT to match sbt 
+    If git describe tells us that this is NOT a git tag but git tag + some offset, we need to add -SNAPSHOT to match sbt
     """
     if re.compile('.+-[0-9]+-g[0-9a-z]{8}').match(hearth_version_string):
         hearth_version_string = hearth_version_string[0:-1] + '-SNAPSHOT'

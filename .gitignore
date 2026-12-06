@@ -29,3 +29,4 @@ project/metals.sbt
 .claude/*
 !.claude/settings.json
 *.log
+docs/site/
