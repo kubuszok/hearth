@@ -37,6 +37,13 @@ final class MethodsScala3NewestSpec extends MacroSuite {
           // At runtime, NamedTuples are just regular tuples, so .toString gives "(Alice,42)".
           testConstructNamedTuple[(name: String, age: Int)] <==> Data("(Alice,42)")
         }
+
+        test("for type-computed named tuple (values type is a `*:` cons chain)") {
+          // NamedTuple.From[case class] reduces to NamedTuple[names, values] where values is a cons
+          // chain, not a TupleN - the synthesized constructor must still build a TupleN at runtime.
+          testConstructNamedTuple[ClassesScala3NewestSpec.PersonFromCaseClass] <==> Data("(Alice,42)")
+          testConstructNamedTuple[ClassesScala3NewestSpec.PersonConsValues] <==> Data("(Alice,42)")
+        }
       }
 
       group("field extraction: extract named tuple fields by name") {

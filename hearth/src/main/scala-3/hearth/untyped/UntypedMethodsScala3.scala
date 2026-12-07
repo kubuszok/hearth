@@ -735,20 +735,18 @@ trait UntypedMethodsScala3 extends UntypedMethods { this: MacroCommonsScala3 =>
         case 0 =>
           castTo(instanceTpe, '{ scala.EmptyTuple })
         case n if n < 23 =>
-          val underlyingTupleTpe = dealiasRecursive(instanceTpe) match {
-            case AppliedType(_, List(_, valuesTpe)) => valuesTpe
-            case _ => hearthAssertionFailed(s"Expected NamedTuple AppliedType, got ${instanceTpe.show}")
-          }
+          // The values type argument is a TupleN for literal named tuples, but a `*:` cons chain for
+          // type-computed ones (NamedTuple.From, Tuple.Map, ...), and the `*:` class has only a nullary
+          // constructor - so the runtime TupleN is built from the extracted field types, the same way
+          // SyntheticGenericTupleConstructor does it, not from the values type's own constructor symbol.
           type NT
           given scala.quoted.Type[NT] = instanceTpe.asType.asInstanceOf[scala.quoted.Type[NT]]
-          type Underlying
-          given scala.quoted.Type[Underlying] = underlyingTupleTpe.asType.asInstanceOf[scala.quoted.Type[Underlying]]
-          val tupleCtor = underlyingTupleTpe.typeSymbol.primaryConstructor
-          val select = New(TypeTree.of[Underlying]).select(tupleCtor)
-          val applied =
-            if underlyingTupleTpe.typeArgs.nonEmpty then select.appliedToTypes(underlyingTupleTpe.typeArgs)
-            else select
-          Typed(applied.appliedToArgss(List(elements)), TypeTree.of[NT])
+          val tupleClass = defn.TupleClass(n)
+          val tupleN = New(Inferred(tupleClass.typeRef.appliedTo(fieldTypes)))
+            .select(tupleClass.primaryConstructor)
+            .appliedToTypes(fieldTypes)
+            .appliedToArgs(elements)
+          Typed(tupleN, TypeTree.of[NT])
         case _ =>
           castTo(instanceTpe, tupleFromArray(elements))
       }

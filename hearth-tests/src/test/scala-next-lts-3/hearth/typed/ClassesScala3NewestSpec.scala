@@ -132,6 +132,21 @@ final class ClassesScala3NewestSpec extends MacroSuite {
       testNamedTupleConstructRoundTrip[(zeta: Int, alpha: String)] <==> "zeta=42, alpha=hello"
     }
 
+    test("NamedTuple round-trip for type-computed named tuples (values type is a `*:` cons chain)") {
+      import ClassesFixtures.testNamedTupleConstructRoundTrip
+
+      testNamedTupleConstructRoundTrip[ClassesScala3NewestSpec.PersonFromCaseClass] <==> "name=hello, age=42"
+      testNamedTupleConstructRoundTrip[ClassesScala3NewestSpec.PersonFromNamesDropNames] <==> "name=hello, age=42"
+      testNamedTupleConstructRoundTrip[ClassesScala3NewestSpec.PersonMappedValues] <==> "name=hello, age=42"
+      testNamedTupleConstructRoundTrip[ClassesScala3NewestSpec.PersonConsValues] <==> "name=hello, age=42"
+    }
+
+    test("Class.apply picks the NamedTuple view for a type-computed named tuple") {
+      import ClassesFixtures.testClassViewKind
+
+      testClassViewKind[ClassesScala3NewestSpec.PersonFromCaseClass] <==> "NamedTuple"
+    }
+
     test("NamedTuple[A].{construct and fields} should return <no named tuple> for non-named-tuple types") {
       import ClassesFixtures.testNamedTupleConstructAndFields
 
@@ -143,4 +158,16 @@ final class ClassesScala3NewestSpec extends MacroSuite {
 object ClassesScala3NewestSpec {
 
   type PersonTuple = (name: String, age: Int)
+
+  case class Person(name: String, age: Int)
+
+  // NamedTuple types computed at the type level reduce their values type argument to a `*:` cons chain,
+  // unlike the TupleN values of a literal named tuple.
+  type PersonFromCaseClass = scala.NamedTuple.From[Person]
+  type PersonFromNamesDropNames =
+    scala.NamedTuple.NamedTuple[scala.NamedTuple.Names[PersonFromCaseClass], scala.NamedTuple.DropNames[
+      PersonFromCaseClass
+    ]]
+  type PersonMappedValues = scala.NamedTuple.NamedTuple[("name", "age"), Tuple.Map[(String, Int), [X] =>> X]]
+  type PersonConsValues = scala.NamedTuple.NamedTuple[("name", "age"), String *: Int *: EmptyTuple]
 }
