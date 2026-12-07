@@ -106,6 +106,7 @@ For detailed guidance on each topic, see [Best Practices](best-practices.md) and
 Methods over 8000 bytes of bytecode are never JIT-compiled by HotSpot (`DontCompileHugeMethods` is on by default), and 64 KB is "Method too large". Big types reach both limits unless the code grows linearly with the number of fields/subtypes:
 
 - [ ] One local `def` per field/subtype and flat statements in the method that calls them
+- [ ] An `Expr` spliced more than once (e.g. once per field) is copied at every use - bind it to a `val` with `ValDefs.createVal` first, or one expansion over a wide inline argument fails with "Method too large" (64 KB)
 - [ ] No `try`, `if` or `match` inside argument lists (e.g. a constructor call with one per field) — the operand-stack spills and `StackMapTable` frames grow quadratically; bind each to a `val` first
 - [ ] No nesting per field (a closure, `flatMap` or `match` inside the previous field's)
 - [ ] Branch in the macro on statically known configuration instead of emitting a runtime `if` per field; for runtime configuration, compute the decision once per call, not per field

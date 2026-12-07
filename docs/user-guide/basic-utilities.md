@@ -1899,6 +1899,8 @@ Then we would have to create these definitions programmatically with automatic s
 
 !!! tip "`ValDefs` utilities are not needed if you can make `var`/`val`/`lazy val`/`def` inside (cross) quotes. Only if you need to use the fresh names they become necessary to avoid the name clashes."
 
+!!! tip "Splicing the same `Expr` more than once copies its whole tree at every use site. If you reference an expression repeatedly (e.g. once per field of a product), bind it with `ValDefs.createVal` first and splice the reference instead - otherwise a wide inline argument can push a single macro expansion over the JVM's 64 KB per-method limit (\"Method too large\")."
+
 !!! tip "`ValDefs` creates `var`/`val`/`lazy val`/`def` when you know their (initial) value upfront. If you need to construct it, use [`ValDefBuilder`](#valdefbuilder)."
 
 !!! info "`DirectStyle[ValDefs]` is available without extra imports"
