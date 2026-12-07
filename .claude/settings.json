@@ -12,6 +12,7 @@
     "sbt-kubuszok@kubuszok": true,
     "hearth@kubuszok": true,
     "sbt@kubuszok": true,
-    "metals@kubuszok": true
+    "metals@kubuszok": true,
+    "scala-cli-md-spec@kubuszok": true
   }
 }
