@@ -28,6 +28,19 @@ final class MethodsScala3NewestSpec extends MacroSuite {
             "constructors" -> Data.list(Data("(name: java.lang.String, age: scala.Int)"))
           )
         }
+
+        test("for named tuple with the values type behind an alias (tuple alias, cons-chain alias)") {
+          testConstructorsExtraction[ClassesScala3NewestSpec.PersonAliasedValues] <==> Data.map(
+            "primaryConstructor" -> Data("(name: java.lang.String, age: scala.Int)"),
+            "defaultConstructor" -> Data("<no default constructor>"),
+            "constructors" -> Data.list(Data("(name: java.lang.String, age: scala.Int)"))
+          )
+          testConstructorsExtraction[ClassesScala3NewestSpec.PersonConsAliasValues] <==> Data.map(
+            "primaryConstructor" -> Data("(a: scala.Int, b: java.lang.String)"),
+            "defaultConstructor" -> Data("<no default constructor>"),
+            "constructors" -> Data.list(Data("(a: scala.Int, b: java.lang.String)"))
+          )
+        }
       }
 
       group("constructor instantiation: construct a NamedTuple via the synthesized constructor") {
