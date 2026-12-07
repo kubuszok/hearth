@@ -553,31 +553,37 @@ trait ClassesFixturesImpl { this: MacroCommons =>
         val indexExpr = Expr(index)
         Expr.quote(Expr.splice(tuple).asInstanceOf[Product].productElement(Expr.splice(indexExpr)))
       }
-      val makeArgument: Parameter => MIO[Expr_??] = param => {
-        import param.tpe.Underlying as Field
-        val value = element(expected, param.index)
-        MIO.pure(Expr.quote(Expr.splice(value).asInstanceOf[Field]).as_??)
-      }
-      namedTuple.construct(CaseClass.ConstructField[MIO](makeArgument)).unsafe.runSync._2 match {
-        case Right(Some(constructed)) =>
-          val fieldValues = namedTuple.fields.zipWithIndex
-            .map { case ((name, _), index) =>
-              val nameExpr = Expr(name)
-              val value = element(constructed, index)
-              Expr.quote(Expr.splice(nameExpr) + "=" + Expr.splice(value).toString)
+      // bind to vals: the exprs below are referenced once per field, and splicing a big inline argument
+      // (e.g. a 23-field tuple literal) into every field would blow the 64 KB method limit in one expansion
+      ValDefs.createVal[A](expected, FreshName.FromPrefix("expected")).use { expectedRef =>
+        val makeArgument: Parameter => MIO[Expr_??] = param => {
+          import param.tpe.Underlying as Field
+          val value = element(expectedRef, param.index)
+          MIO.pure(Expr.quote(Expr.splice(value).asInstanceOf[Field]).as_??)
+        }
+        namedTuple.construct(CaseClass.ConstructField[MIO](makeArgument)).unsafe.runSync._2 match {
+          case Right(Some(constructed)) =>
+            ValDefs.createVal[A](constructed, FreshName.FromPrefix("constructed")).use { constructedRef =>
+              val fieldValues = namedTuple.fields.zipWithIndex
+                .map { case ((name, _), index) =>
+                  val nameExpr = Expr(name)
+                  val value = element(constructedRef, index)
+                  Expr.quote(Expr.splice(nameExpr) + "=" + Expr.splice(value).toString)
+                }
+                .reduceOption((acc, part) => Expr.quote(Expr.splice(acc) + ", " + Expr.splice(part)))
+                .getOrElse(Expr("<no fields>"))
+              val fieldsExpr = Expr(fields)
+              Expr.quote {
+                Data.map(
+                  "fields" -> Data(Expr.splice(fieldsExpr)),
+                  "fieldValues" -> Data(Expr.splice(fieldValues)),
+                  "constructedEqualsExpected" -> Data(Expr.splice(constructedRef) == Expr.splice(expectedRef))
+                )
+              }
             }
-            .reduceOption((acc, part) => Expr.quote(Expr.splice(acc) + ", " + Expr.splice(part)))
-            .getOrElse(Expr("<no fields>"))
-          val fieldsExpr = Expr(fields)
-          Expr.quote {
-            Data.map(
-              "fields" -> Data(Expr.splice(fieldsExpr)),
-              "fieldValues" -> Data(Expr.splice(fieldValues)),
-              "constructedEqualsExpected" -> Data(Expr.splice(constructed) == Expr.splice(expected))
-            )
-          }
-        case Right(None)  => Expr(Data("<not constructible>"))
-        case Left(errors) => Expr(Data(s"<failed: ${errors.mkString(", ")}>"))
+          case Right(None)  => Expr(Data("<not constructible>"))
+          case Left(errors) => Expr(Data(s"<failed: ${errors.mkString(", ")}>"))
+        }
       }
     }
   }
@@ -645,19 +651,23 @@ trait ClassesFixturesImpl { this: MacroCommons =>
       namedTuple.construct(makeArgument).unsafe.runSync._2 match {
         case Right(Some(constructedExpr)) =>
           val fields = namedTuple.primaryConstructor.parameters.flatten.toList
-          val parts: List[Expr[String]] = fields.map { case (name, param) =>
-            val nameExpr = Expr(name)
-            val idx = Expr(param.index)
-            Expr.quote {
-              val product = Expr.splice(constructedExpr).asInstanceOf[Product]
-              Expr.splice(nameExpr) + "=" + product.productElement(Expr.splice(idx)).toString
+          // bind to a val: the constructed expr is referenced once per field, and splicing a wide
+          // construction into every field would blow the 64 KB method limit in one expansion
+          ValDefs.createVal[A](constructedExpr, FreshName.FromPrefix("constructed")).use { constructedRef =>
+            val parts: List[Expr[String]] = fields.map { case (name, param) =>
+              val nameExpr = Expr(name)
+              val idx = Expr(param.index)
+              Expr.quote {
+                val product = Expr.splice(constructedRef).asInstanceOf[Product]
+                Expr.splice(nameExpr) + "=" + product.productElement(Expr.splice(idx)).toString
+              }
             }
+            if (parts.isEmpty) Expr("<no fields>")
+            else
+              parts.reduceLeft { (acc, part) =>
+                Expr.quote(Expr.splice(acc) + ", " + Expr.splice(part))
+              }
           }
-          if (parts.isEmpty) Expr("<no fields>")
-          else
-            parts.reduceLeft { (acc, part) =>
-              Expr.quote(Expr.splice(acc) + ", " + Expr.splice(part))
-            }
         case Right(None)  => Expr("<not constructible>")
         case Left(errors) => Expr(s"<failed: ${errors.mkString(", ")}>")
       }

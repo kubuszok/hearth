@@ -430,17 +430,21 @@ trait MethodsFixturesImpl { this: MacroCommons =>
     Type[A].primaryConstructor match {
       case Some(constructor) =>
         val fields = constructor.totalParameters.flatten.toList
-        val parts: List[Expr[String]] = fields.map { case (name, param) =>
-          val idx = Expr(param.index)
-          Expr.quote {
-            val product = Expr.splice(instance).asInstanceOf[Product]
-            Expr.splice(Expr(name)) + "=" + product.productElement(Expr.splice(idx)).toString
+        // bind to a val: the instance is referenced once per field, and splicing a big inline argument
+        // into every field would blow the 64 KB method limit in one expansion
+        ValDefs.createVal[A](instance, FreshName.FromPrefix("nt")).use { instanceRef =>
+          val parts: List[Expr[String]] = fields.map { case (name, param) =>
+            val idx = Expr(param.index)
+            Expr.quote {
+              val product = Expr.splice(instanceRef).asInstanceOf[Product]
+              Expr.splice(Expr(name)) + "=" + product.productElement(Expr.splice(idx)).toString
+            }
           }
+          val combined = parts.reduceLeft { (acc, part) =>
+            Expr.quote(Expr.splice(acc) + ", " + Expr.splice(part))
+          }
+          Expr.quote(Data(Expr.splice(combined)))
         }
-        val combined = parts.reduceLeft { (acc, part) =>
-          Expr.quote(Expr.splice(acc) + ", " + Expr.splice(part))
-        }
-        Expr.quote(Data(Expr.splice(combined)))
       case None => Expr(Data("<no primary constructor>"))
     }
   }

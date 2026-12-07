@@ -234,8 +234,34 @@ final class ClassesScala3NewestSpec extends MacroSuite {
           .mkString(", ")
       }
 
-      test("arity boundary: 23 fields keep their order when rebuilt from distinct values") {
-        testNamedTupleRebuild[ClassesScala3NewestSpec.Big23FromCC](ClassesScala3NewestSpec.big23FromCCValue) <==> Data
+      test("arity boundary: 23 fields keep their order when rebuilt from a distinct-values inline literal") {
+        // the fixture val-binds the expected value, so passing a wide inline literal here must not
+        // blow the 64 KB method limit despite the value being referenced once per field
+        testNamedTupleRebuild[ClassesScala3NewestSpec.Big23FromCC](
+          f1 = 1,
+          f2 = 2,
+          f3 = 3,
+          f4 = 4,
+          f5 = 5,
+          f6 = 6,
+          f7 = 7,
+          f8 = 8,
+          f9 = 9,
+          f10 = 10,
+          f11 = 11,
+          f12 = 12,
+          f13 = 13,
+          f14 = 14,
+          f15 = 15,
+          f16 = 16,
+          f17 = 17,
+          f18 = 18,
+          f19 = 19,
+          f20 = 20,
+          f21 = 21,
+          f22 = 22,
+          f23 = 23
+        ) <==> Data
           .map(
             "fields" -> Data((1 to 23).map(i => s"f$i: scala.Int").mkString("(", ", ", ")")),
             "fieldValues" -> Data((1 to 23).map(i => s"f$i=$i").mkString(", ")),
@@ -394,31 +420,4 @@ object ClassesScala3NewestSpec {
   )
   type Big22FromCC = scala.NamedTuple.From[Big22]
   type Big23FromCC = scala.NamedTuple.From[Big23]
-
-  // bound to a val so the macro expansion splices a reference instead of duplicating the whole literal per field
-  val big23FromCCValue: Big23FromCC = (
-    f1 = 1,
-    f2 = 2,
-    f3 = 3,
-    f4 = 4,
-    f5 = 5,
-    f6 = 6,
-    f7 = 7,
-    f8 = 8,
-    f9 = 9,
-    f10 = 10,
-    f11 = 11,
-    f12 = 12,
-    f13 = 13,
-    f14 = 14,
-    f15 = 15,
-    f16 = 16,
-    f17 = 17,
-    f18 = 18,
-    f19 = 19,
-    f20 = 20,
-    f21 = 21,
-    f22 = 22,
-    f23 = 23
-  )
 }
