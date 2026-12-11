@@ -233,10 +233,23 @@ trait UntypedTypesScala3 extends UntypedTypes { this: MacroCommonsScala3 =>
         }
       }
 
+      // NOTE: on Scala 3, `Symbol.pos` under `-Xcheck-macros` warns "Missing symbol position (defaulting to
+      // position 0)" for any symbol that has a source file but no span, and then returns a fabricated
+      // position-0 `Some` instead of `None`. Synthetic members (e.g. a case class's `_1`..`_N` accessors, pickled
+      // into TASTy without spans) never have a user-meaningful source position, so for them we return `None`
+      // WITHOUT calling `.pos`. For everything else we keep calling `.pos` on purpose: if that warning ever
+      // fires for a new kind of symbol, treat it as a signal - find out which symbol it is and decide
+      // explicitly how to handle it (e.g. add another `None` case here, as was done for `Flags.Synthetic`;
+      // note that members read from TASTy of another compilation unit also lack spans, so they are the likely
+      // next hit - guarding them means returning `None` for `!symbol.isDefinedInCurrentRun` too, at the cost
+      // of `Type.position`/`Method.position` becoming `None` for classpath types, like on Scala 2), rather
+      // than blanket-mapping fake positions to `None`, which would hide the next case from us.
       def positionOf(symbol: Symbol): Option[Position] =
-        symbol.pos
-          // Removes values like "/BCDEF/java.base/java/lang/Object.sig" which are not actual positions.
-          .filterNot(_.sourceFile.path.endsWith(".sig"))
+        if symbol.flags.is(Flags.Synthetic) then None
+        else
+          symbol.pos
+            // Removes values like "/BCDEF/java.base/java/lang/Object.sig" which are not actual positions.
+            .filterNot(_.sourceFile.path.endsWith(".sig"))
 
       implicit val symbolOrdering: Ordering[Symbol] = {
         val stringSorting = hearth.fp.NaturalLanguageOrdering.caseSensitive

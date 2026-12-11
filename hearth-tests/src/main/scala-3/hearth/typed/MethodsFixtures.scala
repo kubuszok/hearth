@@ -117,6 +117,10 @@ object MethodsFixtures {
   private def testAccessorMetadataImpl[A: Type](methodName: Expr[String])(using q: Quotes): Expr[Data] =
     new MethodsFixtures(q).testAccessorMetadata[A](methodName)
 
+  inline def testMethodPosition[A](inline methodName: String): Data = ${ testMethodPositionImpl[A]('methodName) }
+  private def testMethodPositionImpl[A: Type](methodName: Expr[String])(using q: Quotes): Expr[Data] =
+    new MethodsFixtures(q).testMethodPosition[A](methodName)
+
   inline def testMethodProperties[A](inline methodName: String): Data = ${
     testMethodPropertiesImpl[A]('methodName)
   }

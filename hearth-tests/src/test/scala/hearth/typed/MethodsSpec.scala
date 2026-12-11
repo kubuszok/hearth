@@ -45,6 +45,24 @@ final class MethodsSpec extends MacroSuite {
     else
       Data(s"Some(hearth-tests/src/main/scala/hearth/examples/methods.scala:$line:$column)")
 
+  group("regression: synthetic members report no position") {
+    // On Scala 3 under -Xcheck-macros, resolving `Symbol.pos` of a synthetic member pickled into TASTy without a
+    // span warns "Missing symbol position" and fabricates a position-0 `Some`. Synthetic members have no
+    // user-meaningful source position, so `position` must be `None` (without calling `.pos`) - on both platforms
+    // (Scala 2 never stored positions of previous-compilation-unit members).
+    test("synthetic `copy` reports position == None") {
+      MethodsFixtures.testMethodPosition[examples.methods.CaseWithDefaults]("copy") <==>
+        Data.list(Data.map("isSynthetic" -> Data(true), "position" -> Data("None")))
+    }
+    test("synthetic `_1` accessor reports position == None (Scala 3 only)") {
+      val result = MethodsFixtures.testMethodPosition[examples.methods.CaseWithDefaults]("_1")
+      if (LanguageVersion.byHearth.isScala3)
+        result <==> Data.list(Data.map("isSynthetic" -> Data(true), "position" -> Data("None")))
+      else
+        result <==> Data.list() // Scala 2 case classes have no `_1`
+    }
+  }
+
   group("regression: intersection types") {
 
     // `instanceTpe.typeSymbol` is `NoSymbol` for an intersection `A & B` (an `AndType`), so reading members only from

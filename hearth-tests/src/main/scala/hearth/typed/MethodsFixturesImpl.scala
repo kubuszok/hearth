@@ -112,6 +112,21 @@ trait MethodsFixturesImpl { this: MacroCommons =>
       Environment.reportErrorAndAbort(s"Method name must be a string literal, got ${methodName.prettyPrint}")
   }
 
+  // Regression test for the "Missing symbol position" warning under -Xcheck-macros: synthetic members (e.g. a case
+  // class's `copy` or `_1`..`_N` accessors, pickled into TASTy without spans) must report `position == None` WITHOUT
+  // resolving `Symbol.pos` (which would warn and fabricate a position-0 `Some`).
+  def testMethodPosition[A: Type](methodName: Expr[String]): Expr[Data] = methodName match {
+    case Expr(name) =>
+      Expr(Data(Type[A].methods.filter(_.name == name).map { m =>
+        Data.map(
+          "isSynthetic" -> Data(m.isSynthetic),
+          "position" -> Data(m.position.map(_.prettyPrintLong).toString)
+        )
+      }))
+    case _ =>
+      Environment.reportErrorAndAbort(s"Method name must be a string literal, got ${methodName.prettyPrint}")
+  }
+
   private def renderMethods(methods: List[Method]): Data =
     Data(
       methods

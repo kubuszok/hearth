@@ -51,6 +51,9 @@ final private class MethodsFixtures(val c: blackbox.Context) extends MacroCommon
   def testAccessorMetadataImpl[A: c.WeakTypeTag](methodName: c.Expr[String]): c.Expr[Data] =
     testAccessorMetadata[A](methodName)
 
+  def testMethodPositionImpl[A: c.WeakTypeTag](methodName: c.Expr[String]): c.Expr[Data] =
+    testMethodPosition[A](methodName)
+
   def testMethodVisibilityImpl[A: c.WeakTypeTag](methodName: c.Expr[String]): c.Expr[Data] =
     testMethodVisibility[A](methodName)
 
@@ -232,6 +235,9 @@ object MethodsFixtures {
 
   def testAccessorMetadata[A](methodName: String): Data =
     macro MethodsFixtures.testAccessorMetadataImpl[A]
+
+  def testMethodPosition[A](methodName: String): Data =
+    macro MethodsFixtures.testMethodPositionImpl[A]
 
   def testMethodVisibility[A](methodName: String): Data =
     macro MethodsFixtures.testMethodVisibilityImpl[A]
