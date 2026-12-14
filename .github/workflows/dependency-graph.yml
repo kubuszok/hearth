@@ -10,6 +10,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      # Maven Central rate-limits CI runners: resolve from Google's mirror first, repo1 as fallback.
+      - uses: kubuszok/github-actions/maven-central-mirror@main
       - uses: coursier/cache-action@v9
       - uses: sbt/setup-sbt@v1
       - uses: scalacenter/sbt-dependency-submission@v3
