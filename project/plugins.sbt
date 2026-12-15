@@ -1,5 +1,5 @@
 // kubuszok plugin (bundles: sbt-git, sbt-scalafmt, sbt-scoverage, sbt-projectmatrix, sbt-commandmatrix, sbt-pgp, sbt-mima-plugin, sbt-ide-settings, sbt-welcome, sbt-scalajs, sbt-scala-native)
-addSbtPlugin("com.kubuszok" % "sbt-kubuszok" % "0.2.6")
+addSbtPlugin("com.kubuszok" % "sbt-kubuszok" % "0.2.7")
 // benchmarks
 addSbtPlugin("com.github.sbt" % "sbt-jmh" % "0.4.9")
 
