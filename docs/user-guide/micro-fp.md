@@ -520,6 +520,14 @@ Provides a way to write effectful code in a direct style, similar to using `for`
     }
     ```
 
+!!! note "`runSafe` evaluates its argument on another thread"
+
+    To be stack-safe, each `runSafe` evaluates its argument on a thread with an empty stack, while the calling thread
+    waits. On JDK 21+ it is a new virtual thread, on older JDKs it is a platform thread, reused once its previous
+    argument has been evaluated. `Console.out`, `Console.err` and the context class loader are the caller's, but don't
+    pass values through a `ThreadLocal` or `scala.util.DynamicVariable`: a reused thread would not see the caller's
+    current value. Use plain arguments or `MLocal` instead.
+
 ### Combined Type Classes
 
 The library provides combined type classes to avoid implicit resolution conflicts:

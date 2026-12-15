@@ -2,7 +2,8 @@ package hearth
 package fp
 package effect
 
-import java.util.concurrent.*
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.locks.LockSupport
 import scala.concurrent.*
 
 private[hearth] object DirectStyleExecutor {
@@ -11,11 +12,16 @@ private[hearth] object DirectStyleExecutor {
     *
     * @since 0.1.0
     */
-  def apply[A](thunk: => A): A =
+  def apply[A](thunk: => A): A = virtualThreads match {
+    case Some(ec) => runOnVirtualThread(thunk)(ec)
+    case None     => reusableThreads.run(thunk)
+  }
+
+  private def runOnVirtualThread[A](thunk: => A)(implicit ec: ExecutionContext): A =
     Await
       .result(
-        scala.concurrent.Future {
-          scala.concurrent.blocking {
+        Future {
+          blocking {
             try
               Right(thunk)
             catch {
@@ -32,16 +38,13 @@ private[hearth] object DirectStyleExecutor {
   /** Virtual threads are only available on JVM and only from JDK 21+.
     *
     * So we need to discover if they are available and fall back if they are not.
-    *
-    * @since 0.1.0
     */
-  implicit val ec: ExecutionContext = ExecutionContext.fromExecutorService {
+  private val virtualThreads: Option[ExecutionContext] =
     try
-      newVirtualThreadPerTaskExecutor()
+      Some(ExecutionContext.fromExecutorService(newVirtualThreadPerTaskExecutor()))
     catch {
-      case _: Throwable => new FallbackExecutor
+      case _: Throwable => None
     }
-  }
 
   private def newVirtualThreadPerTaskExecutor(): ExecutorService = {
     val method = classOf[java.util.concurrent.Executors].getDeclaredMethod("newVirtualThreadPerTaskExecutor")
@@ -49,51 +52,104 @@ private[hearth] object DirectStyleExecutor {
     method.invoke(null).asInstanceOf[java.util.concurrent.ExecutorService]
   }
 
-  private class FallbackExecutor extends AbstractExecutorService with AutoCloseable {
+  private lazy val reusableThreads = new ReusableThreads(keepAliveNanos = 1000000000L)
 
-    private val factory = new ThreadFactory {
-      override def newThread(r: Runnable): Thread = new Thread(r, "Hearth MIO direct-style runner")
-    }
-    private val shutdownFlag = new java.util.concurrent.atomic.AtomicBoolean(false)
-    private val phaser = new Phaser(1) // self
+  /** Runs each thunk on a platform thread with an empty stack, reusing the threads whose thunks have already finished.
+    *
+    * The caller always waits for its thunk, so N nested calls need N threads, no matter what: a pool with an upper
+    * limit would deadlock. What we can avoid is starting a new thread for each of the calls made one after another.
+    *
+    * An idle thread ends after `keepAliveNanos`: it pins the class loader of the macro which started it, and the values
+    * which thunks left in `ThreadLocal`s.
+    */
+  final private[effect] class ReusableThreads(keepAliveNanos: Long) {
 
-    override def execute(command: Runnable): Unit = {
-      if (isShutdown) throw new RejectedExecutionException("Executor is shut down")
-      phaser.register()
-      val wrapped = new Runnable {
-        override def run(): Unit =
-          try command.run()
-          finally ignore(phaser.arriveAndDeregister())
+    // Used as a stack: the most recently used threads are taken first, so the surplus ones stay idle and can expire.
+    // Guards also `Worker.assigned` of the idle workers, so that a worker cannot expire while it is being given a task.
+    private val idle = new java.util.ArrayDeque[Worker]
+
+    def run[A](thunk: => A): A = {
+      val task = new Task(() => thunk)
+      val reused = idle.synchronized {
+        val worker = idle.pollLast()
+        if (worker ne null) worker.assigned = task
+        worker
       }
-      val t = factory.newThread(wrapped)
-      t.start()
+      if (reused ne null) LockSupport.unpark(reused)
+      else new Worker(task).start()
+      task.await()
     }
 
-    override def shutdown(): Unit =
-      if (shutdownFlag.compareAndSet(false, true))
-        ignore(phaser.arriveAndDeregister())
+    final private class Task[A](thunk: () => A) {
 
-    override def shutdownNow(): java.util.List[Runnable] = {
-      shutdown()
-      java.util.Collections.emptyList()
+      // A new thread would inherit these from the caller, a reused one has to be given them.
+      private val contextClassLoader = Thread.currentThread().getContextClassLoader
+      private val consoleOut = Console.out
+      private val consoleErr = Console.err
+
+      private val caller = Thread.currentThread()
+      private var result: Either[Throwable, A] = null
+      @volatile private var isDone = false
+
+      def execute(): Unit =
+        try {
+          Thread.currentThread().setContextClassLoader(contextClassLoader)
+          result = Right(Console.withOut(consoleOut)(Console.withErr(consoleErr)(thunk())))
+        } catch {
+          // Catch _everything_ including fatal errors: the caller has to be woken up, and it decides what to do with them.
+          case e: Throwable => result = Left(e)
+        }
+
+      def complete(): Unit = {
+        isDone = true
+        LockSupport.unpark(caller)
+      }
+
+      def await(): A = {
+        // `blocking` lets the caller's thread pool (if it has one) compensate for the blocked thread.
+        if (!isDone) blocking {
+          while (!isDone) {
+            LockSupport.park(this)
+            if (!isDone && Thread.interrupted()) throw new InterruptedException
+          }
+        }
+        result.fold(throw _, identity)
+      }
     }
 
-    override def isShutdown: Boolean = shutdownFlag.get()
-    override def isTerminated: Boolean = isShutdown && phaser.isTerminated
+    final private class Worker(@volatile var assigned: Task[?]) extends Thread("Hearth MIO direct-style runner") {
 
-    override def awaitTermination(timeout: Long, unit: TimeUnit): Boolean = {
-      if (!isShutdown) return false
-      val phase = phaser.getPhase
-      try {
-        phaser.awaitAdvanceInterruptibly(phase, timeout, unit)
+      // An idle thread must not delay the JVM's exit.
+      setDaemon(true)
+
+      override def run(): Unit = while (awaitTask()) runTask()
+
+      // A separate method, because a local variable of `run` would keep the last task (and its result) reachable for as
+      // long as the worker is idle.
+      private def runTask(): Unit = {
+        val task = assigned
+        assigned = null
+        // An interruption aimed at the previous thunk would terminate this one.
+        ignore(Thread.interrupted())
+        task.execute()
+        // Before waking the caller up, so that its next call already finds this worker.
+        try idle.synchronized(idle.addLast(this))
+        finally task.complete()
+      }
+
+      /** Returns false if there was no task for `keepAliveNanos` and the thread should end. */
+      private def awaitTask(): Boolean = {
+        val idleSince = System.nanoTime()
+        while (assigned eq null) {
+          val remaining = keepAliveNanos - (System.nanoTime() - idleSince)
+          if (remaining > 0) {
+            LockSupport.parkNanos(ReusableThreads.this, remaining)
+            // An interrupted thread does not park, so this loop would be spinning.
+            ignore(Thread.interrupted())
+          } else if (idle.synchronized(idle.removeFirstOccurrence(this))) return false
+        }
         true
-      } catch {
-        case e: MIO.MioTimeoutException => throw e
-        case _: TimeoutException        => false
-        case e: InterruptedException    => throw e
       }
     }
-
-    override def close(): Unit = shutdown()
   }
 }
