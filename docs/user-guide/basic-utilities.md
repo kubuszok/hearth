@@ -4097,13 +4097,14 @@ trait gets a `match` of its own inside that `case`. For many macros (`Show`, `Eq
 | generate one piece of code for several subtypes                                                               | `cases.groupWhere(subtype => Option("name"))`  |
 | make the same decisions where there is no value to match on: in a decoder, a schema, a generator              | `cases.toList`                                 |
 | choose the result type after seeing the results for all the cases                                             | `matchCases(cases)`                            |
-| support hierarchies with several subtypes of the same simple name, or with a non-abstract sealed class as `A` | `matchOn(value, enumm.cases)`                  |
+| support several subtypes with the same simple name                                                            | `matchOn(value, enumm.cases)`                  |
+| support a [non-abstract sealed class](#non-abstract-sealed-classes) as `A`                                    | `cases.withRemainders(policy)`                 |
 
-The last row is a limitation of the simplified version: only one of the subtypes with the same simple name gets a `case`,
-and instances of `A` itself have none, so the other ones are a `MatchError` at runtime.
+The last two rows are limitations of the simplified version: only one of the subtypes with the same simple name gets a
+`case`, and the instances of `A` itself have none, so the other ones are a `MatchError` at runtime.
 
 Until you configure something, moving from one to the other changes the generated cases only for the hierarchies from the
-last row, and for a child that is also a subtype of another child (`case class X() extends A with Nested`): it is left to
+last two rows, and for a child that is also a subtype of another child (`case class X() extends A with Nested`): it is left to
 the case of that other child. The handler receives the same typed value:
 
 ```scala
