@@ -1047,8 +1047,8 @@ trait Classes { this: MacroCommons =>
       *
       * When a class extends two nested sealed traits, and both of them have a case, the first one handles it.
       *
-      * In macros for type classes of `F[_]` use it on `F[A]` for the type parameter `A` of the generated method, not on a
-      * placeholder like `F[Any]`: a subtype of `F[Int]` is possible for an unknown `A`, but not for `Any`.
+      * In macros for type classes of `F[_]` use it on `F[A]` for the type parameter `A` of the generated method, not on
+      * a placeholder like `F[Any]`: a subtype of `F[Int]` is possible for an unknown `A`, but not for `Any`.
       *
       * Two splits are equal when they have equal cases in the same order.
       *
