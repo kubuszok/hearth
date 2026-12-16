@@ -35,28 +35,88 @@ trait EnvironmentCrossQuotesSupport { this: Environments =>
     def stripFreeTypes(ctx: scala.reflect.macros.blackbox.Context)(expr: ctx.Expr[Any]): ctx.Expr[Any] =
       stripFreeTypesIn(ctx)(expr)
 
+    // `isFreeType` is not in the public blackbox.Context API surface.
+    private def isFreeType(sym: scala.reflect.api.Universe#Symbol): Boolean =
+      try sym.getClass.getMethod("isFreeType").invoke(sym).asInstanceOf[java.lang.Boolean].booleanValue()
+      catch { case _: Throwable => false }
+
+    private var localTypeParams: Map[(Any, String, Int), Any] = Map.empty
+
+    /** The type parameter `name` (taking `arity` type arguments of its own) of a method in the generated code
+      * (`Expr.quote { def method[G[_], A] = ... }`), as a free type (see [[stripFreeTypes]]).
+      *
+      * It is the same one for the same name, so types mentioning it can be compared.
+      *
+      * Returns a `Type` of the current macro context ([[ctx]]).
+      *
+      * @since 0.4.7
+      */
+    def localTypeParam(name: String, arity: Int): Any = {
+      val c = ctx[scala.reflect.macros.blackbox.Context]
+      import c.universe.*, c.universe.internal.{polyType, reificationSupport, typeBounds, typeRef}, reificationSupport.*
+      localTypeParams.getOrElse(
+        (c, name, arity), {
+          // Without `DEFERRED` even `Nothing` is not its subtype.
+          val sym = newFreeType(name, Flag.PARAM | Flag.DEFERRED)
+          val anyBounds = typeBounds(definitions.NothingTpe, definitions.AnyTpe)
+          val params = List.tabulate(arity) { i =>
+            val param = newNestedSymbol(sym, TypeName(s"X$i"), NoPosition, Flag.PARAM | Flag.DEFERRED, isClass = false)
+            setInfo(param, anyBounds)
+          }
+          setInfo(sym, if (params.isEmpty) anyBounds else polyType(params, anyBounds))
+          val created = typeRef(NoPrefix, sym, Nil)
+          localTypeParams = localTypeParams.updated((c, name, arity), created)
+          created
+        }
+      )
+    }
+
+    /** `tpe` with the free types called `name` replaced by [[localTypeParam]]: the compiler creates a new one for each
+      * `WeakTypeTag` that it materializes.
+      *
+      * Takes and returns a `Type` (`WeakTypeTag`) of the current macro context ([[ctx]]).
+      *
+      * @since 0.4.7
+      */
+    def withLocalTypeParam(tpe: Any, name: String, arity: Int): Any = {
+      val c = ctx[scala.reflect.macros.blackbox.Context]
+      import c.universe.*
+      val shared = localTypeParam(name, arity).asInstanceOf[Type]
+      val original = tpe.asInstanceOf[c.WeakTypeTag[?]].tpe
+      val replaced = scala.collection.mutable.LinkedHashSet.empty[Symbol]
+      original.foreach { part =>
+        val sym = part.typeSymbol
+        if (sym != shared.typeSymbol && sym.name.toString == name && isFreeType(sym)) replaced += sym
+      }
+      if (replaced.isEmpty) tpe
+      else {
+        val from = replaced.toList
+        val to = from.map(_ => shared)
+        // Only the types materialized by the compiler know the bounds of `def method[A <: Bound]`.
+        if (arity == 0)
+          from.foreach(sym => c.internal.setInfo(shared.typeSymbol, sym.info.substituteTypes(from, to)))
+        c.WeakTypeTag(original.substituteTypes(from, to))
+      }
+    }
+
     private def stripFreeTypesIn(
         ctx: scala.reflect.macros.blackbox.Context
     )(expr: ctx.Expr[Any]): ctx.Expr[Any] = {
       import ctx.universe.*
       val tree = expr.tree
 
-      // isFreeType is not in the public blackbox.Context API surface, so we use Java reflection.
-      def isFree(sym: Symbol): Boolean =
-        try sym.getClass.getMethod("isFreeType").invoke(sym).asInstanceOf[java.lang.Boolean].booleanValue()
-        catch { case _: Throwable => false }
-
       var hasFree = false
       tree.foreach {
         case tt: TypeTree if tt.tpe != null =>
-          tt.tpe.foreach(tpe => if (isFree(tpe.typeSymbol)) hasFree = true)
-        case _ => ()
+          tt.tpe.foreach(tpe => if (isFreeType(tpe.typeSymbol)) hasFree = true)
+        case id: Ident if id.symbol != null && isFreeType(id.symbol) => hasFree = true
+        case _                                                       => ()
       }
       if (!hasFree) return expr
 
       def typeContainsFreeType(tpe: Type): Boolean = {
         var found = false
-        tpe.foreach(t => if (isFree(t.typeSymbol)) found = true)
+        tpe.foreach(t => if (isFreeType(t.typeSymbol)) found = true)
         found
       }
 
@@ -101,7 +161,8 @@ trait EnvironmentCrossQuotesSupport { this: Environments =>
         override def transform(tree: Tree): Tree = tree match {
           case tt: TypeTree if tt.tpe != null && typeContainsFreeType(tt.tpe) =>
             typeToTree(tt.tpe)
-          case _ => super.transform(tree)
+          case id: Ident if id.symbol != null && isFreeType(id.symbol) => Ident(id.symbol.name)
+          case _                                                       => super.transform(tree)
         }
       }
 

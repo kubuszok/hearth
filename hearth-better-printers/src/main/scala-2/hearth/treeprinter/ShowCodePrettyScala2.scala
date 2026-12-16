@@ -1189,6 +1189,13 @@ trait ShowCodePrettyScala2 {
           printTypePrefix(pre, sym)
           printTypeNameFromSymbol(sym, isLastInChain)
 
+        // A path through an instance (`Outer.this.member.Inner`): a class's name alone is not a value, so such code would
+        // not compile. A printed type (not code) shows where the class is defined instead.
+        case ThisType(sym)
+            if !notRunnableExprResult && sym.isClass && !sym.isModuleClass && !sym.isPackageClass && !sym.isAnonymousClass =>
+          print(highlightTypeDef(printedName(sym.name, decoded = true)), ".", highlightKeyword("this"))
+          if (isLastInChain) print(".", highlightKeyword("type"))
+
         case ThisType(sym) =>
           printTypePrefix(NoType, sym)
           printTypeNameFromSymbol(sym, isLastInChain)
