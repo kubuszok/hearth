@@ -647,7 +647,12 @@ trait Classes { this: MacroCommons =>
     *
     * It's a specialization of a [[Class]] that's aware, that there is a known set of children subtypes.
     * [[directChildren]] are the immediate subtypes and [[exhaustiveChildren]] the recursively-flattened leaf subtypes;
-    * `matchOn`/`parMatchOn` build an exhaustive `match` over them.
+    * `matchOn`/`parMatchOn` build a `match` over them.
+    *
+    * There are two versions of `matchOn`. `matchOn(value)` is the simplified one, with a case for each direct child -
+    * start with it. `matchOn(value, cases)` lets the macro decide what the cases are: how to treat nested sealed types
+    * (e.g. use an instance for a whole nested type if there is one), what to group, which types have code provided by
+    * users. See [[cases]].
     *
     * @since 0.1.0
     *
@@ -702,7 +707,20 @@ trait Classes { this: MacroCommons =>
         }
       else MatchCase.typeMatch[A0](name)
 
-    /** Builds an exhaustive `match` on `value`, one case per child subtype, delegating each case to `handle`, in `F`.
+    /** Builds a `match` on `value`, one case per direct child subtype, delegating each case to `handle`, in `F`.
+      *
+      * This is the simplified version, for generating different code for each direct child, and a good one to start
+      * with. A nested sealed type is a single child: `handle` may use an instance for it, or match on it again. Use the
+      * version taking [[cases]] to:
+      *   - treat the subtypes of nested sealed types like direct children, all of them or only when there is no
+      *     instance for the nested type ([[Enum.Cases.expandWhere]]),
+      *   - use code provided by users for chosen, also intermediate, types ([[Enum.Cases.withCasesFor]]),
+      *   - handle several subtypes with the same code ([[Enum.Cases.groupWhere]]),
+      *   - make the same decisions where there is no value to match on, e.g. in a decoder ([[Enum.Cases.toList]]).
+      *
+      * That version is also needed when several children share a simple name (here only one of them has a case), or
+      * when `A` is a non-abstract sealed class (here its own instances have no case): otherwise they are a `MatchError`
+      * at runtime.
       *
       * `handle` receives the value narrowed to the child subtype (`Expr_??<:[A]`) and returns the branch expression of
       * type `B`. Returns `None` if `A` has no children to match on. Cases are emitted in an order that keeps
@@ -769,7 +787,9 @@ trait Classes { this: MacroCommons =>
           }
         }
 
-    /** How a value of `A` can be split into cases: one case per direct child, to be adjusted with
+    /** The starting point for `matchOn(value, cases)`: how a value of `A` is split into cases.
+      *
+      * Initially there is one case per direct child, like in `matchOn(value)`. It can be adjusted with
       * [[Enum.Cases.expandWhere]], [[Enum.Cases.withCasesFor]] and [[Enum.Cases.groupWhere]].
       *
       * Unlike [[directChildren]], subtypes that share a simple name are all present.
@@ -816,7 +836,11 @@ trait Classes { this: MacroCommons =>
     )(handle: Enum.Matched[A] => F[R]): F[Either[String, NonEmptyVector[MatchCase[R]]]] =
       matchCasesWith(cases)(_.parTraverse(matchCaseOf[F, R](_)(handle)))
 
-    /** Builds an exhaustive `match` on `value`, with the given [[Enum.Cases]], in `F`.
+    /** Builds a `match` on `value`, with the cases that the macro decided on, in `F`.
+      *
+      * This is the complete version of `matchOn(value)`. With unchanged [[cases]] it also has one case per direct
+      * child, so it is worth using when the cases have to be configured: see [[Enum.Cases]] for what can be done. If
+      * you only need to generate code for each direct child, `matchOn(value)` is simpler.
       *
       * Returns `Left` with the reason when there is no `match`: a non-abstract sealed class has instances that are not
       * supported (see [[Enum.Cases.withRemainders]]), or there are no cases. Nothing is reported, e.g. in `MIO` it can

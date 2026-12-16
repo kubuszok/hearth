@@ -4064,7 +4064,7 @@ Specialized view for sealed traits, Scala 3 enums, Java enums, or disjoint union
     }
     ```
 
-This generates exhaustive pattern matching over all direct children:
+This generates pattern matching over all direct children:
 
 ```scala
 // Generated code:
@@ -4075,11 +4075,56 @@ colorExpr match {
 }
 ```
 
+#### Which `matchOn` to use?
+
+There are two versions of `matchOn` (and of `parMatchOn`). **Start with `matchOn(value)`**, and move to
+`matchOn(value, cases)` when you need something from the table below.
+
+`matchOn(value)(handle)` is the simplified one: every direct child gets its own `case`, and `handle` generates the code
+for each of them. There is nothing to configure. A sealed trait nested in `A` is one of these children. If `handle`
+derives the code recursively, then the nested trait's own instance is used when there is one, and otherwise the nested
+trait gets a `match` of its own inside that `case`. For many macros (`Show`, `Eq`, `Hash`...) that is all they need.
+
+`matchOn(value, cases)(handle)` (since 0.4.7) lets the macro decide what the cases are before any code is generated.
+`enumm.cases` is the same starting point - one case per direct child - and every method called on it changes one thing:
+
+| Your macro needs to...                                                                                        | Use                                            |
+|---------------------------------------------------------------------------------------------------------------|------------------------------------------------|
+| generate different code for each direct child                                                                 | `matchOn(value)`                               |
+| treat the subtypes of a nested sealed trait like direct children, e.g. write them under their own names       | `cases.expandAll`                              |
+| as above, but keep a nested sealed trait as one case if there is an instance for it                           | `cases.expandWhere(nested => !hasInstance(nested))` |
+| use code provided by users for some types, also for intermediate ones                                         | `cases.withCasesFor(types)`                    |
+| generate one piece of code for several subtypes                                                               | `cases.groupWhere(subtype => Option("name"))`  |
+| make the same decisions where there is no value to match on: in a decoder, a schema, a generator              | `cases.toList`                                 |
+| choose the result type after seeing the results for all the cases                                             | `matchCases(cases)`                            |
+| support hierarchies with several subtypes of the same simple name, or with a non-abstract sealed class as `A` | `matchOn(value, enumm.cases)`                  |
+
+The last row is a limitation of the simplified version: only one of the subtypes with the same simple name gets a `case`,
+and instances of `A` itself have none, so the other ones are a `MatchError` at runtime.
+
+Until you configure something, moving from one to the other changes the generated cases only for the hierarchies from the
+last row, and for a child that is also a subtype of another child (`case class X() extends A with Nested`): it is left to
+the case of that other child. The handler receives the same typed value:
+
+```scala
+enumm.parMatchOn[MIO, String](value) { matched =>
+  import matched.{Underlying as Subtype, value as subtypeValue}
+  derive[Subtype](subtypeValue)
+} // MIO[Option[Expr[String]]]
+
+enumm.parMatchOn[MIO, String](value, enumm.cases) {
+  case Enum.Matched.Subtype(_, matched) =>
+    import matched.{Underlying as Subtype, value as subtypeValue}
+    derive[Subtype](subtypeValue)
+  case Enum.Matched.Group(_, _) => ??? // only if groupWhere was used
+} // MIO[Either[String, Expr[String]]], with the reason when there is no match
+```
+
 ### Nested sealed types and grouped cases
 
-`directChildren` lists one level: a sealed trait nested in another one is a child itself. A macro usually has to decide
-whether such a trait should be handled as a whole or split into its subtypes - and it has to make the same decision
-where there is no value to match on (decoders, schemas). `Enum.Cases` (since 0.4.7) is that decision as a value:
+`directChildren` lists one level: a sealed trait nested in another one is a child itself. A macro might have to decide
+whether such a trait should be handled as a whole or split into its subtypes - and to make the same decision where there
+is no value to match on (decoders, schemas). `Enum.Cases` (since 0.4.7) is that decision as a value:
 
 | Method                                              | Description                                                                                          |
 |-----------------------------------------------------|------------------------------------------------------------------------------------------------------|
