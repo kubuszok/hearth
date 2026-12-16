@@ -43,7 +43,7 @@ trait EnvironmentCrossQuotesSupport { this: Environments =>
     private var localTypeParams: Map[(Any, String, Int), Any] = Map.empty
 
     /** The type parameter `name` (taking `arity` type arguments of its own) of a method in the generated code
-      * (`Expr.quote { def method[G[_], A] = ... }`), as a free type (see [[stripFreeTypes]]).
+      * (`Expr.quote { def method[G[_], A] = ... }`), as a free type (see `stripFreeTypes`).
       *
       * It is the same one for the same name, so types mentioning it can be compared.
       *
