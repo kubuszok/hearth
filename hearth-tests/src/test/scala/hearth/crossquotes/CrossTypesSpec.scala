@@ -31,7 +31,11 @@ final class CrossTypesSpec extends MacroSuite {
             "ofRelativePathType" -> Data("hearth.examples.classes.ExampleClass"),
             "ofRelativePathWithTypeParamType" -> Data("hearth.examples.classes.ExampleClassWithTypeParam[scala.Int]"),
             "ofFqcnType" -> Data("hearth.examples.classes.ExampleClass"),
-            "ofFqcnWithTypeParamType" -> Data("hearth.examples.classes.ExampleClassWithTypeParam[scala.Int]")
+            "ofFqcnWithTypeParamType" -> Data("hearth.examples.classes.ExampleClassWithTypeParam[scala.Int]"),
+            "ofFqcnWithTypeParamTypeInsideObject" -> Data("hearth.examples.crossquotesobject.InsideObject[scala.Int]"),
+            "ofFqcnWithTypeParamTypeInsideNestedObject" -> Data(
+              "hearth.examples.crossquotesobject.Nested.InsideNestedObject[scala.Option[scala.Int]]"
+            )
           ),
           "resolvingImplicitType" -> Data.map(
             "viaTypeBound" -> Data("scala.Option[scala.Int]"),
