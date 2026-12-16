@@ -1028,7 +1028,7 @@ trait ShowCodePrettyScala2 {
           def topLevel(s: Symbol): Symbol =
             if (s == NoSymbol || s.owner == NoSymbol || s.owner == c.mirror.RootClass) s else topLevel(s.owner)
           val top = topLevel(sym)
-          if (top != NoSymbol && top.owner == c.mirror.RootClass && top.hasPackageFlag)
+          if (top != NoSymbol && top.owner == c.mirror.RootClass && top.hasPackageFlag && !top.isEmptyPackage)
             print(s"${printedName(nme.ROOTPKG)}.")
         }
 
@@ -1038,6 +1038,8 @@ trait ShowCodePrettyScala2 {
         // No need to prepend `<root>`, but `_root_` is needed when printing code to be parsed back.
         case root if root.typeSymbol.isRootSymbol =>
           if (printRootPkg) print(s"${printedName(nme.ROOTPKG)}.")
+        // The empty package has no name that could be used in the code, its members are referred to without any prefix.
+        case empty if empty.typeSymbol.isEmptyPackageClass || empty.typeSymbol.isEmptyPackage =>
         // Do nothing - $anon was removed so we need to remove the prefix as well
         case TypeRef(AnonThisType(), _, _) =>
         case AnonThisType()                =>
@@ -1053,7 +1055,8 @@ trait ShowCodePrettyScala2 {
         // TODO: with `import x.sth as importedName` we print `importedName.value` instead of just `importedName`.
         // Probably something was imported and if we stopped now, we would be missing the prefix, so we should recreate it.
         case NoType =>
-          val reconstructedPrefix = sym.fullName.split('.').init.filterNot(Set("`<root>`", "`package`", "<none>"))
+          val reconstructedPrefix =
+            sym.fullName.split('.').init.filterNot(Set("`<root>`", "`package`", "<none>", "<empty>"))
           printRootPkgIfTopLevelPackage(sym)
           if (reconstructedPrefix.nonEmpty) print(reconstructedPrefix.mkString("."), ".")
         // Normal case - just print the prefix.

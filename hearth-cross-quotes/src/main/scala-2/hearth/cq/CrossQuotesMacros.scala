@@ -517,6 +517,18 @@ final class CrossQuotesMacros(val c: blackbox.Context) extends ShowCodePrettySca
     result
   } catch { case e: Throwable => reportIssue(e) }
 
+  private def packageRef(packageClass: Symbol): Tree =
+    if (packageClass == c.mirror.RootClass) Ident(termNames.ROOTPKG)
+    else
+      packageClass.fullName.split('.').foldLeft[Tree](Ident(termNames.ROOTPKG)) { (acc, part) =>
+        Select(acc, TermName(part))
+      }
+
+  // The empty package has no name, so its members can be referred to only by their own names.
+  private def packageMemberRef(packageClass: Symbol, name: Name): Tree =
+    if (packageClass == c.mirror.EmptyPackageClass) Ident(name)
+    else Select(packageRef(packageClass), name)
+
   /** Scala 2 quasiquotes are not hygienic: Cross-Quotes reifies an `Expr.quote` body by printing it back to source and
     * re-parsing it at the (possibly separately-compiled) expansion site. A reference to a top-level object printed by
     * its SHORT name can there be captured by a same-named class/companion or be out of scope (e.g.
@@ -541,8 +553,12 @@ final class CrossQuotesMacros(val c: blackbox.Context) extends ShowCodePrettySca
       val init = parts.init.foldLeft(Ident(TermName("_root_")): c.Tree)((acc, part) => Select(acc, TermName(part)))
       Select(init, TypeName(parts.last))
     }
+    // There is no path to a member of the empty package, it can be referred to only by its own name.
+    @scala.annotation.tailrec
+    def isInEmptyPackage(sym: Symbol): Boolean =
+      sym != NoSymbol && (sym.owner == c.mirror.EmptyPackageClass || isInEmptyPackage(sym.owner))
     def qualifiedName(sym: Symbol): Option[String] =
-      if (sym == null || sym == NoSymbol || !sym.isPublic) None
+      if (sym == null || sym == NoSymbol || !sym.isPublic || isInEmptyPackage(sym)) None
       else if (sym.isTerm && sym.asTerm.isModule) {
         val full = sym.fullName
         if (full.isEmpty || full.contains('$') || full.contains('<')) None
@@ -739,26 +755,21 @@ final class CrossQuotesMacros(val c: blackbox.Context) extends ShowCodePrettySca
     val paramNames: Seq[TypeName] = collected.map { case (_, renamed, _) => freshTypeName(renamed) }
     val paramSymToName: Map[Symbol, TypeName] =
       collected.map(_._1.typeSymbol).zip(paramNames).filter(_._1 != NoSymbol).toMap
-    def pkgRef(sym: Symbol): Tree = {
-      // sym is a package *class* symbol
-      val parts = sym.fullName.split('.')
-      parts.foldLeft[Tree](Ident(termNames.ROOTPKG)) { case (acc, part) => Select(acc, TermName(part)) }
-    }
     def boundTree(tpe: Type): Tree = tpe.dealias match {
       case TypeRef(NoPrefix, sym, Nil) if paramSymToName.contains(sym) => Ident(paramSymToName(sym))
       case TypeRef(pre, sym, args)                                     =>
         val base: Tree = pre match {
           case NoPrefix                            => Ident(sym.name.toTypeName)
-          case ThisType(pkg) if pkg.isPackageClass => Select(pkgRef(pkg), sym.name.toTypeName)
+          case ThisType(pkg) if pkg.isPackageClass => packageMemberRef(pkg, sym.name.toTypeName)
           case _                                   => Select(boundTree(pre), sym.name.toTypeName)
         }
         if (args.isEmpty) base else AppliedTypeTree(base, args.map(boundTree))
       case SingleType(pre, sym) =>
         pre match {
-          case ThisType(pkg) if pkg.isPackageClass => Select(pkgRef(pkg), sym.name.toTermName)
+          case ThisType(pkg) if pkg.isPackageClass => packageMemberRef(pkg, sym.name.toTermName)
           case _                                   => Select(boundTree(pre), sym.name.toTermName)
         }
-      case ThisType(sym) if sym.isPackageClass => pkgRef(sym)
+      case ThisType(sym) if sym.isPackageClass => packageRef(sym)
       case _                                   => TypeTree(tpe)
     }
     // A bound is only carried over when it consists of plain type references: some symbols report bounds that
@@ -897,13 +908,6 @@ final class CrossQuotesMacros(val c: blackbox.Context) extends ShowCodePrettySca
             // The patched type has to be reified as a Tree to survive the c.untypecheck of the result: otherwise e.g.
             // `weakTypeTag[Option[B1]]` (B1 being a type parameter) untypechecks to `weakTypeTag`, which retypechecks
             // to `weakTypeTag[B1]`.
-            private def pkgRef(sym: Symbol): Tree = {
-              // sym is a package *class* symbol
-              val parts = sym.fullName.split('.')
-              parts.foldLeft[Tree](Ident(termNames.ROOTPKG)) { case (acc, part) =>
-                Select(acc, TermName(part))
-              }
-            }
             def typeToTree(t: Type): Tree = t.dealias match {
               case TypeRef(pre, sym, args) =>
                 val base: Tree = pre match {
@@ -911,7 +915,7 @@ final class CrossQuotesMacros(val c: blackbox.Context) extends ShowCodePrettySca
                   case NoPrefix => Ident(sym.name.toTypeName)
                   // *** THIS IS THE IMPORTANT BIT ***
                   // Option[B1] often has pre = ThisType(scala.package)
-                  case ThisType(pkg) if pkg.isPackageClass => Select(pkgRef(pkg), sym.name.toTypeName)
+                  case ThisType(pkg) if pkg.isPackageClass => packageMemberRef(pkg, sym.name.toTypeName)
                   // other prefixes (path-dependent types etc.)
                   case _ => Select(typeToTree(pre), sym.name.toTypeName)
                 }
@@ -919,10 +923,10 @@ final class CrossQuotesMacros(val c: blackbox.Context) extends ShowCodePrettySca
                 else AppliedTypeTree(base, args.map(typeToTree))
               case SingleType(pre, sym) =>
                 pre match {
-                  case ThisType(pkg) if pkg.isPackageClass => Select(pkgRef(pkg), sym.name.toTermName)
+                  case ThisType(pkg) if pkg.isPackageClass => packageMemberRef(pkg, sym.name.toTermName)
                   case _                                   => Select(typeToTree(pre), sym.name.toTermName)
                 }
-              case ThisType(sym) if sym.isPackageClass => pkgRef(sym)
+              case ThisType(sym) if sym.isPackageClass => packageRef(sym)
               case ThisType(sym)                       => This(sym.name.toTypeName)
               case ConstantType(c)                     => Literal(c)
               case AnnotatedType(_, underlying)        => typeToTree(underlying)

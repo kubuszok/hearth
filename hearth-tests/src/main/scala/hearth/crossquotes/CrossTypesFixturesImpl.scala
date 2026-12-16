@@ -17,7 +17,11 @@ trait CrossTypesFixturesImpl { this: MacroTypedCommons =>
           "ofRelativePathType" -> Data(Type.of[examples.classes.ExampleClass].plainPrint),
           "ofRelativePathWithTypeParamType" -> Data(Type.of[examples.classes.ExampleClassWithTypeParam[A]].plainPrint),
           "ofFqcnType" -> Data(Type.of[hearth.examples.classes.ExampleClass].plainPrint),
-          "ofFqcnWithTypeParamType" -> Data(Type.of[hearth.examples.classes.ExampleClassWithTypeParam[A]].plainPrint)
+          "ofFqcnWithTypeParamType" -> Data(Type.of[hearth.examples.classes.ExampleClassWithTypeParam[A]].plainPrint),
+          "ofFqcnWithTypeParamTypeInsideObject" ->
+            Data(Type.of[hearth.examples.crossquotesobject.InsideObject[A]].plainPrint),
+          "ofFqcnWithTypeParamTypeInsideNestedObject" ->
+            Data(Type.of[hearth.examples.crossquotesobject.Nested.InsideNestedObject[Option[A]]].plainPrint)
         ),
         // Every way a macro author can bring a Type[B] into scope has to be picked up by Type.of.
         "resolvingImplicitType" -> Data.map(
