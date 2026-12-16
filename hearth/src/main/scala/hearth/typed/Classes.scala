@@ -850,6 +850,10 @@ trait Classes { this: MacroCommons =>
     private def matchOnAll[B: Type](value: Expr[A], cases: List[MatchCase[Expr[B]]]): Option[Expr[B]] =
       NonEmptyVector.fromVector(cases.toVector).map(MatchCase.matchOn(value)(_))
 
+    /** The name of the matched value is visible in the generated code and in the errors mentioning it. */
+    private def valueName(enumCase: Enum.Case[A]): String =
+      enumCase.name.take(1).toLowerCase + enumCase.name.drop(1)
+
     private def matchCaseOf[F[_]: DirectStyle, R](
         enumCase: Enum.Case[A]
     )(handle: Enum.Matched[A] => F[R]): F[MatchCase[R]] =
@@ -857,15 +861,15 @@ trait Classes { this: MacroCommons =>
         enumCase match {
           case subtype: Enum.Case.Subtype[A @unchecked] =>
             import subtype.tpe.Underlying as A0
-            matchCaseFor[A0](subtype.name).map { matched =>
+            matchCaseFor[A0](valueName(subtype)).map { matched =>
               runSafe(handle(Enum.Matched.Subtype(subtype, matched.as_??<:[A])))
             }
           case group: Enum.Case.Group[A @unchecked] =>
             val alternatives = group.subtypes.map { subtype =>
               import subtype.tpe.Underlying as A0
-              matchCaseFor[A0](subtype.name).map(_ => ())
+              matchCaseFor[A0](valueName(subtype)).map(_ => ())
             }
-            MatchCase.anyOf[A, Unit](alternatives.toNonEmptyVector, group.name).map { matched =>
+            MatchCase.anyOf[A, Unit](alternatives.toNonEmptyVector, valueName(group)).map { matched =>
               runSafe(handle(Enum.Matched.Group(group, matched)))
             }
         }

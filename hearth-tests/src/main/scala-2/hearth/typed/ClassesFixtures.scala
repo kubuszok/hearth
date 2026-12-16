@@ -132,6 +132,9 @@ final private class ClassesFixtures(val c: blackbox.Context) extends MacroCommon
   def testEnumMatchOnWithAlternatingGroupsImpl[A: c.WeakTypeTag](expr: c.Expr[A]): c.Expr[String] =
     testEnumMatchOnWithAlternatingGroups[A](expr)
 
+  def testEnumMatchedValueNamesImpl[A: c.WeakTypeTag](expr: c.Expr[A]): c.Expr[String] =
+    testEnumMatchedValueNames[A](expr)
+
   def testEnumMatchOnAsChildImpl[A: c.WeakTypeTag](expr: c.Expr[A]): c.Expr[String] = testEnumMatchOnAsChild[A](expr)
 
   def testJavaBeanSummaryImpl[A: c.WeakTypeTag]: c.Expr[Data] = testJavaBeanSummary[A]
@@ -260,6 +263,8 @@ object ClassesFixtures {
 
   def testEnumMatchOnWithAlternatingGroups[A](expr: A): String =
     macro ClassesFixtures.testEnumMatchOnWithAlternatingGroupsImpl[A]
+
+  def testEnumMatchedValueNames[A](expr: A): String = macro ClassesFixtures.testEnumMatchedValueNamesImpl[A]
 
   def testEnumMatchOnAsChild[A](expr: A): String = macro ClassesFixtures.testEnumMatchOnAsChildImpl[A]
 

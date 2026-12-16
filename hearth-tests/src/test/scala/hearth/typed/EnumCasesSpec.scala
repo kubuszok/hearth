@@ -172,6 +172,12 @@ final class EnumCasesSpec extends MacroSuite {
       code(Bird.Parrot(1)) <==> "Parrot: Parrot(1)"
     }
 
+    test("name the matched values like the subtypes, starting with a lowercase letter") {
+      def code(value: Animal) = testEnumMatchedValueNames(value)
+      code(Animal.Dog("rex")).takeWhile(_ != '$') <==> "dog"
+      code(Bird.Kiwi).takeWhile(_ != '$') <==> "bird"
+    }
+
     test("match a group of Enumeration values") {
       def code(value: examples.enums.WeekDay.Value) =
         testEnumMatchOnWithGroups[examples.enums.WeekDay.Value, Named](value)

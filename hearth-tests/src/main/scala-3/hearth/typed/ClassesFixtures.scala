@@ -331,6 +331,10 @@ object ClassesFixtures {
   private def testEnumMatchOnWithAlternatingGroupsImpl[A: Type](expr: Expr[A])(using q: Quotes): Expr[String] =
     new ClassesFixtures(q).testEnumMatchOnWithAlternatingGroups[A](expr)
 
+  inline def testEnumMatchedValueNames[A](inline expr: A): String = ${ testEnumMatchedValueNamesImpl[A]('expr) }
+  private def testEnumMatchedValueNamesImpl[A: Type](expr: Expr[A])(using q: Quotes): Expr[String] =
+    new ClassesFixtures(q).testEnumMatchedValueNames[A](expr)
+
   inline def testEnumMatchOnAsChild[A](inline expr: A): String = ${ testEnumMatchOnAsChildImpl[A]('expr) }
   private def testEnumMatchOnAsChildImpl[A: Type](expr: Expr[A])(using q: Quotes): Expr[String] =
     new ClassesFixtures(q).testEnumMatchOnAsChild[A](expr)

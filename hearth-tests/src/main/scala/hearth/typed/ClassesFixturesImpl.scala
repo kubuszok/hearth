@@ -971,6 +971,12 @@ trait ClassesFixturesImpl { this: MacroCommons =>
       }
     } catch { case error: AssertionError => Expr(removeAnsiColors(error.getMessage)) }
 
+  def testEnumMatchedValueNames[A: Type](expr: Expr[A]): Expr[String] =
+    matchOnCases[A](expr)(identity) {
+      case Enum.Matched.Subtype(_, matched) => Expr(matched.value.plainPrint)
+      case Enum.Matched.Group(_, value)     => Expr(value.plainPrint)
+    }
+
   private def describeMatched[Subtype: Type](matched: Expr[Subtype]): Expr[String] = {
     val name = Expr(Type[Subtype].shortName)
     Expr.quote {
