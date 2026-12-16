@@ -1302,6 +1302,7 @@ trait Types extends TypeConstructors with TypesCrossQuotes with TypesCompat { th
     def pseudoCompanionObject: Option[Expr_??] = Type.pseudoCompanionObject(using tpe)
 
     def directChildren: Option[ListMap[String, ??<:[A]]] = Type.directChildren(using tpe)
+    def directChildrenList: Option[List[(String, ??<:[A])]] = Type.directChildrenList(using tpe)
     def directChildrenInOrder(order: ChildrenOrder): Option[List[(String, ??<:[A])]] =
       Type.directChildrenInOrder(order)(using tpe)
     def exhaustiveChildren: Option[NonEmptyMap[String, ??<:[A]]] = Type.exhaustiveChildren(using tpe)

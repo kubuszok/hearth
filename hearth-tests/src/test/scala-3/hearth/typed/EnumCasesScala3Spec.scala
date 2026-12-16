@@ -1,6 +1,7 @@
 package hearth
 package typed
 
+import hearth.data.Data
 import hearth.examples.enumcases.*
 
 import scala.reflect.TypeTest
@@ -24,6 +25,28 @@ final class EnumCasesScala3Spec extends MacroSuite {
     test("match a group of parameterless enum cases, also with lowercase names") {
       def code(value: examples.LowerEnum1) = testEnumMatchOnWithGroups[examples.LowerEnum1, Named](value)
       examples.LowerEnum1.values.toList.map(code) ==> examples.LowerEnum1.values.toList.map(v => s"singletons: $v")
+    }
+
+    test("list union type's members in their own order, whatever the order they have to be matched in") {
+      // sorted by name, while the singleton has to be matched first
+      val members = List(Data("hearth.examples.enumcases.Bird"), Data("java.lang.String"), Data("scala.None.type"))
+      testEnumCases[None.type | String | Bird] <==> Data.map(
+        "direct" -> Data(members),
+        "withoutInstance" -> Data(members),
+        "leaves" -> Data(
+          List(
+            Data("hearth.examples.enumcases.Bird.Kiwi.type"),
+            Data("hearth.examples.enumcases.Bird.Penguin"),
+            Data("hearth.examples.enumcases.Bird.Parrot")
+          ) ++ members.tail
+        ),
+        "expandedTwice" -> Data(true)
+      )
+
+      def code(value: String | Animal.Ghost.type | Int) = testEnumMatchOnWithInstances(value)
+      code("a") <==> "String: a"
+      code(Animal.Ghost) <==> "Ghost: Ghost"
+      code(1) <==> "Int: 1"
     }
 
     test("match groups of union type's members") {

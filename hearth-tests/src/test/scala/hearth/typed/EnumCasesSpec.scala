@@ -39,6 +39,15 @@ final class EnumCasesSpec extends MacroSuite {
       )
     }
 
+    test("leaves a case for the instances of the type itself, when it is a non-abstract sealed class") {
+      ClassesFixtures.testEnumCases[WithConcrete.Parent] <==> Data.map(
+        "direct" -> cases("WithConcrete.Child", "WithConcrete.Parent (remainder)"),
+        "withoutInstance" -> cases("WithConcrete.Child", "WithConcrete.Parent (remainder)"),
+        "leaves" -> cases("WithConcrete.Child", "WithConcrete.Parent (remainder)"),
+        "expandedTwice" -> Data(true)
+      )
+    }
+
     test("lists all the subtypes sharing a simple name") {
       ClassesFixtures.testEnumCases[SameNames] <==> Data.map(
         "direct" -> cases("SameNames.Green", "SameNames.Outer.Green"),
@@ -124,6 +133,10 @@ final class EnumCasesSpec extends MacroSuite {
       code(WithConcrete.Child(1)) <==> "Child: Child(1)"
       code(new WithConcrete.Parent(2)) <==> "Parent: Parent(2)"
       code(WithConcrete.Other(3)) <==> "Other: Other(3)"
+
+      def root(value: WithConcrete.Parent) = testEnumMatchOnWithInstances(value)
+      root(WithConcrete.Child(1)) <==> "Child: Child(1)"
+      root(new WithConcrete.Parent(2)) <==> "Parent: Parent(2)"
     }
 
     test("match all the subtypes sharing a simple name") {

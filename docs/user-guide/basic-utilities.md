@@ -4089,15 +4089,21 @@ where there is no value to match on (decoders, schemas). `Enum.Cases` (since 0.4
 | `cases.expandAll`                                   | leaves only                                                                                          |
 | `cases.withCasesFor(types)`                         | gives each type its own case and removes the cases it covers (e.g. for overrides provided by a user) |
 | `cases.groupWhere(subtype => Option[String])`       | merges the subtypes with the same name of a group into one case                                      |
-| `cases.toList`                                      | `List[Enum.Case[A]]`, each with a `name` and its `subtypes`                                          |
+| `cases.toList`                                      | `List[Enum.Case[A]]` in the order of children, each with a `name` and its `subtypes`                 |
 | `cases.caseOf[B]`                                   | the case that handles `B`                                                                            |
 | `enumm.matchOn(value, cases)(handle)`/`parMatchOn`  | `match` with these cases                                                                             |
 | `enumm.matchCases(cases)(handle)`/`parMatchCases`   | only the `MatchCase`s, for when the type of the whole `match` depends on the results of all of them  |
 
-Every value has a case and no case is unreachable, whichever methods were used: a narrower type is matched before a
-wider one, a non-abstract sealed class keeps a case for its own instances when it is expanded (`isRemainder`), and
-subtypes sharing a simple name are all present (`directChildren` contains only one of them, so `matchOn(value)` without
-`cases` misses the other ones).
+Every value has a case and no case is unreachable, whichever methods were used:
+
+ - a narrower type is matched before a wider one,
+ - a child that is also a subtype of another case (`case class X() extends Root with Nested`) has no case of its own,
+   unless it is passed to `withCasesFor`,
+ - a non-abstract sealed class - a nested one when it is expanded, or `A` itself - has a case for its own instances
+   (`isRemainder`). Do not derive it again as a sealed type, that would never end: handle it as a class or report an error,
+ - subtypes that are impossible for known type arguments (`IntLit extends Expr[Int]` in `Expr[String]`) have no case,
+ - subtypes sharing a simple name are all present (`directChildren` contains only one of them, so `matchOn(value)`
+   without `cases` misses the other ones).
 
 `handle` receives one of:
 

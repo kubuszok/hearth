@@ -802,7 +802,7 @@ trait Classes { this: MacroCommons =>
     def matchCases[F[_]: DirectStyle: Applicative, R](
         cases: Enum.Cases[A]
     )(handle: Enum.Matched[A] => F[R]): F[List[MatchCase[R]]] =
-      cases.toList.traverse(matchCaseOf[F, R](_)(handle))
+      cases.matchOrder.traverse(matchCaseOf[F, R](_)(handle))
 
     /** As [[matchCases]], but handles the cases in parallel (`Parallel`) so their effects/errors are combined instead
       * of short-circuiting on the first failure.
@@ -812,7 +812,7 @@ trait Classes { this: MacroCommons =>
     def parMatchCases[F[_]: DirectStyle: Parallel, R](
         cases: Enum.Cases[A]
     )(handle: Enum.Matched[A] => F[R]): F[List[MatchCase[R]]] =
-      cases.toList.parTraverse(matchCaseOf[F, R](_)(handle))
+      cases.matchOrder.parTraverse(matchCaseOf[F, R](_)(handle))
 
     /** Builds an exhaustive `match` on `value`, with the given [[Enum.Cases]], in `F`.
       *
@@ -945,7 +945,8 @@ trait Classes { this: MacroCommons =>
         *
         * @param isRemainder
         *   whether `tpe` is a non-abstract sealed class, the children of which have their own cases, so this case is
-        *   left only with the instances of `tpe` which are none of its children
+        *   left only with the instances of `tpe` which are none of its children. Deriving the code for `tpe` as for a
+        *   sealed type would end up in the same place again: handle it as a class, or report it as not supported
         */
       final class Subtype[A] private[typed] (
           val name: String,
@@ -964,6 +965,11 @@ trait Classes { this: MacroCommons =>
           import tpe.Underlying as This, that.tpe.Underlying as That
           Type[This] <:< Type[That] && !(Type[This] =:= Type[That])
         }
+
+        /** Whether [[Cases.expandWhere]] could replace it with its children: it is a sealed type or a Java enum, with
+          * known children.
+          */
+        def canBeExpanded: Boolean = !isRemainder && Cases.hasChildren(this)
 
         override def toString: String = tpe.plainPrint + (if (isRemainder) " (remainder)" else "")
 
@@ -997,8 +1003,8 @@ trait Classes { this: MacroCommons =>
       * Whichever way it is adjusted:
       *   - every value of `A` has a case, and no case is unreachable: a subtype covered by a case of its supertype
       *     (e.g. of a nested sealed trait) has no case of its own, unless it was asked for with [[withCasesFor]],
-      *   - [[toList]] is in the order in which the cases have to be matched: a subtype before its supertype, otherwise
-      *     in the order of the children,
+      *   - [[toList]] is in the order of the children, the `match` has them in the order in which they have to be
+      *     matched: a subtype before its supertype,
       *   - subtypes that no value of `A` can have (`case class Lit(value: Int) extends Expr[Int]` in `Expr[String]`)
       *     have no case.
       *
@@ -1008,12 +1014,16 @@ trait Classes { this: MacroCommons =>
       *
       * @since 0.4.7
       */
-    final class Cases[A] private (val toList: List[Case[A]], order: ChildrenOrder)(implicit A: Type[A]) {
+    final class Cases[A] private (
+        val toList: List[Case[A]],
+        private[typed] val matchOrder: List[Case[A]],
+        order: ChildrenOrder
+    )(implicit A: Type[A]) {
 
       /** Replaces every nested sealed type accepted by `predicate` with its children, recursively.
         *
-        * `predicate` is asked only about subtypes that can be expanded: sealed, with known children, other than Java
-        * enums. Groups and the types passed to [[withCasesFor]] are left as they are.
+        * `predicate` is asked only about subtypes that [[Case.Subtype.canBeExpanded can be expanded]]. Groups and the
+        * types passed to [[withCasesFor]] are left as they are.
         *
         * {{{
         * // a nested sealed trait with its own instance is a single case, without one it is replaced by its children
@@ -1063,7 +1073,13 @@ trait Classes { this: MacroCommons =>
           case tpe if { import tpe.Underlying as Requested; Type[Requested] <:< A } =>
             import tpe.Underlying as Requested
             new Case.Subtype[A](
-              name = Type[Requested].shortName,
+              name = toList
+                .flatMap(_.subtypes.toList)
+                .find { subtype =>
+                  import subtype.tpe.Underlying as Subtype
+                  Type[Subtype] =:= Type[Requested]
+                }
+                .fold(Type[Requested].shortName)(_.name),
               tpe = Type[Requested].asInstanceOf[Type[A]].as_??<:[A],
               isRemainder = false,
               isRequested = true
@@ -1104,7 +1120,7 @@ trait Classes { this: MacroCommons =>
         *
         * @since 0.4.7
         */
-      def caseOf[B: Type]: Option[Case[A]] = toList.find(_.subtypes.toList.exists { subtype =>
+      def caseOf[B: Type]: Option[Case[A]] = matchOrder.find(_.subtypes.toList.exists { subtype =>
         import subtype.tpe.Underlying as Subtype
         if (subtype.isRemainder) Type[B] =:= Type[Subtype] else Type[B] <:< Type[Subtype]
       })
@@ -1120,17 +1136,14 @@ trait Classes { this: MacroCommons =>
     object Cases {
 
       private[typed] def ofDirectChildren[A: Type](order: ChildrenOrder): Cases[A] = {
-        val children = childrenOf[A, A](order)
-        normalized(
-          if (Type.isUnionType[A]) children.sortBy { child =>
-            import child.tpe.Underlying as Child
-            if (Type.isVal[Child] || Type.isObject[Child]) 0
-            else if (Type.unionMemberRequiresTypeTest[A, Child]) 1
-            else 2
-          }
-          else children,
-          order
-        )
+        val isOneOfItsValues = Type.isSealed[A] && !Type.isAbstract[A] && !Type.isJavaEnum[A] && !isSingleton[A]
+        val remainder =
+          if (isOneOfItsValues)
+            List(
+              new Case.Subtype[A](Type[A].shortName, Type[A].as_??<:[A], isRemainder = true, isRequested = false)
+            )
+          else Nil
+        normalized(childrenOf[A, A](order) ++ remainder, order)
       }
 
       /** Children of `Parent` (a subtype of `A`) which some value of `A` could have. */
@@ -1146,14 +1159,22 @@ trait Classes { this: MacroCommons =>
             )
         }
 
+      private def isSingleton[A: Type]: Boolean =
+        // The type symbol of an enum's case without parameters is the sealed enum itself.
+        Type.isObject[A] || Type.isVal[A] || Type.isJavaEnumValue[A]
+
       private def nestedChildren[A: Type](subtype: Case.Subtype[A], order: ChildrenOrder): List[Case.Subtype[A]] = {
         import subtype.tpe.Underlying as Subtype
-        // The type symbol of an enum's case without parameters is the sealed enum itself.
-        val isSingleton = Type.isObject[Subtype] || Type.isVal[Subtype] || Type.isJavaEnumValue[Subtype]
-        if (Type.isSealed[Subtype] && !isSingleton && !Type.isJavaEnum[Subtype] && !Type.isEnumeration[Subtype])
-          childrenOf[A, Subtype](order)
-        else Nil
+        if (isExpandable[Subtype]) childrenOf[A, Subtype](order) else Nil
       }
+
+      private[typed] def hasChildren[A](subtype: Case.Subtype[A]): Boolean = {
+        import subtype.tpe.Underlying as Subtype
+        isExpandable[Subtype] && Type.directChildrenList[Subtype].exists(_.nonEmpty)
+      }
+
+      private def isExpandable[A: Type]: Boolean =
+        (Type.isSealed[A] || Type.isJavaEnum[A]) && !isSingleton[A] && !Type.isEnumeration[A]
 
       /** Only type arguments can make a child impossible, and only when all of them are known: a child not conforming
         * to `Parent[X]` for an abstract `X` might still be one of its values at runtime.
@@ -1165,8 +1186,10 @@ trait Classes { this: MacroCommons =>
         !areKnown(Type[Child].asUntyped.typeArguments) || Type[Child] <:< Type[A]
       }
 
-      private[typed] def normalized[A: Type](cases: List[Case[A]], order: ChildrenOrder): Cases[A] =
-        new Cases[A](inMatchOrder(withoutCovered(cases)), order)
+      private[typed] def normalized[A: Type](cases: List[Case[A]], order: ChildrenOrder): Cases[A] = {
+        val uncovered = withoutCovered(cases)
+        new Cases[A](uncovered, inMatchOrder(uncovered), order)
+      }
 
       private def withoutCovered[A](cases: List[Case[A]]): List[Case[A]] = {
         val all = cases.flatMap(_.subtypes.toList).zipWithIndex
@@ -1192,7 +1215,17 @@ trait Classes { this: MacroCommons =>
         }
       }
 
-      private def inMatchOrder[A](cases: List[Case[A]]): List[Case[A]] = {
+      /** Members of a union type matched by value go first, then the ones matched by TypeTests, and by class the last,
+        * so that a class test does not accept a value which another member's TypeTest would.
+        */
+      private def unionMatchOrder[A: Type](subtype: Case.Subtype[A]): Int = {
+        import subtype.tpe.Underlying as Subtype
+        if (!Type.isUnionType[A] || isSingleton[Subtype]) 0
+        else if (Type.unionMemberRequiresTypeTest[A, Subtype]) 1
+        else 2
+      }
+
+      private def inMatchOrder[A: Type](cases: List[Case[A]]): List[Case[A]] = {
         // After removing the covered ones, only a requested subtype might be narrower than some other, and only a
         // remainder might have narrower ones which were not requested.
         def hasToPrecede(first: Case[A], second: Case[A]): Boolean = first.subtypes.toList.exists { a =>
@@ -1200,7 +1233,7 @@ trait Classes { this: MacroCommons =>
             (a.isRequested || b.isRemainder) && a.isNarrowerThan(b)
           }
         }
-        val indexed = cases.toVector
+        val indexed = cases.sortBy(_.subtypes.toList.map(unionMatchOrder(_)).max).toVector
         val predecessors = indexed.indices.map { index =>
           indexed.indices.filter(other => other != index && hasToPrecede(indexed(other), indexed(index))).toSet
         }
