@@ -4137,6 +4137,7 @@ is no value to match on (decoders, schemas). `Enum.Cases` (since 0.4.7) is that 
 | `cases.groupWhere(subtype => Option[String])`       | merges the subtypes with the same name of a group into one case                                      |
 | `cases.toList`                                      | `List[Enum.Case[A]]` in the order of children, each with a `name` and its `subtypes`                 |
 | `cases.subtypes`                                    | all the subtypes of all the cases                                                                    |
+| `cases.unsupportedReason`                           | why there would be no `match`, for decoders, schemas etc. (see non-abstract sealed classes below)    |
 | `cases.caseOf[B]`                                   | the case that handles `B`                                                                            |
 | `enumm.matchOn(value, cases)(handle)`/`parMatchOn`  | `match` with these cases                                                                             |
 | `enumm.matchCases(cases)(handle)`/`parMatchCases`   | only the `MatchCase`s, for when the type of the whole `match` depends on the results of all of them  |
@@ -4148,7 +4149,9 @@ Every value has a case and no case is unreachable, whichever methods were used:
    unless it is passed to `withCasesFor`,
  - a non-abstract sealed class - a nested one when it is expanded, or `A` itself - has a case for its own instances (see
    [below](#non-abstract-sealed-classes)),
- - subtypes that are impossible for known type arguments (`IntLit extends Expr[Int]` in `Expr[String]`) have no case,
+ - subtypes that are impossible for known type arguments (`IntLit extends Expr[Int]` in `Expr[String]`) have no case.
+   In macros for type classes of `F[_]` use `F[A]` with the type parameter `A` of the generated method rather than a
+   placeholder like `F[Any]`, for which `IntLit` is impossible,
  - subtypes sharing a simple name are all present (`directChildren` contains only one of them, so `matchOn(value)`
    without `cases` misses the other ones).
 

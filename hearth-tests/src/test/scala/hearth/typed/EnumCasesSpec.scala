@@ -115,7 +115,8 @@ final class EnumCasesSpec extends MacroSuite {
       code(WithConcrete.Other(1)) <==> Data.map(
         "recovered" -> Data("recovered"),
         "combined" -> Data(List(Data("hearth.examples.enumcases.WithConcrete.Parent"), Data("other error"))),
-        "handled cases" -> Data(0)
+        "handled cases" -> Data(0),
+        "same reason without a match" -> Data(true)
       )
     }
 

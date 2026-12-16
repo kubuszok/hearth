@@ -878,7 +878,7 @@ trait Classes { this: MacroCommons =>
     private def matchCasesWith[F[_]: Applicative, R](
         cases: Enum.Cases[A]
     )(matchCases: List[Enum.Case[A]] => F[List[MatchCase[R]]]): F[Either[String, NonEmptyVector[MatchCase[R]]]] =
-      cases.unsupported match {
+      cases.unsupportedReason match {
         case Some(reason) => (Left(reason): Either[String, NonEmptyVector[MatchCase[R]]]).pure[F]
         case None         =>
           matchCases(cases.matchOrder).map { matchCases =>
@@ -1047,6 +1047,9 @@ trait Classes { this: MacroCommons =>
       *
       * When a class extends two nested sealed traits, and both of them have a case, the first one handles it.
       *
+      * In macros for type classes of `F[_]` use it on `F[A]` for the type parameter `A` of the generated method, not on a
+      * placeholder like `F[Any]`: a subtype of `F[Int]` is possible for an unknown `A`, but not for `Any`.
+      *
       * Two splits are equal when they have equal cases in the same order.
       *
       * @since 0.4.7
@@ -1071,8 +1074,12 @@ trait Classes { this: MacroCommons =>
       /** All the subtypes handled by the cases, also by the groups, in the same order. */
       def subtypes: List[Case.Subtype[A]] = toList.flatMap(_.subtypes.toList)
 
-      /** Why a `match` with these cases cannot be generated: the remainders that are [[RemainderPolicy.Fail]]. */
-      private[typed] def unsupported: Option[String] = {
+      /** Why `matchOn` and `matchCases` would return `Left`, although there are some cases: the non-abstract sealed
+        * classes that are [[RemainderPolicy.Fail]]. Useful when there is no value to match on.
+        *
+        * @since 0.4.7
+        */
+      def unsupportedReason: Option[String] = {
         val classes = toList.collect {
           case subtype: Case.Subtype[A @unchecked]
               if subtype.isRemainder && remainderPolicy(subtype.tpe) == RemainderPolicy.Fail =>

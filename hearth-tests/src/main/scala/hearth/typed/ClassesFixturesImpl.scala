@@ -940,7 +940,10 @@ trait ClassesFixturesImpl { this: MacroCommons =>
           "combined" -> Data(
             combined.fold(_.toList, _ => Nil).map(error => Data(error.getMessage.takeWhile(_ != ':')))
           ),
-          "handled cases" -> Data(handled)
+          "handled cases" -> Data(handled),
+          "same reason without a match" -> Data(
+            result.unsafe.runSync._2.toOption.flatMap(_.left.toOption) == enumm.cases.expandAll.unsupportedReason
+          )
         )
       )
     }
