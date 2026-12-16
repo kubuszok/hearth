@@ -293,6 +293,10 @@ object ClassesFixtures {
       q: Quotes
   ): Expr[String] = new ClassesFixtures(q).testEnumMatchOnWithRemainders[A](expr, skipUnsupported)
 
+  inline def testEnumMatchOnFailureInMio[A](inline expr: A): Data = ${ testEnumMatchOnFailureInMioImpl[A]('expr) }
+  private def testEnumMatchOnFailureInMioImpl[A: Type](expr: Expr[A])(using q: Quotes): Expr[Data] =
+    new ClassesFixtures(q).testEnumMatchOnFailureInMio[A](expr)
+
   inline def testEnumCasesGrouping[A]: Data = ${ testEnumCasesGroupingImpl[A] }
   private def testEnumCasesGroupingImpl[A: Type](using q: Quotes): Expr[Data] =
     new ClassesFixtures(q).testEnumCasesGrouping[A]

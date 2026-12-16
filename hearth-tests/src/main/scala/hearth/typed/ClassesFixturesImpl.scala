@@ -920,6 +920,31 @@ trait ClassesFixturesImpl { this: MacroCommons =>
     }
   }
 
+  /** What to do without a `match` is decided in `MIO`: the program can recover, or combine the reason with other
+    * errors.
+    */
+  def testEnumMatchOnFailureInMio[A: Type](expr: Expr[A]): Expr[Data] =
+    Enum.parse[A].toOption.fold(Expr(Data("<no enum>"))) { enumm =>
+      implicit val StringType: Type[String] = stringType
+      var handled = 0
+      val result = enumm.parMatchOn[MIO, String](expr, enumm.cases.expandAll) { _ =>
+        handled += 1
+        MIO.pure(Expr("handled"))
+      }
+      val recovered = result.map(_.fold(_ => "recovered", _ => "matched")).unsafe.runSync._2
+      val combined =
+        result.flatMap(orFail(_)).parTuple(MIO.fail(new Exception("other error")): MIO[Unit]).unsafe.runSync._2
+      Expr(
+        Data.map(
+          "recovered" -> Data(recovered.fold(_ => "<failed>", identity)),
+          "combined" -> Data(
+            combined.fold(_.toList, _ => Nil).map(error => Data(error.getMessage.takeWhile(_ != ':')))
+          ),
+          "handled cases" -> Data(handled)
+        )
+      )
+    }
+
   /** Each group has an instance of a class from the other one, which has to be matched before that class. */
   def testEnumCasesWithImpossibleGroups[A: Type]: Expr[String] =
     try
@@ -1064,17 +1089,19 @@ trait ClassesFixturesImpl { this: MacroCommons =>
     }
   }
 
+  protected def orFail[B](result: Either[String, B]): MIO[B] =
+    result.fold(reason => MIO.fail(new Exception(removeAnsiColors(reason))), MIO.pure(_))
+
   protected def matchOnCases[A: Type](
       expr: Expr[A]
   )(split: Enum.Cases[A] => Enum.Cases[A])(handle: Enum.Matched[A] => Expr[String]): Expr[String] =
     Enum.parse[A].toOption.fold(Expr("<no enum>")) { enumm =>
       implicit val StringType: Type[String] = stringType
       val cases = split(enumm.cases)
-      val sequential = enumm.matchOn(expr, cases)(matched => MIO.pure(handle(matched)))
-      val parallel = enumm.parMatchOn(expr, cases)(matched => MIO.pure(handle(matched)))
+      val sequential = enumm.matchOn(expr, cases)(matched => MIO.pure(handle(matched))).flatMap(orFail(_))
+      val parallel = enumm.parMatchOn(expr, cases)(matched => MIO.pure(handle(matched))).flatMap(orFail(_))
       sequential
-        .map(_.getOrElse(Expr("<no cases>")))
-        .parMap2(parallel.map(_.getOrElse(Expr("<no cases>")))) { (seq, par) =>
+        .parMap2(parallel) { (seq, par) =>
           Expr.quote {
             val sequentialResult = Expr.splice(seq)
             val parallelResult = Expr.splice(par)
@@ -1095,8 +1122,8 @@ trait ClassesFixturesImpl { this: MacroCommons =>
       implicit val AnyType: Type[Any] = Type.of[Any]
       enumm
         .parMatchCases[MIO, Int](enumm.cases.expandAll)(matched => MIO.pure(matched.toString.length * 0 + 1))
-        .map { cases =>
-          val matchCases = NonEmptyVector.fromVector(cases.toVector).get
+        .flatMap(orFail(_))
+        .map { matchCases =>
           val count = matchCases.size
           if (count > 2) expr.matchOn[String](matchCases.map(_.map(one => Expr(s"$one of $count")))).upcast[Any]
           else expr.matchOn[Int](matchCases.map(_.map(one => Expr(one)))).upcast[Any]

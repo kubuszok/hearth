@@ -4090,6 +4090,7 @@ where there is no value to match on (decoders, schemas). `Enum.Cases` (since 0.4
 | `cases.withCasesFor(types)`                         | gives each type its own case and removes the cases it covers (e.g. for overrides provided by a user) |
 | `cases.groupWhere(subtype => Option[String])`       | merges the subtypes with the same name of a group into one case                                      |
 | `cases.toList`                                      | `List[Enum.Case[A]]` in the order of children, each with a `name` and its `subtypes`                 |
+| `cases.subtypes`                                    | all the subtypes of all the cases                                                                    |
 | `cases.caseOf[B]`                                   | the case that handles `B`                                                                            |
 | `enumm.matchOn(value, cases)(handle)`/`parMatchOn`  | `match` with these cases                                                                             |
 | `enumm.matchCases(cases)(handle)`/`parMatchCases`   | only the `MatchCase`s, for when the type of the whole `match` depends on the results of all of them  |
@@ -4105,6 +4106,10 @@ Every value has a case and no case is unreachable, whichever methods were used:
  - subtypes sharing a simple name are all present (`directChildren` contains only one of them, so `matchOn(value)`
    without `cases` misses the other ones).
 
+The result is `F[Either[String, Expr[B]]]`: `Left` is the reason why there is no `match` (there are no cases, or a class is
+[not supported](#non-abstract-sealed-classes)). Hearth does not report it, so the macro stays in control: it can recover
+from it, or pass it to e.g. `MIO.fail`, to be reported together with other errors.
+
 `handle` receives one of:
 
  - `Enum.Matched.Subtype(matchedCase, value)`, where `value: Expr_??<:[A]` is typed as the subtype,
@@ -4116,12 +4121,12 @@ Every value has a case and no case is unreachable, whichever methods were used:
 #### Non-abstract sealed classes
 
 A `sealed class` which is not `abstract` can have instances that are none of its children. By default `matchOn` and
-`matchCases` report a compilation error for such a class, so nothing has to be done to be safe. A macro that can support
-it decides with `cases.withRemainders`:
+`matchCases` do not generate a `match` for such a class, they return `Left` with the reason. A macro that can support it
+decides with `cases.withRemainders`:
 
 | `Enum.RemainderPolicy` | Result                                                                                           |
 |------------------------|--------------------------------------------------------------------------------------------------|
-| `Fail` (default)       | compilation error, which tells to make the class abstract                                        |
+| `Fail` (default)       | `Left(reason)`, which tells to make the class abstract; `handle` is not called                   |
 | `Handle`               | `handle` receives it as `Enum.Matched.Subtype` with `matchedCase.isRemainder`                    |
 | `Skip`                 | no case is generated, so such an instance is a `MatchError` at runtime                           |
 
@@ -4136,8 +4141,8 @@ cases.withRemainders { tpe =>
 ```
 
 In `handle` use the code for classes that are not sealed (a case class, a Java bean, ...). Do not use the full recursive
-derivation: the type is still sealed, so it would never end. To report the error together with other ones, use `Handle`
-and fail in `handle`.
+derivation: the type is still sealed, so it would never end. To report the error together with the ones from other
+subtypes, use `Handle` and fail in `handle`.
 
 #### Instances of nested sealed types in type class derivation
 
@@ -4202,7 +4207,10 @@ Use the same `cases` in the encoder, the decoder and the schema, or they will no
                     case Enum.Matched.Group(_, _) =>
                       MIO.fail(new Exception("groupWhere was not used"))
                   }
-                  .map(_.getOrElse(Expr("<no subtypes>")))
+                  .flatMap {
+                    case Right(result) => MIO.pure(result)
+                    case Left(reason)  => MIO.fail(new Exception(reason))
+                  }
               case None => MIO.pure(derivedName[A])
             }
         }

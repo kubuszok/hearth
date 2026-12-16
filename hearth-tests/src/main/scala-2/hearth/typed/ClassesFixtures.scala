@@ -115,6 +115,9 @@ final private class ClassesFixtures(val c: blackbox.Context) extends MacroCommon
       skipUnsupported: c.Expr[Boolean]
   ): c.Expr[String] = testEnumMatchOnWithRemainders[A](expr, skipUnsupported)
 
+  def testEnumMatchOnFailureInMioImpl[A: c.WeakTypeTag](expr: c.Expr[A]): c.Expr[Data] =
+    testEnumMatchOnFailureInMio[A](expr)
+
   def testEnumCasesGroupingImpl[A: c.WeakTypeTag]: c.Expr[Data] = testEnumCasesGrouping[A]
 
   def testEnumCasesWithImpossibleGroupsImpl[A: c.WeakTypeTag]: c.Expr[String] = testEnumCasesWithImpossibleGroups[A]
@@ -258,6 +261,8 @@ object ClassesFixtures {
 
   def testEnumMatchOnWithRemainders[A](expr: A, skipUnsupported: Boolean): String =
     macro ClassesFixtures.testEnumMatchOnWithRemaindersImpl[A]
+
+  def testEnumMatchOnFailureInMio[A](expr: A): Data = macro ClassesFixtures.testEnumMatchOnFailureInMioImpl[A]
 
   def testEnumCasesGrouping[A]: Data = macro ClassesFixtures.testEnumCasesGroupingImpl[A]
 

@@ -791,6 +791,8 @@ trait Classes { this: MacroCommons =>
       *
       * Useful when the type of the whole `match` depends on the results of all the cases. Otherwise use `matchOn`.
       *
+      * Returns `Left` with the reason in the same cases as `matchOn` does.
+      *
       * @see
       *   [[parMatchCases]]
       *
@@ -801,8 +803,8 @@ trait Classes { this: MacroCommons =>
       */
     def matchCases[F[_]: DirectStyle: Applicative, R](
         cases: Enum.Cases[A]
-    )(handle: Enum.Matched[A] => F[R]): F[List[MatchCase[R]]] =
-      cases.matchOrder.traverse(matchCaseOf[F, R](cases, _)(handle))
+    )(handle: Enum.Matched[A] => F[R]): F[Either[String, NonEmptyVector[MatchCase[R]]]] =
+      matchCasesWith(cases)(_.traverse(matchCaseOf[F, R](_)(handle)))
 
     /** As [[matchCases]], but handles the cases in parallel (`Parallel`) so their effects/errors are combined instead
       * of short-circuiting on the first failure.
@@ -811,12 +813,14 @@ trait Classes { this: MacroCommons =>
       */
     def parMatchCases[F[_]: DirectStyle: Parallel, R](
         cases: Enum.Cases[A]
-    )(handle: Enum.Matched[A] => F[R]): F[List[MatchCase[R]]] =
-      cases.matchOrder.parTraverse(matchCaseOf[F, R](cases, _)(handle))
+    )(handle: Enum.Matched[A] => F[R]): F[Either[String, NonEmptyVector[MatchCase[R]]]] =
+      matchCasesWith(cases)(_.parTraverse(matchCaseOf[F, R](_)(handle)))
 
     /** Builds an exhaustive `match` on `value`, with the given [[Enum.Cases]], in `F`.
       *
-      * Returns `None` if there are no cases to match on.
+      * Returns `Left` with the reason when there is no `match`: a non-abstract sealed class has instances that are not
+      * supported (see [[Enum.Cases.withRemainders]]), or there are no cases. Nothing is reported, e.g. in `MIO` it can
+      * be passed to `MIO.fail`.
       *
       * {{{
       * enumm.matchOn(value, enumm.cases.expandWhere(subtype => !hasInstance(subtype))) {
@@ -833,8 +837,8 @@ trait Classes { this: MacroCommons =>
     def matchOn[F[_]: DirectStyle: Applicative, B: Type](
         value: Expr[A],
         cases: Enum.Cases[A]
-    )(handle: Enum.Matched[A] => F[Expr[B]]): F[Option[Expr[B]]] =
-      matchCases[F, Expr[B]](cases)(handle).map(matchOnAll(value, _))
+    )(handle: Enum.Matched[A] => F[Expr[B]]): F[Either[String, Expr[B]]] =
+      matchCases[F, Expr[B]](cases)(handle).map(_.map(MatchCase.matchOn(value)(_)))
 
     /** As `matchOn`, but handles the cases in parallel (`Parallel`) so their effects/errors are combined instead of
       * short-circuiting on the first failure.
@@ -844,11 +848,19 @@ trait Classes { this: MacroCommons =>
     def parMatchOn[F[_]: DirectStyle: Parallel, B: Type](
         value: Expr[A],
         cases: Enum.Cases[A]
-    )(handle: Enum.Matched[A] => F[Expr[B]]): F[Option[Expr[B]]] =
-      parMatchCases[F, Expr[B]](cases)(handle).map(matchOnAll(value, _))
+    )(handle: Enum.Matched[A] => F[Expr[B]]): F[Either[String, Expr[B]]] =
+      parMatchCases[F, Expr[B]](cases)(handle).map(_.map(MatchCase.matchOn(value)(_)))
 
-    private def matchOnAll[B: Type](value: Expr[A], cases: List[MatchCase[Expr[B]]]): Option[Expr[B]] =
-      NonEmptyVector.fromVector(cases.toVector).map(MatchCase.matchOn(value)(_))
+    private def matchCasesWith[F[_]: Applicative, R](
+        cases: Enum.Cases[A]
+    )(matchCases: List[Enum.Case[A]] => F[List[MatchCase[R]]]): F[Either[String, NonEmptyVector[MatchCase[R]]]] =
+      cases.unsupported match {
+        case Some(reason) => (Left(reason): Either[String, NonEmptyVector[MatchCase[R]]]).pure[F]
+        case None         =>
+          matchCases(cases.matchOrder).map { matchCases =>
+            NonEmptyVector.fromVector(matchCases.toVector).toRight(s"${Type.prettyPrint[A]} has no cases to match on")
+          }
+      }
 
     /** The name of the matched value is visible in the generated code and in the errors mentioning it: `Parrot` is
       * named `parrot`, `JsonValue` - `jsonValue`, `JSONValue` - `jsonValue` and `JSON` - `json`.
@@ -861,19 +873,10 @@ trait Classes { this: MacroCommons =>
     }
 
     private def matchCaseOf[F[_]: DirectStyle, R](
-        cases: Enum.Cases[A],
         enumCase: Enum.Case[A]
     )(handle: Enum.Matched[A] => F[R]): F[MatchCase[R]] =
       DirectStyle[F].scoped { runSafe =>
         enumCase match {
-          case subtype: Enum.Case.Subtype[A @unchecked]
-              if subtype.isRemainder && cases.remainderPolicy(subtype.tpe) == Enum.RemainderPolicy.Fail =>
-            val sealedClass = subtype.tpe.plainPrint
-            Environment.reportErrorAndAbort(
-              s"$sealedClass is a sealed class that is not abstract, so it can have instances which are none of its " +
-                s"subtypes, and they are not supported here. Make $sealedClass abstract, or provide an instance for it " +
-                "if the macro uses instances of nested types."
-            )
           case subtype: Enum.Case.Subtype[A @unchecked] =>
             import subtype.tpe.Underlying as A0
             matchCaseFor[A0](valueName(subtype)).map { matched =>
@@ -1031,7 +1034,7 @@ trait Classes { this: MacroCommons =>
         private[typed] val remainderPolicy: ??<:[A] => RemainderPolicy
     )(implicit A: Type[A]) {
 
-      /** The cases, in the order of the children. */
+      /** The cases, in the order of the children, after the ones requested with [[withCasesFor]]. */
       lazy val toList: List[Case[A]] = all.filterNot(isSkipped)
       private[typed] lazy val matchOrder: List[Case[A]] = allInMatchOrder.filterNot(isSkipped)
 
@@ -1039,6 +1042,25 @@ trait Classes { this: MacroCommons =>
         case subtype: Case.Subtype[A @unchecked] =>
           subtype.isRemainder && remainderPolicy(subtype.tpe) == RemainderPolicy.Skip
         case _ => false
+      }
+
+      /** All the subtypes handled by the cases, also by the groups, in the same order. */
+      def subtypes: List[Case.Subtype[A]] = toList.flatMap(_.subtypes.toList)
+
+      /** Why a `match` with these cases cannot be generated: the remainders that are [[RemainderPolicy.Fail]]. */
+      private[typed] def unsupported: Option[String] = {
+        val classes = toList.collect {
+          case subtype: Case.Subtype[A @unchecked]
+              if subtype.isRemainder && remainderPolicy(subtype.tpe) == RemainderPolicy.Fail =>
+            subtype.tpe.prettyPrint
+        }
+        if (classes.isEmpty) None
+        else
+          Some(
+            s"${classes.mkString(", ")}: a sealed class that is not abstract can have instances which are none of its " +
+              "subtypes, and they are not supported here. Make it abstract, or (if instances of nested types are used) " +
+              "provide an instance for it"
+          )
       }
 
       /** Decides what to do with the instances of each non-abstract sealed class that are none of its children - with
@@ -1306,9 +1328,10 @@ trait Classes { this: MacroCommons =>
     sealed trait RemainderPolicy extends Product with Serializable
     object RemainderPolicy {
 
-      /** Report a compilation error (and abort the macro) which explains how to change the sealed class.
+      /** There is no `match`: `matchOn` and `matchCases` return `Left` with the reason, without calling the handler.
+        * How to report it is up to the caller.
         *
-        * To report it together with other errors, or with another message, use [[Handle]] and fail in the handler.
+        * To report it together with the errors of other cases, use [[Handle]] and fail in the handler.
         */
       case object Fail extends RemainderPolicy
 

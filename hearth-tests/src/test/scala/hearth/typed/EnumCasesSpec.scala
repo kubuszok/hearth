@@ -104,21 +104,19 @@ final class EnumCasesSpec extends MacroSuite {
       code(WithSealedCaseClass.Other(1)) <==> "Other: Other(1)"
     }
 
-    test("is a compilation error for the classes which are not supported") {
-      compileErrors("""
-        import hearth.examples.enumcases.*
-        (value: WithConcrete) => ClassesFixtures.testEnumMatchOnWithRemainders(value, false)
-      """).check(
-        "hearth.examples.enumcases.WithConcrete.Parent is a sealed class that is not abstract",
-        "Make hearth.examples.enumcases.WithConcrete.Parent abstract"
-      )
+    test("returns the reason when a class is not supported") {
+      def code(value: WithConcrete) = testEnumMatchOnWithRemainders(value, false)
+      code(WithConcrete.Other(1)).takeWhile(_ != ',') <==>
+        "<failed: hearth.examples.enumcases.WithConcrete.Parent: a sealed class that is not abstract can have instances which are none of its subtypes"
     }
 
-    test("is a compilation error when nothing was decided") {
-      compileErrors("""
-        import hearth.examples.enumcases.*
-        (value: WithConcrete) => ClassesFixtures.testEnumMatchOnWithGroups[WithConcrete, Named](value)
-      """).check("hearth.examples.enumcases.WithConcrete.Parent is a sealed class that is not abstract")
+    test("returns the reason also when nothing was decided, and leaves the control to the caller") {
+      def code(value: WithConcrete) = testEnumMatchOnFailureInMio(value)
+      code(WithConcrete.Other(1)) <==> Data.map(
+        "recovered" -> Data("recovered"),
+        "combined" -> Data(List(Data("hearth.examples.enumcases.WithConcrete.Parent"), Data("other error"))),
+        "handled cases" -> Data(0)
+      )
     }
 
     test("can skip the case, then such an instance is a MatchError") {
