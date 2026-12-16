@@ -60,33 +60,41 @@ trait EnvironmentCrossQuotesSupport { this: Environments =>
         found
       }
 
-      def pkgRef(sym: Symbol): Tree = {
-        val parts = sym.fullName.split('.')
-        parts.foldLeft[Tree](Ident(termNames.ROOTPKG)) { case (acc, part) =>
-          Select(acc, TermName(part))
-        }
-      }
+      def packageRef(packageClass: Symbol): Tree =
+        if (packageClass == ctx.mirror.RootClass) Ident(termNames.ROOTPKG)
+        else
+          packageClass.fullName.split('.').foldLeft[Tree](Ident(termNames.ROOTPKG)) { (acc, part) =>
+            Select(acc, TermName(part))
+          }
+
+      // The empty package has no name, so its members can be referred to only by their own names.
+      def packageMemberRef(packageClass: Symbol, name: Name): Tree =
+        if (packageClass == ctx.mirror.EmptyPackageClass) Ident(name)
+        else Select(packageRef(packageClass), name)
 
       def typeToTree(t: Type): Tree = t.dealias match {
         case TypeRef(pre, sym, args) =>
           val base: Tree = pre match {
             case NoPrefix                            => Ident(sym.name.toTypeName)
-            case ThisType(pkg) if pkg.isPackageClass => Select(pkgRef(pkg), sym.name.toTypeName)
+            case ThisType(pkg) if pkg.isPackageClass => packageMemberRef(pkg, sym.name.toTypeName)
             case _                                   => Select(typeToTree(pre), sym.name.toTypeName)
           }
           if (args.isEmpty) base
           else AppliedTypeTree(base, args.map(typeToTree))
         case SingleType(pre, sym) =>
           pre match {
-            case ThisType(pkg) if pkg.isPackageClass => Select(pkgRef(pkg), sym.name.toTermName)
+            case ThisType(pkg) if pkg.isPackageClass => packageMemberRef(pkg, sym.name.toTermName)
             case _                                   => Select(typeToTree(pre), sym.name.toTermName)
           }
-        case ThisType(sym) if sym.isPackageClass => pkgRef(sym)
-        case ThisType(sym)                       => This(sym.name.toTypeName)
-        case ConstantType(const)                 => Literal(const)
-        case AnnotatedType(_, underlying)        => typeToTree(underlying)
-        case ExistentialType(_, underlying)      => typeToTree(underlying)
-        case other                               => TypeTree(other)
+        case ThisType(sym) if sym.isPackageClass => packageRef(sym)
+        // A type declared in an object has it as a `ThisType` prefix, but the code is generated outside of the object.
+        case ThisType(sym) if sym.isModuleClass && sym.isStatic =>
+          ctx.universe.internal.gen.mkAttributedRef(sym.asClass.module)
+        case ThisType(sym)                  => This(sym.name.toTypeName)
+        case ConstantType(const)            => Literal(const)
+        case AnnotatedType(_, underlying)   => typeToTree(underlying)
+        case ExistentialType(_, underlying) => typeToTree(underlying)
+        case other                          => TypeTree(other)
       }
 
       object stripper extends Transformer {
