@@ -371,6 +371,9 @@ trait UntypedTypesScala3 extends UntypedTypes { this: MacroCommonsScala3 =>
 
     private lazy val tupleConsSymbol: Symbol = Symbol.requiredClass("scala.*:")
 
+    override private[hearth] def unionOf(members: NonEmptyList[UntypedType]): Option[UntypedType] =
+      Some(members.tail.foldLeft(members.head)(OrType(_, _)))
+
     override private[hearth] def genericTupleElements(instanceTpe: UntypedType): Option[List[UntypedType]] = {
       // `simplified` reduces match types (`Tuple.Concat[...]`).
       def unfold(tpe: TypeRepr): TypeRepr = dealiasRecursive(tpe.dealias.simplified)

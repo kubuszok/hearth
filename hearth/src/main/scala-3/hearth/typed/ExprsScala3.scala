@@ -1847,6 +1847,21 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
         extends MatchCase[A]
     final private case class TypeTestMatch[A](name: Symbol, typeTest: Term, expr: Expr_??, result: A)
         extends MatchCase[A]
+    final private case class AnyOf[A](name: Symbol, patterns: List[Tree], expr: Expr_??, result: A) extends MatchCase[A]
+
+    private def resultOf[A](matchCase: MatchCase[A]): A = matchCase match {
+      case TypeMatch(_, _, result)        => result
+      case EqValue(_, _, _, result)       => result
+      case TypeTestMatch(_, _, _, result) => result
+      case AnyOf(_, _, _, result)         => result
+    }
+
+    private def withResult[A](matchCase: MatchCase[?], result: A): MatchCase[A] = matchCase match {
+      case TypeMatch(name, expr, _)                 => TypeMatch(name, expr, result)
+      case EqValue(name, matchedExpr, valueExpr, _) => EqValue(name, matchedExpr, valueExpr, result)
+      case TypeTestMatch(name, typeTest, expr, _)   => TypeTestMatch(name, typeTest, expr, result)
+      case AnyOf(name, patterns, expr, _)           => AnyOf(name, patterns, expr, result)
+    }
 
     override def typeMatch[A: Type](freshName: FreshName): MatchCase[Expr[A]] = {
       val name = freshTerm.bind[A](freshName, Flags.EmptyFlags)
@@ -1890,6 +1905,55 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
       Option(tpe.termSymbol).filter(isEnumCase).orElse(Option(tpe.typeSymbol).filter(isEnumCase))
     }
 
+    /** `_ : Matched` */
+    private def typePattern[Matched: Type]: Tree = enumCaseSymbolOf(TypeRepr.of[Matched]) match {
+      // Match a parameterless enum case by a SINGLETON TYPE TEST: `case arg : value.type`, which dotty compiles
+      // to a reference-equality check (`arg eq value`). This dispatches BY VALUE (so it works even though the
+      // case's declared type is erased) while avoiding both traps of a plain `case arg @ value` pattern: the
+      // value reference sits in TYPE position, so a lowercase enum case is never reinterpreted as a catch-all
+      // variable pattern (scala/scala3#20350), and matching is by `eq` (not a checkcast), so it
+      // never fails on other members of a union scrutinee. `Singleton(Ref(sym))` builds the `value.type` tree.
+      case Some(enumCase) => Typed(Wildcard(), Singleton(Ref(enumCase)))
+      case None           => Typed(Wildcard(), TypeTree.of[Matched])
+    }
+
+    /** The pattern matching only the value, or `None` if the value is not stable and has to be compared in a guard. */
+    private def valuePattern[Value: Type](value: Term): Option[Tree] = value match {
+      case lit: Literal => Some(lit)
+      case _            =>
+        val tpe = TypeRepr.of[Value]
+        if tpe.typeSymbol.flags.is(Flags.Module) then Some(Ref(tpe.typeSymbol.companionModule))
+        else if enumCaseSymbolOf(tpe).isDefined then Some(typePattern[Value])
+        else if !tpe.termSymbol.isNoSymbol then Some(value)
+        else None
+    }
+
+    override def anyOf[A: Type, B](
+        alternatives: NonEmptyVector[MatchCase[B]],
+        freshName: FreshName
+    ): MatchCase[Expr[A]] = {
+      val patterns = alternatives.toVector.toList.flatMap {
+        case TypeMatch(_, expr, _) =>
+          import expr.Underlying as Matched
+          List(typePattern[Matched])
+        case EqValue(_, _, valueExpr, _) =>
+          import valueExpr.{Underlying as Value, value}
+          List(
+            valuePattern[Value](value.asTerm).getOrElse(
+              assertionFailed(
+                s"MatchCase.anyOf: ${value.plainPrint} is not a stable value, so it cannot be matched on in an alternative"
+              )
+            )
+          )
+        case TypeTestMatch(_, typeTest, _, _) =>
+          List(Unapply(Select.unique(typeTest, "unapply"), Nil, List(Wildcard())))
+        case AnyOf(_, patterns, _, _) => patterns
+      }
+      val name = freshTerm.bind[A](freshName, Flags.EmptyFlags)
+      val expr: Expr[A] = Ref(name).asExprOf[A]
+      AnyOf(name, patterns, expr.as_??, expr)
+    }
+
     override def matchOn[A: Type, B: Type](toMatch: Expr[A])(cases: NonEmptyVector[MatchCase[Expr[B]]]): Expr[B] = {
       val uncheckedAnnot = Apply(
         Select(New(TypeTree.of[unchecked]), TypeRepr.of[unchecked].typeSymbol.primaryConstructor),
@@ -1915,19 +1979,7 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
               stripInlined(result.asTerm).changeOwner(Expr.platformSpecific.currentSpliceOwner)
             )
 
-            val enumCase = enumCaseSymbolOf(TypeRepr.of[Matched])
-            if enumCase.isDefined
-            then
-            // Match a parameterless enum case by a SINGLETON TYPE TEST: `case arg : value.type`, which dotty compiles
-            // to a reference-equality check (`arg eq value`). This dispatches BY VALUE (so it works even though the
-            // case's declared type is erased) while avoiding both traps of a plain `case arg @ value` pattern: the
-            // value reference sits in TYPE position, so a lowercase enum case is never reinterpreted as a catch-all
-            // variable pattern (scala/scala3#20350), and matching is by `eq` (not a checkcast), so it
-            // never fails on other members of a union scrutinee. `Singleton(Ref(sym))` builds the `value.type` tree.
-            // case arg : Enum.Value.type => ...
-            CaseDef(Bind(name, Typed(Wildcard(), Singleton(Ref(enumCase.get)))), None, body)
-            // case arg : Enum.Value => ...
-            else CaseDef(Bind(name, Typed(Wildcard(), TypeTree.of[Matched])), None, body)
+            CaseDef(Bind(name, typePattern[Matched]), None, body)
 
           case TypeTestMatch(name, typeTest, expr, result) =>
             import expr.value as toSuppress
@@ -1965,27 +2017,27 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
               stripInlined(result.asTerm).changeOwner(Expr.platformSpecific.currentSpliceOwner)
             )
             val valueTerm = valueRef.asTerm
-            valueTerm match {
-              case lit: Literal => CaseDef(Bind(name, lit), None, body)
-              case _            =>
-                val sym = TypeRepr.of[ValueType].typeSymbol
-                val termSym = TypeRepr.of[ValueType].termSymbol
-                if sym.flags.is(Flags.Module) then CaseDef(Bind(name, Ref(sym.companionModule)), None, body)
-                // A parameterless enum case: match by a SINGLETON TYPE TEST (`case name: value.type`, i.e. `name eq
-                // value`) so a lowercase case is not misread as a variable pattern (scala/scala3#20350)
-                // and no checkcast is inserted on other members of a union scrutinee. See the same shape in `TypeMatch`.
-                else if enumCaseSymbolOf(TypeRepr.of[ValueType]).isDefined
-                then CaseDef(
-                  Bind(name, Typed(Wildcard(), Singleton(Ref(enumCaseSymbolOf(TypeRepr.of[ValueType]).get)))),
-                  None,
-                  body
-                )
-                else if !termSym.isNoSymbol then CaseDef(Bind(name, valueTerm), None, body)
-                else {
-                  val eqMethod = TypeRepr.of[Any].typeSymbol.methodMember("==").head
-                  CaseDef(Bind(name, Wildcard()), Some(Apply(Select(Ref(name), eqMethod), List(valueTerm))), body)
-                }
+            valuePattern[ValueType](valueTerm) match {
+              case Some(pattern) => CaseDef(Bind(name, pattern), None, body)
+              case None          =>
+                val eqMethod = TypeRepr.of[Any].typeSymbol.methodMember("==").head
+                CaseDef(Bind(name, Wildcard()), Some(Apply(Select(Ref(name), eqMethod), List(valueTerm))), body)
             }
+
+          case AnyOf(name, patterns, expr, result) =>
+            import expr.value as toSuppress
+
+            // val body = '{ val _ = $toSuppress; $result }
+            val body = Block(
+              List(Expr.suppressUnused(toSuppress).asTerm),
+              // Re-owned for the same reason as the bodies above.
+              stripInlined(result.asTerm).changeOwner(Expr.platformSpecific.currentSpliceOwner)
+            )
+            val pattern = patterns match {
+              case single :: Nil => single
+              case _             => Alternatives(patterns)
+            }
+            CaseDef(Bind(name, pattern), None, body)
         }
         .toVector
         .toList
@@ -1994,74 +2046,40 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
     }
 
     override def partition[A, B, C](matchCase: MatchCase[A])(f: A => Either[B, C]): Either[MatchCase[B], MatchCase[C]] =
-      matchCase match {
-        case TypeMatch(name, expr, result) =>
-          f(result) match {
-            case Left(value)  => Left(TypeMatch(name, expr, value))
-            case Right(value) => Right(TypeMatch(name, expr, value))
-          }
-        case EqValue(name, matchedExpr, valueExpr, result) =>
-          f(result) match {
-            case Left(value)  => Left(EqValue(name, matchedExpr, valueExpr, value))
-            case Right(value) => Right(EqValue(name, matchedExpr, valueExpr, value))
-          }
-        case TypeTestMatch(name, typeTest, expr, result) =>
-          f(result) match {
-            case Left(value)  => Left(TypeTestMatch(name, typeTest, expr, value))
-            case Right(value) => Right(TypeTestMatch(name, typeTest, expr, value))
-          }
+      f(resultOf(matchCase)) match {
+        case Left(value)  => Left(withResult(matchCase, value))
+        case Right(value) => Right(withResult(matchCase, value))
       }
 
     override val traverse: fp.Traverse[MatchCase] = new fp.Traverse[MatchCase] {
 
       override def traverse[G[_]: fp.Applicative, A, B](fa: MatchCase[A])(f: A => G[B]): G[MatchCase[B]] =
-        fa match {
-          case TypeMatch(name, expr, a)                 => f(a).map(b => TypeMatch(name, expr, b))
-          case EqValue(name, matchedExpr, valueExpr, a) => f(a).map(b => EqValue(name, matchedExpr, valueExpr, b))
-          case TypeTestMatch(name, typeTest, expr, a)   => f(a).map(b => TypeTestMatch(name, typeTest, expr, b))
-        }
+        f(resultOf(fa)).map(withResult(fa, _))
 
       override def parTraverse[G[_]: fp.Parallel, A, B](fa: MatchCase[A])(f: A => G[B]): G[MatchCase[B]] =
-        fa match {
-          case TypeMatch(name, expr, a)                 => f(a).map(b => TypeMatch(name, expr, b))
-          case EqValue(name, matchedExpr, valueExpr, a) => f(a).map(b => EqValue(name, matchedExpr, valueExpr, b))
-          case TypeTestMatch(name, typeTest, expr, a)   => f(a).map(b => TypeTestMatch(name, typeTest, expr, b))
-        }
+        f(resultOf(fa)).map(withResult(fa, _))
     }
 
     override val directStyle: fp.DirectStyle[MatchCase] = new fp.DirectStyle[MatchCase] {
-      private val saved =
-        scala.collection.mutable.Map
-          .empty[Any, (quotes.reflect.Symbol, Expr_??, Option[Expr_??], Option[quotes.reflect.Term])]
+      private val saved = scala.collection.mutable.Map.empty[Any, MatchCase[?]]
 
       override protected def scopedUnsafe[A](owner: fp.DirectStyle.ScopeOwner[MatchCase])(thunk: => A): MatchCase[A] = {
         val result = fp.effect.DirectStyleExecutor(thunk)
-        val (name, expr, valueExprOpt, typeTestOpt) = saved
+        val matchCase = saved
           .remove(owner)
           // $COVERAGE-OFF$
           .getOrElse(
             hearthRequirementFailed("MatchCase.directStyle: runSafe was not called inside scoped")
           )
         // $COVERAGE-ON$
-        (valueExprOpt, typeTestOpt) match {
-          case (Some(valueExpr), _)   => EqValue(name, expr, valueExpr, result)
-          case (None, Some(typeTest)) => TypeTestMatch(name, typeTest, expr, result)
-          case (None, None)           => TypeMatch(name, expr, result)
-        }
+        withResult(matchCase, result)
       }
 
-      override protected def runUnsafe[A](owner: fp.DirectStyle.ScopeOwner[MatchCase])(value: => MatchCase[A]): A =
-        fp.effect.DirectStyleExecutor(value) match {
-          case TypeMatch(name, expr, result) =>
-            saved(owner) = (name, expr, None, None)
-            result.asInstanceOf[A]
-          case EqValue(name, matchedExpr, valueExpr, result) =>
-            saved(owner) = (name, matchedExpr, Some(valueExpr), None)
-            result.asInstanceOf[A]
-          case TypeTestMatch(name, typeTest, expr, result) =>
-            saved(owner) = (name, expr, None, Some(typeTest))
-            result.asInstanceOf[A]
-        }
+      override protected def runUnsafe[A](owner: fp.DirectStyle.ScopeOwner[MatchCase])(value: => MatchCase[A]): A = {
+        val matchCase = fp.effect.DirectStyleExecutor(value)
+        saved(owner) = matchCase
+        resultOf(matchCase)
+      }
     }
   }
 

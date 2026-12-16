@@ -769,6 +769,109 @@ trait Classes { this: MacroCommons =>
           }
         }
 
+    /** How a value of `A` can be split into cases: one case per direct child, to be adjusted with
+      * [[Enum.Cases.expandWhere]], [[Enum.Cases.withCasesFor]] and [[Enum.Cases.groupWhere]].
+      *
+      * Unlike [[directChildren]], subtypes that share a simple name are all present.
+      *
+      * @since 0.4.7
+      */
+    lazy val cases: Enum.Cases[A] = casesInOrder(ChildrenOrder.DeclarationWhenAvailable)
+
+    /** Like [[cases]], but the children, also those of nested sealed types, are listed in the given [[ChildrenOrder]].
+      *
+      * Use [[ChildrenOrder.ByName]] when the order affects the result (e.g. in a schema, or in a list of names), since
+      * on Scala 2 the order of [[cases]] depends on whether the sealed type was compiled in the same run.
+      *
+      * @since 0.4.7
+      */
+    def casesInOrder(order: ChildrenOrder): Enum.Cases[A] = Enum.Cases.ofDirectChildren[A](order)
+
+    /** Creates a match case for each of `cases`, in `F`, without building the whole `match`.
+      *
+      * Useful when the type of the whole `match` depends on the results of all the cases. Otherwise use
+      * [[matchOn[F[_],B](value:*]].
+      *
+      * @see
+      *   [[parMatchCases]]
+      *
+      * @since 0.4.7
+      *
+      * @tparam R
+      *   what is computed for each case, turn it into `Expr[B]` (with `map`) before calling `matchOn` on the value
+      */
+    def matchCases[F[_]: DirectStyle: Applicative, R](
+        cases: Enum.Cases[A]
+    )(handle: Enum.Matched[A] => F[R]): F[List[MatchCase[R]]] =
+      cases.toList.traverse(matchCaseOf[F, R](_)(handle))
+
+    /** As [[matchCases]], but handles the cases in parallel (`Parallel`) so their effects/errors are combined instead
+      * of short-circuiting on the first failure.
+      *
+      * @since 0.4.7
+      */
+    def parMatchCases[F[_]: DirectStyle: Parallel, R](
+        cases: Enum.Cases[A]
+    )(handle: Enum.Matched[A] => F[R]): F[List[MatchCase[R]]] =
+      cases.toList.parTraverse(matchCaseOf[F, R](_)(handle))
+
+    /** Builds an exhaustive `match` on `value`, with the given [[Enum.Cases]], in `F`.
+      *
+      * Returns `None` if there are no cases to match on.
+      *
+      * {{{
+      * enumm.matchOn(value, enumm.cases.expandWhere(subtype => !hasInstance(subtype))) {
+      *   case Enum.Matched.Subtype(_, matched) => ... // Expr_??<:[A]
+      *   case Enum.Matched.Group(_, matched)   => ... // Expr[A]
+      * }
+      * }}}
+      *
+      * @see
+      *   [[parMatchOn]]
+      *
+      * @since 0.4.7
+      */
+    def matchOn[F[_]: DirectStyle: Applicative, B: Type](
+        value: Expr[A],
+        cases: Enum.Cases[A]
+    )(handle: Enum.Matched[A] => F[Expr[B]]): F[Option[Expr[B]]] =
+      matchCases[F, Expr[B]](cases)(handle).map(matchOnAll(value, _))
+
+    /** As [[matchOn]], but handles the cases in parallel (`Parallel`) so their effects/errors are combined instead of
+      * short-circuiting on the first failure.
+      *
+      * @since 0.4.7
+      */
+    def parMatchOn[F[_]: DirectStyle: Parallel, B: Type](
+        value: Expr[A],
+        cases: Enum.Cases[A]
+    )(handle: Enum.Matched[A] => F[Expr[B]]): F[Option[Expr[B]]] =
+      parMatchCases[F, Expr[B]](cases)(handle).map(matchOnAll(value, _))
+
+    private def matchOnAll[B: Type](value: Expr[A], cases: List[MatchCase[Expr[B]]]): Option[Expr[B]] =
+      NonEmptyVector.fromVector(cases.toVector).map(MatchCase.matchOn(value)(_))
+
+    private def matchCaseOf[F[_]: DirectStyle, R](
+        enumCase: Enum.Case[A]
+    )(handle: Enum.Matched[A] => F[R]): F[MatchCase[R]] =
+      DirectStyle[F].scoped { runSafe =>
+        enumCase match {
+          case subtype: Enum.Case.Subtype[A @unchecked] =>
+            import subtype.tpe.Underlying as A0
+            matchCaseFor[A0](subtype.name).map { matched =>
+              runSafe(handle(Enum.Matched.Subtype(subtype, matched.as_??<:[A])))
+            }
+          case group: Enum.Case.Group[A @unchecked] =>
+            val alternatives = group.subtypes.map { subtype =>
+              import subtype.tpe.Underlying as A0
+              matchCaseFor[A0](subtype.name).map(_ => ())
+            }
+            MatchCase.anyOf[A, Unit](alternatives.toNonEmptyVector, group.name).map { matched =>
+              runSafe(handle(Enum.Matched.Group(group, matched)))
+            }
+        }
+      }
+
     override def toString: String = s"Enum(${Type.prettyPrint[A]})"
 
     override def equals(other: Any): Boolean = other match {
@@ -809,6 +912,353 @@ trait Classes { this: MacroCommons =>
               s"${Type.prettyPrint[A]} is not sealed, not an enumeration, and not a union type"
             )
       }
+
+    /** What a single `case` of a generated `match` handles: one [[Case.Subtype]] or a whole [[Case.Group]] of them.
+      *
+      * It does not need a value to match on, so decoders, schemas, etc. can be generated from the same cases as
+      * encoders.
+      *
+      * @since 0.4.7
+      */
+    sealed trait Case[A] {
+
+      /** The simple name of the subtype, or the name which [[Cases.groupWhere]] gave to the group. */
+      def name: String
+
+      /** The subtypes handled by this case, exactly one for [[Case.Subtype]]. */
+      def subtypes: NonEmptyList[Case.Subtype[A]]
+    }
+    object Case {
+
+      /** A case for a single subtype: a leaf, or a nested sealed type handled as a whole.
+        *
+        * @since 0.4.7
+        *
+        * @param isRemainder
+        *   whether `tpe` is a non-abstract sealed class, the children of which have their own cases, so this case is
+        *   left only with the instances of `tpe` which are none of its children
+        */
+      final class Subtype[A] private[typed] (
+          val name: String,
+          val tpe: ??<:[A],
+          val isRemainder: Boolean,
+          private[typed] val isRequested: Boolean
+      ) extends Case[A] {
+
+        def subtypes: NonEmptyList[Subtype[A]] = NonEmptyList.one(this)
+
+        private[typed] def isSameAs(that: Subtype[A]): Boolean = {
+          import tpe.Underlying as This, that.tpe.Underlying as That
+          Type[This] =:= Type[That]
+        }
+        private[typed] def isNarrowerThan(that: Subtype[A]): Boolean = {
+          import tpe.Underlying as This, that.tpe.Underlying as That
+          Type[This] <:< Type[That] && !(Type[This] =:= Type[That])
+        }
+
+        override def toString: String = tpe.plainPrint + (if (isRemainder) " (remainder)" else "")
+
+        override def equals(other: Any): Boolean = other match {
+          case that: Subtype[?] =>
+            val same = that.asInstanceOf[Subtype[A]]
+            name == same.name && isRemainder == same.isRemainder && isSameAs(same)
+          case _ => false
+        }
+        override def hashCode: Int = name.hashCode
+      }
+
+      /** A case for several subtypes, handled by the same code: `case value @ (_: A1 | _: A2) => ...`.
+        *
+        * @since 0.4.7
+        */
+      final class Group[A] private[typed] (val name: String, val subtypes: NonEmptyList[Subtype[A]]) extends Case[A] {
+
+        override def toString: String = s"$name(${subtypes.mkString(" | ")})"
+
+        override def equals(other: Any): Boolean = other match {
+          case that: Group[?] => name == that.name && subtypes.toList == that.subtypes.toList
+          case _              => false
+        }
+        override def hashCode: Int = name.hashCode
+      }
+    }
+
+    /** An immutable split of all the values of `A` into [[Case]]s, obtained from [[Enum.cases]].
+      *
+      * Whichever way it is adjusted:
+      *   - every value of `A` has a case, and no case is unreachable: a subtype covered by a case of its supertype
+      *     (e.g. of a nested sealed trait) has no case of its own, unless it was asked for with [[withCasesFor]],
+      *   - [[toList]] is in the order in which the cases have to be matched: a subtype before its supertype, otherwise
+      *     in the order of the children,
+      *   - subtypes that no value of `A` can have (`case class Lit(value: Int) extends Expr[Int]` in `Expr[String]`)
+      *     have no case.
+      *
+      * When a class extends two nested sealed traits, and both of them have a case, the first one handles it.
+      *
+      * Two splits are equal when they have equal cases in the same order.
+      *
+      * @since 0.4.7
+      */
+    final class Cases[A] private (val toList: List[Case[A]], order: ChildrenOrder)(implicit A: Type[A]) {
+
+      /** Replaces every nested sealed type accepted by `predicate` with its children, recursively.
+        *
+        * `predicate` is asked only about subtypes that can be expanded: sealed, with known children, other than Java
+        * enums. Groups and the types passed to [[withCasesFor]] are left as they are.
+        *
+        * {{{
+        * // a nested sealed trait with its own instance is a single case, without one it is replaced by its children
+        * enumm.cases.expandWhere(subtype => !hasInstance(subtype))
+        * }}}
+        *
+        * @since 0.4.7
+        */
+      def expandWhere(predicate: ??<:[A] => Boolean): Cases[A] = {
+        def expand(subtype: Case.Subtype[A]): List[Case[A]] =
+          if (subtype.isRemainder || subtype.isRequested) List(subtype)
+          else
+            Cases.nestedChildren(subtype, order) match {
+              case children if children.nonEmpty && predicate(subtype.tpe) =>
+                import subtype.tpe.Underlying as Subtype
+                val remainder =
+                  if (Type.isAbstract[Subtype]) Nil
+                  else List(new Case.Subtype[A](subtype.name, subtype.tpe, isRemainder = true, isRequested = false))
+                children.flatMap(expand) ++ remainder
+              case _ => List(subtype)
+            }
+        Cases.normalized(
+          toList.flatMap {
+            case subtype: Case.Subtype[A @unchecked] => expand(subtype)
+            case group                               => List(group)
+          },
+          order
+        )
+      }
+
+      /** Replaces every nested sealed type with its children, recursively, so that only leaves are left.
+        *
+        * @since 0.4.7
+        */
+      def expandAll: Cases[A] = expandWhere(_ => true)
+
+      /** Gives each of `types` its own case, which handles all its values: the cases that it covers are removed.
+        *
+        * `types` do not have to be listed as children: an intermediate trait that is not sealed, or `A` itself can be
+        * used as well. If one of them is a subtype of another, the narrower one is matched first, whatever the order in
+        * `types`. The types that are not subtypes of `A` are ignored, since no value of `A` could match them.
+        *
+        * @since 0.4.7
+        */
+      def withCasesFor(types: List[??]): Cases[A] = {
+        val requested = types.collect {
+          case tpe if { import tpe.Underlying as Requested; Type[Requested] <:< A } =>
+            import tpe.Underlying as Requested
+            new Case.Subtype[A](
+              name = Type[Requested].shortName,
+              tpe = Type[Requested].asInstanceOf[Type[A]].as_??<:[A],
+              isRemainder = false,
+              isRequested = true
+            )
+        }
+        Cases.normalized(requested ++ toList, order)
+      }
+
+      /** Merges the subtypes for which `groupOf` returned the same name into one case.
+        *
+        * The subtypes for which it returned `None` keep their own cases, and existing groups are only added to.
+        *
+        * Fails (with an `AssertionError`) if the groups cannot be put in any order: some subtype from the first one
+        * would have to be matched before the second one, and the other way round.
+        *
+        * @since 0.4.7
+        */
+      def groupWhere(groupOf: ??<:[A] => Option[String]): Cases[A] = {
+        val merged = toList.foldLeft(Vector.empty[Case[A]]) { (cases, added) =>
+          val groupName = added match {
+            case subtype: Case.Subtype[A @unchecked] => groupOf(subtype.tpe)
+            case group                               => Some(group.name)
+          }
+          groupName.fold(cases :+ added) { name =>
+            cases.indexWhere {
+              case group: Case.Group[A @unchecked] => group.name == name
+              case _                               => false
+            } match {
+              case -1    => cases :+ new Case.Group[A](name, added.subtypes)
+              case index => cases.updated(index, new Case.Group[A](name, cases(index).subtypes ++ added.subtypes))
+            }
+          }
+        }
+        Cases.normalized(merged.toList, order)
+      }
+
+      /** The case which handles all the values of `B`, if there is a single one.
+        *
+        * @since 0.4.7
+        */
+      def caseOf[B: Type]: Option[Case[A]] = toList.find(_.subtypes.toList.exists { subtype =>
+        import subtype.tpe.Underlying as Subtype
+        if (subtype.isRemainder) Type[B] =:= Type[Subtype] else Type[B] <:< Type[Subtype]
+      })
+
+      override def toString: String = s"Cases(${toList.mkString(", ")})"
+
+      override def equals(other: Any): Boolean = other match {
+        case that: Cases[?] => toList == that.toList
+        case _              => false
+      }
+      override def hashCode: Int = toList.hashCode
+    }
+    object Cases {
+
+      private[typed] def ofDirectChildren[A: Type](order: ChildrenOrder): Cases[A] = {
+        val children = childrenOf[A, A](order)
+        normalized(
+          if (Type.isUnionType[A]) children.sortBy { child =>
+            import child.tpe.Underlying as Child
+            if (Type.isVal[Child] || Type.isObject[Child]) 0
+            else if (Type.unionMemberRequiresTypeTest[A, Child]) 1
+            else 2
+          }
+          else children,
+          order
+        )
+      }
+
+      /** Children of `Parent` (a subtype of `A`) which some value of `A` could have. */
+      private def childrenOf[A: Type, Parent: Type](order: ChildrenOrder): List[Case.Subtype[A]] =
+        Type.directChildrenInOrder[Parent](order).getOrElse(Nil).collect {
+          case (name, child) if { import child.Underlying as Child; isPossible[A, Child] } =>
+            import child.Underlying as Child
+            new Case.Subtype[A](
+              name,
+              Type[Child].asInstanceOf[Type[A]].as_??<:[A],
+              isRemainder = false,
+              isRequested = false
+            )
+        }
+
+      private def nestedChildren[A: Type](subtype: Case.Subtype[A], order: ChildrenOrder): List[Case.Subtype[A]] = {
+        import subtype.tpe.Underlying as Subtype
+        // The type symbol of an enum's case without parameters is the sealed enum itself.
+        val isSingleton = Type.isObject[Subtype] || Type.isVal[Subtype] || Type.isJavaEnumValue[Subtype]
+        if (Type.isSealed[Subtype] && !isSingleton && !Type.isJavaEnum[Subtype] && !Type.isEnumeration[Subtype])
+          childrenOf[A, Subtype](order)
+        else Nil
+      }
+
+      /** Only type arguments can make a child impossible, and only when all of them are known: a child not conforming
+        * to `Parent[X]` for an abstract `X` might still be one of its values at runtime.
+        */
+      private def isPossible[A: Type, Child: Type]: Boolean = {
+        def areKnown(args: List[UntypedType]): Boolean = args.forall(arg => arg.isClass && areKnown(arg.typeArguments))
+        val arguments = Type[A].asUntyped.typeArguments
+        Type.isUnionType[A] || arguments.isEmpty || !areKnown(arguments) ||
+        !areKnown(Type[Child].asUntyped.typeArguments) || Type[Child] <:< Type[A]
+      }
+
+      private[typed] def normalized[A: Type](cases: List[Case[A]], order: ChildrenOrder): Cases[A] =
+        new Cases[A](inMatchOrder(withoutCovered(cases)), order)
+
+      private def withoutCovered[A](cases: List[Case[A]]): List[Case[A]] = {
+        val all = cases.flatMap(_.subtypes.toList).zipWithIndex
+        val kept = all.collect {
+          case (subtype, index) if !all.exists { case (other, otherIndex) =>
+                otherIndex != index && !other.isRemainder && {
+                  if (subtype.isSameAs(other))
+                    // Of several cases for the same type the requested one is left, or the first one if there is none.
+                    // Values of a Java enum might all have the same type, then they differ only by a name.
+                    subtype.isRemainder || (subtype.isRequested == other.isRequested && otherIndex < index &&
+                      (subtype.isRequested || subtype.name == other.name)) ||
+                    (other.isRequested && !subtype.isRequested)
+                  else !subtype.isRequested && subtype.isNarrowerThan(other)
+                }
+              } =>
+            subtype
+        }
+        def isKept(subtype: Case.Subtype[A]): Boolean = kept.exists(_ eq subtype)
+        cases.flatMap {
+          case subtype: Case.Subtype[A @unchecked] => if (isKept(subtype)) List(subtype) else Nil
+          case group                               =>
+            NonEmptyList.fromList(group.subtypes.toList.filter(isKept)).map(new Case.Group[A](group.name, _)).toList
+        }
+      }
+
+      private def inMatchOrder[A](cases: List[Case[A]]): List[Case[A]] = {
+        // After removing the covered ones, only a requested subtype might be narrower than some other, and only a
+        // remainder might have narrower ones which were not requested.
+        def hasToPrecede(first: Case[A], second: Case[A]): Boolean = first.subtypes.toList.exists { a =>
+          second.subtypes.toList.exists { b =>
+            (a.isRequested || b.isRemainder) && a.isNarrowerThan(b)
+          }
+        }
+        val indexed = cases.toVector
+        val predecessors = indexed.indices.map { index =>
+          indexed.indices.filter(other => other != index && hasToPrecede(indexed(other), indexed(index))).toSet
+        }
+        @scala.annotation.tailrec
+        def loop(pending: List[Int], ordered: Vector[Int]): Vector[Int] =
+          if (pending.isEmpty) ordered
+          else
+            pending.find(index => !pending.exists(predecessors(index))) match {
+              case Some(next) => loop(pending.filterNot(_ == next), ordered :+ next)
+              case None       =>
+                assertionFailed(
+                  "Cases cannot be matched in any order, since each of them has a subtype that has to be matched before " +
+                    s"another one, group them differently: ${pending.map(indexed(_)).mkString(", ")}"
+                )
+            }
+        loop(indexed.indices.toList, Vector.empty).map(indexed(_)).toList
+      }
+    }
+
+    /** A [[Case]] together with the value that it matched, passed to the handlers of [[Enum.matchOn]] and
+      * [[Enum.matchCases]].
+      *
+      * @since 0.4.7
+      */
+    sealed trait Matched[A] extends Product with Serializable
+    object Matched {
+
+      /** The value is already typed as the matched subtype. */
+      final case class Subtype[A](matchedCase: Case.Subtype[A], value: Expr_??<:[A]) extends Matched[A]
+
+      /** The value is typed as `A`, since it might be of any of the grouped subtypes. */
+      final case class Group[A](matchedCase: Case.Group[A], value: Expr[A]) extends Matched[A] {
+
+        /** The value typed as `B`, available when every grouped subtype is a subtype of `B`.
+          *
+          * @since 0.4.7
+          */
+        def valueAs[B: Type](implicit A: Type[A]): Option[Expr[B]] =
+          if (A <:< Type[B]) Some(value.asInstanceOf[Expr[B]])
+          else if (
+            matchedCase.subtypes.toList.forall { subtype =>
+              import subtype.tpe.Underlying as Grouped
+              Type[Grouped] <:< Type[B]
+            }
+          ) Some(cast[A, B](value))
+          else None
+
+        /** The value typed as the union of the grouped subtypes. Always `None` on Scala 2, which has no union types.
+          *
+          * @since 0.4.7
+          */
+        def valueAsUnion(implicit A: Type[A]): Option[Expr_??<:[A]] =
+          UntypedType
+            .unionOf(matchedCase.subtypes.map { subtype =>
+              import subtype.tpe.Underlying as Grouped
+              Type[Grouped].asUntyped
+            })
+            .map { union =>
+              val Union: Type[A] = union.asTyped[A]
+              cast[A, A](value)(A, Union).as_??<:[A](Union)
+            }
+
+        private def cast[From: Type, To: Type](expr: Expr[From]): Expr[To] = Expr.quote {
+          Expr.splice(expr).asInstanceOf[To]
+        }
+      }
+    }
   }
 
   /** Represents a Java bean.

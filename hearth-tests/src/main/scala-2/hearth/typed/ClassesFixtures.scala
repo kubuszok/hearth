@@ -110,6 +110,28 @@ final private class ClassesFixtures(val c: blackbox.Context) extends MacroCommon
 
   def testEnumChildrenSingletonsRoundTripImpl[A: c.WeakTypeTag]: c.Expr[String] = testEnumChildrenSingletonsRoundTrip[A]
 
+  def testEnumCasesImpl[A: c.WeakTypeTag]: c.Expr[Data] = testEnumCases[A]
+
+  def testEnumCaseOfImpl[A: c.WeakTypeTag, B: c.WeakTypeTag]: c.Expr[Data] = testEnumCaseOf[A, B]
+
+  def testEnumMatchOnWithInstancesImpl[A: c.WeakTypeTag](expr: c.Expr[A]): c.Expr[String] =
+    testEnumMatchOnWithInstances[A](expr)
+
+  def testEnumMatchOnWithCasesForImpl[A: c.WeakTypeTag, First: c.WeakTypeTag, Second: c.WeakTypeTag](
+      expr: c.Expr[A]
+  ): c.Expr[String] = testEnumMatchOnWithCasesFor[A, First, Second](expr)
+
+  def testEnumMatchOnWithGroupsImpl[A: c.WeakTypeTag, Common: c.WeakTypeTag](expr: c.Expr[A]): c.Expr[String] =
+    testEnumMatchOnWithGroups[A, Common](expr)
+
+  def testEnumParMatchCasesImpl[A: c.WeakTypeTag](expr: c.Expr[A]): c.Expr[Any] = testEnumParMatchCases[A](expr)
+
+  def testEnumMatchOnWithUnionInstanceImpl[A: c.WeakTypeTag, Common: c.WeakTypeTag](expr: c.Expr[A]): c.Expr[String] =
+    testEnumMatchOnWithUnionInstance[A, Common](expr)
+
+  def testEnumMatchOnWithAlternatingGroupsImpl[A: c.WeakTypeTag](expr: c.Expr[A]): c.Expr[String] =
+    testEnumMatchOnWithAlternatingGroups[A](expr)
+
   def testEnumMatchOnAsChildImpl[A: c.WeakTypeTag](expr: c.Expr[A]): c.Expr[String] = testEnumMatchOnAsChild[A](expr)
 
   def testJavaBeanSummaryImpl[A: c.WeakTypeTag]: c.Expr[Data] = testJavaBeanSummary[A]
@@ -218,6 +240,26 @@ object ClassesFixtures {
   def testCaseClassDefaultValuesAtRuntime[A]: String = macro ClassesFixtures.testCaseClassDefaultValuesAtRuntimeImpl[A]
 
   def testEnumChildrenSingletonsRoundTrip[A]: String = macro ClassesFixtures.testEnumChildrenSingletonsRoundTripImpl[A]
+
+  def testEnumCases[A]: Data = macro ClassesFixtures.testEnumCasesImpl[A]
+
+  def testEnumCaseOf[A, B]: Data = macro ClassesFixtures.testEnumCaseOfImpl[A, B]
+
+  def testEnumMatchOnWithInstances[A](expr: A): String = macro ClassesFixtures.testEnumMatchOnWithInstancesImpl[A]
+
+  def testEnumMatchOnWithCasesFor[A, First, Second](expr: A): String =
+    macro ClassesFixtures.testEnumMatchOnWithCasesForImpl[A, First, Second]
+
+  def testEnumMatchOnWithGroups[A, Common](expr: A): String =
+    macro ClassesFixtures.testEnumMatchOnWithGroupsImpl[A, Common]
+
+  def testEnumParMatchCases[A](expr: A): Any = macro ClassesFixtures.testEnumParMatchCasesImpl[A]
+
+  def testEnumMatchOnWithUnionInstance[A, Common](expr: A): String =
+    macro ClassesFixtures.testEnumMatchOnWithUnionInstanceImpl[A, Common]
+
+  def testEnumMatchOnWithAlternatingGroups[A](expr: A): String =
+    macro ClassesFixtures.testEnumMatchOnWithAlternatingGroupsImpl[A]
 
   def testEnumMatchOnAsChild[A](expr: A): String = macro ClassesFixtures.testEnumMatchOnAsChildImpl[A]
 

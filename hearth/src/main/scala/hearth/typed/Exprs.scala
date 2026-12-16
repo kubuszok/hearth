@@ -994,6 +994,34 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
       */
     def typeTestMatch[A: Type, B: Type](freshName: FreshName = FreshName.FromType): MatchCase[Expr[B]]
 
+    /** Creates a case that matches when any of `alternatives` would: `case name @ (_: A1 | _: A2 | A3) => ...`.
+      *
+      * Only what the alternatives match on is used - the language does not allow binding a value inside an alternative,
+      * so their names and results are ignored, and the case has a single value.
+      *
+      * `A` has to be the type of the matched value (or its supertype): that is the only type which the value has on
+      * every Scala version, whichever alternative matched.
+      *
+      * Fails (with an `AssertionError`) when an alternative is an [[eqValue]] of an expression that is not a stable
+      * value (a literal, an object, an enum's value...), since such a value is compared in a guard, which an
+      * alternative cannot have.
+      *
+      * @since 0.4.7
+      *
+      * @tparam A
+      *   the type of the matched value
+      * @param alternatives
+      *   the cases whose patterns should be matched by this one
+      * @param freshName
+      *   how to name the matched value
+      */
+    def anyOf[A: Type, B](
+        alternatives: NonEmptyVector[MatchCase[B]],
+        // $COVERAGE-OFF$
+        freshName: FreshName = FreshName.FromType
+        // $COVERAGE-ON$
+    ): MatchCase[Expr[A]]
+
     def matchOn[A: Type, B: Type](toMatch: Expr[A])(cases: NonEmptyVector[MatchCase[Expr[B]]]): Expr[B]
 
     def partition[A, B, C](matchCase: MatchCase[A])(f: A => Either[B, C]): Either[MatchCase[B], MatchCase[C]]

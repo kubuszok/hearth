@@ -287,6 +287,50 @@ object ClassesFixtures {
   private def testEnumChildrenSingletonsRoundTripImpl[A: Type](using q: Quotes): Expr[String] =
     new ClassesFixtures(q).testEnumChildrenSingletonsRoundTrip[A]
 
+  inline def testEnumCases[A]: Data = ${ testEnumCasesImpl[A] }
+  private def testEnumCasesImpl[A: Type](using q: Quotes): Expr[Data] =
+    new ClassesFixtures(q).testEnumCases[A]
+
+  inline def testEnumCaseOf[A, B]: Data = ${ testEnumCaseOfImpl[A, B] }
+  private def testEnumCaseOfImpl[A: Type, B: Type](using q: Quotes): Expr[Data] =
+    new ClassesFixtures(q).testEnumCaseOf[A, B]
+
+  inline def testEnumMatchOnWithInstances[A](inline expr: A): String = ${ testEnumMatchOnWithInstancesImpl[A]('expr) }
+  private def testEnumMatchOnWithInstancesImpl[A: Type](expr: Expr[A])(using q: Quotes): Expr[String] =
+    new ClassesFixtures(q).testEnumMatchOnWithInstances[A](expr)
+
+  inline def testEnumMatchOnWithCasesFor[A, First, Second](inline expr: A): String = ${
+    testEnumMatchOnWithCasesForImpl[A, First, Second]('expr)
+  }
+  private def testEnumMatchOnWithCasesForImpl[A: Type, First: Type, Second: Type](expr: Expr[A])(using
+      q: Quotes
+  ): Expr[String] =
+    new ClassesFixtures(q).testEnumMatchOnWithCasesFor[A, First, Second](expr)
+
+  inline def testEnumMatchOnWithGroups[A, Common](inline expr: A): String = ${
+    testEnumMatchOnWithGroupsImpl[A, Common]('expr)
+  }
+  private def testEnumMatchOnWithGroupsImpl[A: Type, Common: Type](expr: Expr[A])(using q: Quotes): Expr[String] =
+    new ClassesFixtures(q).testEnumMatchOnWithGroups[A, Common](expr)
+
+  inline def testEnumParMatchCases[A](inline expr: A): Any = ${ testEnumParMatchCasesImpl[A]('expr) }
+  private def testEnumParMatchCasesImpl[A: Type](expr: Expr[A])(using q: Quotes): Expr[Any] =
+    new ClassesFixtures(q).testEnumParMatchCases[A](expr)
+
+  inline def testEnumMatchOnWithUnionInstance[A, Common](inline expr: A): String = ${
+    testEnumMatchOnWithUnionInstanceImpl[A, Common]('expr)
+  }
+  private def testEnumMatchOnWithUnionInstanceImpl[A: Type, Common: Type](expr: Expr[A])(using
+      q: Quotes
+  ): Expr[String] =
+    new ClassesFixtures(q).testEnumMatchOnWithUnionInstance[A, Common](expr)
+
+  inline def testEnumMatchOnWithAlternatingGroups[A](inline expr: A): String = ${
+    testEnumMatchOnWithAlternatingGroupsImpl[A]('expr)
+  }
+  private def testEnumMatchOnWithAlternatingGroupsImpl[A: Type](expr: Expr[A])(using q: Quotes): Expr[String] =
+    new ClassesFixtures(q).testEnumMatchOnWithAlternatingGroups[A](expr)
+
   inline def testEnumMatchOnAsChild[A](inline expr: A): String = ${ testEnumMatchOnAsChildImpl[A]('expr) }
   private def testEnumMatchOnAsChildImpl[A: Type](expr: Expr[A])(using q: Quotes): Expr[String] =
     new ClassesFixtures(q).testEnumMatchOnAsChild[A](expr)

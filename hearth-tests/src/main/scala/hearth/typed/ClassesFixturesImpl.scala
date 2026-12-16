@@ -2,7 +2,9 @@ package hearth
 package typed
 
 import hearth.data.Data
+import hearth.fp.data.NonEmptyVector
 import hearth.fp.effect.MIO
+import hearth.fp.syntax.*
 
 trait ClassesFixturesImpl { this: MacroCommons =>
 
@@ -854,6 +856,173 @@ trait ClassesFixturesImpl { this: MacroCommons =>
         .runSync
         ._2
         .fold(errors => Expr(s"<failed: ${errors.toList.map(_.getMessage).mkString(", ")}>"), identity)
+    }
+
+  /** Cases listed by [[Enum.Cases]] for the policies that macros use, they need no value. */
+  def testEnumCases[A: Type]: Expr[Data] = Expr(
+    Enum.parse[A].toOption.fold(Data("<no enum>")) { enumm =>
+      def render(cases: Enum.Cases[A]): Data = Data(cases.toList.map(enumCase => Data(enumCase.toString)))
+      val cases = enumm.casesInOrder(ChildrenOrder.ByName)
+      Data.map(
+        "direct" -> render(cases),
+        "withoutInstance" -> render(cases.expandWhere(!hasInstance(_))),
+        "leaves" -> render(cases.expandAll),
+        "expandedTwice" -> Data(cases.expandAll.expandAll == cases.expandAll)
+      )
+    }
+  )
+
+  private def instanceType[B: Type]: Type[examples.enumcases.Instance[B]] =
+    Type.of[examples.enumcases.Instance[B]]
+
+  private def describeWithInstance[B: Type](value: Expr[B]): Option[Expr[String]] = {
+    implicit val InstanceType: Type[examples.enumcases.Instance[B]] = instanceType[B]
+    Expr.summonImplicit[examples.enumcases.Instance[B]].toOption.map { instance =>
+      Expr.quote(Expr.splice(instance).describe(Expr.splice(value)))
+    }
+  }
+
+  private def hasInstance(tpe: ??<:[?]): Boolean = {
+    import tpe.Underlying as Subtype
+    Expr.summonImplicit(using instanceType[Subtype]).toOption.isDefined
+  }
+
+  def testEnumCaseOf[A: Type, B: Type]: Expr[Data] = Expr(
+    Enum.parse[A].toOption.fold(Data("<no enum>")) { enumm =>
+      def render(cases: Enum.Cases[A]): Data = Data(cases.caseOf[B].fold("<none>")(_.toString))
+      Data.map(
+        "direct" -> render(enumm.casesInOrder(ChildrenOrder.ByName)),
+        "leaves" -> render(enumm.casesInOrder(ChildrenOrder.ByName).expandAll),
+        "grouped" -> render(enumm.casesInOrder(ChildrenOrder.ByName).expandAll.groupWhere(_ => Some("all")))
+      )
+    }
+  )
+
+  /** Nested sealed types with an instance are handled by it, other ones are replaced by their children. */
+  def testEnumMatchOnWithInstances[A: Type](expr: Expr[A]): Expr[String] =
+    matchOnCases[A](expr)(_.expandWhere(!hasInstance(_))) {
+      case Enum.Matched.Subtype(_, matched) =>
+        import matched.{Underlying as Subtype, value as matchedExpr}
+        describeWithInstance[Subtype](matchedExpr).getOrElse(describeMatched[Subtype](matchedExpr))
+      case Enum.Matched.Group(_, _) => Expr("<unexpected group>")
+    }
+
+  /** Leaves, with `First` and `Second` handled as a whole, whatever their place in the hierarchy. */
+  def testEnumMatchOnWithCasesFor[A: Type, First: Type, Second: Type](expr: Expr[A]): Expr[String] =
+    matchOnCases[A](expr)(_.expandAll.withCasesFor(List(Type[First].as_??, Type[Second].as_??))) {
+      case Enum.Matched.Subtype(_, matched) =>
+        import matched.{Underlying as Subtype, value as matchedExpr}
+        describeMatched[Subtype](matchedExpr)
+      case Enum.Matched.Group(_, _) => Expr("<unexpected group>")
+    }
+
+  /** Subtypes of `Common` in one group, singletons in another one, everything else has its own case. */
+  def testEnumMatchOnWithGroups[A: Type, Common: Type](expr: Expr[A]): Expr[String] =
+    matchOnCases[A](expr)(_.expandAll.groupWhere { subtype =>
+      import subtype.Underlying as Subtype
+      if (Type[Subtype] <:< Type[Common]) Some("common")
+      else if (SingletonValue.parse[Subtype].toOption.isDefined) Some("singletons")
+      else None
+    }) {
+      case Enum.Matched.Subtype(_, matched) =>
+        import matched.{Underlying as Subtype, value as matchedExpr}
+        describeMatched[Subtype](matchedExpr)
+      case group @ Enum.Matched.Group(grouped, value) =>
+        val name = Expr(grouped.name)
+        group.valueAs[Common] match {
+          case Some(common) =>
+            Expr.quote {
+              val asCommon: Common = Expr.splice(common)
+              Expr.splice(name) + " as common: " + asCommon.toString
+            }
+          case None => Expr.quote(Expr.splice(name) + ": " + Expr.splice(value).toString)
+        }
+    }
+
+  /** Subtypes of `Common` are handled with an instance for their union, if the language has such a type. */
+  def testEnumMatchOnWithUnionInstance[A: Type, Common: Type](expr: Expr[A]): Expr[String] =
+    matchOnCases[A](expr)(_.expandAll.groupWhere { subtype =>
+      import subtype.Underlying as Subtype
+      if (Type[Subtype] <:< Type[Common]) Some("common") else None
+    }) {
+      case Enum.Matched.Subtype(_, matched) =>
+        import matched.{Underlying as Subtype, value as matchedExpr}
+        describeMatched[Subtype](matchedExpr)
+      case group: Enum.Matched.Group[A @unchecked] =>
+        group.valueAsUnion.fold(Expr("<no union types>")) { union =>
+          import union.{Underlying as Union, value as unionExpr}
+          describeWithInstance[Union](unionExpr).getOrElse(Expr("<no instance>"))
+        }
+    }
+
+  /** Children with even and odd indices are grouped separately, so the order of groups matters if any children overlap.
+    */
+  def testEnumMatchOnWithAlternatingGroups[A: Type](expr: Expr[A]): Expr[String] =
+    try {
+      var index = -1
+      matchOnCases[A](expr)(_.groupWhere { _ =>
+        index += 1
+        Some(if (index % 2 == 0) "even" else "odd")
+      }) {
+        case Enum.Matched.Group(group, value) =>
+          val name = Expr(group.name)
+          Expr.quote(Expr.splice(name) + ": " + Expr.splice(value).toString)
+        case Enum.Matched.Subtype(_, _) => Expr("<unexpected subtype>")
+      }
+    } catch { case error: AssertionError => Expr(removeAnsiColors(error.getMessage)) }
+
+  private def describeMatched[Subtype: Type](matched: Expr[Subtype]): Expr[String] = {
+    val name = Expr(Type[Subtype].shortName)
+    Expr.quote {
+      val asSubtype: Subtype = Expr.splice(matched)
+      Expr.splice(name) + ": " + asSubtype.toString
+    }
+  }
+
+  protected def matchOnCases[A: Type](
+      expr: Expr[A]
+  )(split: Enum.Cases[A] => Enum.Cases[A])(handle: Enum.Matched[A] => Expr[String]): Expr[String] =
+    Enum.parse[A].toOption.fold(Expr("<no enum>")) { enumm =>
+      implicit val StringType: Type[String] = stringType
+      val cases = split(enumm.cases)
+      val sequential = enumm.matchOn(expr, cases)(matched => MIO.pure(handle(matched)))
+      val parallel = enumm.parMatchOn(expr, cases)(matched => MIO.pure(handle(matched)))
+      sequential
+        .map(_.getOrElse(Expr("<no cases>")))
+        .parMap2(parallel.map(_.getOrElse(Expr("<no cases>")))) { (seq, par) =>
+          Expr.quote {
+            val sequentialResult = Expr.splice(seq)
+            val parallelResult = Expr.splice(par)
+            if (sequentialResult == parallelResult) sequentialResult else sequentialResult + " != " + parallelResult
+          }
+        }
+        .unsafe
+        .runSync
+        ._2
+        .fold(errors => Expr(s"<failed: ${errors.toList.map(_.getMessage).mkString(", ")}>"), identity)
+    }
+
+  /** The type of the `match` is chosen only after all the cases were handled. */
+  def testEnumParMatchCases[A: Type](expr: Expr[A]): Expr[Any] =
+    Enum.parse[A].toOption.fold(Expr("<no enum>").asInstanceOf[Expr[Any]]) { enumm =>
+      implicit val StringType: Type[String] = stringType
+      implicit val IntType: Type[Int] = Type.of[Int]
+      implicit val AnyType: Type[Any] = Type.of[Any]
+      enumm
+        .parMatchCases[MIO, Int](enumm.cases.expandAll)(matched => MIO.pure(matched.toString.length * 0 + 1))
+        .map { cases =>
+          val matchCases = NonEmptyVector.fromVector(cases.toVector).get
+          val count = matchCases.size
+          if (count > 2) expr.matchOn[String](matchCases.map(_.map(one => Expr(s"$one of $count")))).upcast[Any]
+          else expr.matchOn[Int](matchCases.map(_.map(one => Expr(one)))).upcast[Any]
+        }
+        .unsafe
+        .runSync
+        ._2
+        .fold(
+          errors => Expr(s"<failed: ${errors.toList.map(_.getMessage).mkString(", ")}>").asInstanceOf[Expr[Any]],
+          identity
+        )
     }
 
   /** Each case uses the matched value where the child's own type is expected. */

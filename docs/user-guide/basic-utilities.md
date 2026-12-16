@@ -1563,6 +1563,12 @@ Then we would have to build that expression programmatically with `MatchCase`.
 
 !!! tip "`matchOn` and `MatchCase` are not needed if you can make the whole `match` at once inside (cross) quotes. Only if you have to construct the `case`s (e.g. types are being resolved, they're not known during the compilation of a macro) you have to use it as a `match`-builder."
 
+#### `MatchCase.anyOf`
+
+`MatchCase.anyOf[A](alternatives)` (since 0.4.7) matches when any of the passed cases would:
+`case x @ (_: Foo | _: Bar) => ...`. `A` is the type of the matched value. For the subtypes of a sealed type or an enum
+use [`Enum.Cases`](#nested-sealed-types-and-grouped-cases) instead, which also takes care of the order of cases.
+
 #### `MatchCase.eqValue`
 
 While `MatchCase.typeMatch[A]` generates `case x: A => ...`, `MatchCase.eqValue[A](expr)` matches by value equality
@@ -4068,6 +4074,195 @@ colorExpr match {
   case Blue => handleColor(Blue)
 }
 ```
+
+### Nested sealed types and grouped cases
+
+`directChildren` lists one level: a sealed trait nested in another one is a child itself. A macro usually has to decide
+whether such a trait should be handled as a whole or split into its subtypes - and it has to make the same decision
+where there is no value to match on (decoders, schemas). `Enum.Cases` (since 0.4.7) is that decision as a value:
+
+| Method                                              | Description                                                                                          |
+|-----------------------------------------------------|------------------------------------------------------------------------------------------------------|
+| `enumm.cases`                                       | one case per direct child                                                                            |
+| `enumm.casesInOrder(ChildrenOrder.ByName)`          | as above, in an order that is the same in every build, also for nested sealed types                  |
+| `cases.expandWhere(subtype => Boolean)`             | replaces the accepted nested sealed types with their children, recursively                           |
+| `cases.expandAll`                                   | leaves only                                                                                          |
+| `cases.withCasesFor(types)`                         | gives each type its own case and removes the cases it covers (e.g. for overrides provided by a user) |
+| `cases.groupWhere(subtype => Option[String])`       | merges the subtypes with the same name of a group into one case                                      |
+| `cases.toList`                                      | `List[Enum.Case[A]]`, each with a `name` and its `subtypes`                                          |
+| `cases.caseOf[B]`                                   | the case that handles `B`                                                                            |
+| `enumm.matchOn(value, cases)(handle)`/`parMatchOn`  | `match` with these cases                                                                             |
+| `enumm.matchCases(cases)(handle)`/`parMatchCases`   | only the `MatchCase`s, for when the type of the whole `match` depends on the results of all of them  |
+
+Every value has a case and no case is unreachable, whichever methods were used: a narrower type is matched before a
+wider one, a non-abstract sealed class keeps a case for its own instances when it is expanded (`isRemainder`), and
+subtypes sharing a simple name are all present (`directChildren` contains only one of them, so `matchOn(value)` without
+`cases` misses the other ones).
+
+`handle` receives one of:
+
+ - `Enum.Matched.Subtype(matchedCase, value)`, where `value: Expr_??<:[A]` is typed as the subtype,
+ - `Enum.Matched.Group(matchedCase, value)`, where `value: Expr[A]`, because it might be any of the grouped subtypes.
+   `valueAs[B]` returns it typed as `B` if all of them are subtypes of `B`, and `valueAsUnion` returns it typed as their
+   union (Scala 3 only, always `None` on Scala 2). Names cannot be bound inside of pattern alternatives, so there is no
+   way to have a separate value for each subtype.
+
+#### Instances of nested sealed types in type class derivation
+
+When `sealed trait Bird extends Animal` has its own instance of the derived type class, users expect it to be used for
+every `Bird`, also when the instance for `Animal` is derived. So for each nested sealed type:
+
+ 1. only **summon** an instance. If there is one, it handles the whole nested type, and its subtypes need no cases,
+ 2. if there is none, expand the nested type, and use the full recursive derivation for its subtypes.
+
+Do not ask the full derivation whether it can handle the nested type: it can, so nothing would ever be expanded. If the
+type class has an automatic derivation available as an implicit, exclude it from the summoning with
+`summonExprIgnoring` for the same reason - otherwise your own macro is found as an "instance" of every nested type.
+
+Use the same `cases` in the encoder, the decoder and the schema, or they will not agree about the names of the subtypes.
+
+!!! example "Using an instance of a nested sealed trait, when there is one"
+
+    ```scala
+    // file: src/main/scala/example/DescribeMacro.scala - part of nested instances example
+    //> using scala {{ scala.2_13 }} {{ scala.3 }}
+    //> using dep com.kubuszok::hearth:{{ hearth_version() }}
+
+    import hearth.fp.effect.MIO
+    import hearth.fp.instances.*
+    import hearth.fp.syntax.*
+
+    trait Describe[A] {
+      def describe(value: A): String
+    }
+
+    trait DescribeMacro { this: hearth.MacroCommons =>
+
+      private val StringType = Type.of[String]
+      private def DescribeType[A: Type]: Type[Describe[A]] = Type.of[Describe[A]]
+
+      private def summonDescribe[A: Type]: Option[Expr[Describe[A]]] =
+        // an implicit macro deriving Describe would have to be excluded here, with summonExprIgnoring
+        DescribeType[A].summonExpr.toOption
+
+      def describeValue[A: Type](value: Expr[A]): Expr[String] =
+        describeRecursively[A](value).unsafe.runSync._2
+          .fold(errors => Environment.reportErrorAndAbort(errors.toList.mkString(", ")), identity)
+
+      private def describeRecursively[A: Type](value: Expr[A]): MIO[Expr[String]] = {
+        implicit val StringType: Type[String] = this.StringType
+        summonDescribe[A] match {
+          case Some(instance) => MIO.pure(callDescribe[A](instance, value))
+          case None           =>
+            Enum.parse[A].toOption match {
+              case Some(enumm) =>
+                val cases = enumm.cases.expandWhere { nested =>
+                  import nested.Underlying as Nested
+                  summonDescribe[Nested].isEmpty
+                }
+                enumm
+                  .parMatchOn[MIO, String](value, cases) {
+                    case Enum.Matched.Subtype(_, matched) =>
+                      import matched.{Underlying as Subtype, value as subtypeValue}
+                      describeRecursively[Subtype](subtypeValue)
+                    case Enum.Matched.Group(_, _) =>
+                      MIO.fail(new Exception("groupWhere was not used"))
+                  }
+                  .map(_.getOrElse(Expr("<no subtypes>")))
+              case None => MIO.pure(derivedName[A])
+            }
+        }
+      }
+
+      private def callDescribe[A: Type](
+          instance: Expr[Describe[A]],
+          value: Expr[A]
+      ): Expr[String] = Expr.quote {
+        Expr.splice(instance).describe(Expr.splice(value))
+      }
+
+      private def derivedName[A: Type]: Expr[String] =
+        Expr("derived " + Type[A].shortName)
+    }
+    ```
+
+    ```scala
+    // file: src/main/scala-2/example/DescribeMacroImpl.scala - part of nested instances example
+    //> using target.scala {{ scala.2_13 }}
+    //> using options -Xsource:3
+
+    import scala.language.experimental.macros
+    import scala.reflect.macros.blackbox
+
+    object Example {
+      def describe[A](value: A): String = macro DescribeMacroImpl.describeImpl[A]
+    }
+
+    // Scala 2 adapter
+    class DescribeMacroImpl(val c: blackbox.Context)
+        extends hearth.MacroCommonsScala2
+        with DescribeMacro {
+
+      def describeImpl[A: c.WeakTypeTag](value: c.Expr[A]): c.Expr[String] =
+        describeValue[A](value)
+    }
+    ```
+
+    ```scala
+    // file: src/main/scala-3/example/DescribeMacroImpl.scala - part of nested instances example
+    //> using target.scala {{ scala.3 }}
+    //> using plugin com.kubuszok::hearth-cross-quotes::{{ hearth_version() }}
+
+    import scala.quoted.*
+
+    object Example {
+      inline def describe[A](inline value: A): String =
+        ${ DescribeMacroImpl.describeImpl[A]('{ value }) }
+    }
+
+    // Scala 3 adapter
+    class DescribeMacroImpl(q: Quotes)
+        extends hearth.MacroCommonsScala3(using q),
+          DescribeMacro
+    object DescribeMacroImpl {
+
+      def describeImpl[A: Type](value: Expr[A])(using q: Quotes): Expr[String] =
+        new DescribeMacroImpl(q).describeValue[A](value)
+    }
+    ```
+
+    ```scala
+    // file: src/test/scala/example/ExampleSpec.scala - part of nested instances example
+    //> using test.dep org.scalameta::munit::{{ libraries.munit }}
+
+    sealed trait Animal
+    case class Dog(name: String) extends Animal
+
+    sealed trait Bird extends Animal
+    object Bird {
+      implicit val describeBird: Describe[Bird] = new Describe[Bird] {
+        def describe(value: Bird): String = s"bird: $value"
+      }
+    }
+    case class Parrot(words: Int) extends Bird
+    case object Kiwi extends Bird
+
+    sealed trait Fish extends Animal
+    case class Salmon(length: Int) extends Fish
+
+    final class ExampleSpec extends munit.FunSuite {
+
+      test("the instance of a nested sealed trait handles all its subtypes") {
+        def describe(animal: Animal): String = Example.describe(animal)
+
+        assertEquals(describe(Parrot(3)), "bird: Parrot(3)")
+        assertEquals(describe(Kiwi), "bird: Kiwi")
+        // no instance for Fish, so its subtypes are handled one by one
+        assertEquals(describe(Salmon(70)), "derived Salmon")
+        assertEquals(describe(Dog("Rex")), "derived Dog")
+      }
+    }
+    ```
 
 ### Union types (Scala 3 only)
 

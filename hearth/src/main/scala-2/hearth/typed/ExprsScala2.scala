@@ -1705,6 +1705,33 @@ trait ExprsScala2 extends Exprs { this: MacroCommonsScala2 =>
     final private case class TypeMatch[A](name: TermName, expr: Expr_??, result: A) extends MatchCase[A]
     final private case class EqValue[A](name: TermName, matchedExpr: Expr_??, valueExpr: Expr_??, result: A)
         extends MatchCase[A]
+    final private case class AnyOf[A](name: TermName, patterns: List[Tree], expr: Expr_??, result: A)
+        extends MatchCase[A]
+
+    private def resultOf[A](matchCase: MatchCase[A]): A = matchCase match {
+      case TypeMatch(_, _, result)  => result
+      case EqValue(_, _, _, result) => result
+      case AnyOf(_, _, _, result)   => result
+    }
+
+    private def withResult[A](matchCase: MatchCase[?], result: A): MatchCase[A] = matchCase match {
+      case TypeMatch(name, expr, _)                 => TypeMatch(name, expr, result)
+      case EqValue(name, matchedExpr, valueExpr, _) => EqValue(name, matchedExpr, valueExpr, result)
+      case AnyOf(name, patterns, expr, _)           => AnyOf(name, patterns, expr, result)
+    }
+
+    /** The pattern matching only the value, or `None` if the value is not stable and has to be compared in a guard. */
+    private def valuePattern(valueTree: Tree): Option[Tree] = valueTree match {
+      case Literal(_)                                                 => Some(valueTree)
+      case _ if valueTree.symbol != null && valueTree.symbol.isModule => Some(valueTree)
+      // $COVERAGE-OFF$ optimization for stable val references (rare in practice, singletonOf produces modules)
+      case _
+          if valueTree.symbol != null && valueTree.symbol.isStatic &&
+            valueTree.symbol.isTerm && valueTree.symbol.asTerm.isStable =>
+        Some(valueTree)
+      // $COVERAGE-ON$
+      case _ => None
+    }
 
     override def typeMatch[A: Type](freshName: FreshName): MatchCase[Expr[A]] = {
       val name = freshTerm[A](freshName, null)
@@ -1733,6 +1760,35 @@ trait ExprsScala2 extends Exprs { this: MacroCommonsScala2 =>
       )
     // $COVERAGE-ON$
 
+    override def anyOf[A: Type, B](
+        alternatives: NonEmptyVector[MatchCase[B]],
+        freshName: FreshName
+    ): MatchCase[Expr[A]] = {
+      val patterns = alternatives.toVector.toList.flatMap {
+        case TypeMatch(_, expr, _) =>
+          import expr.Underlying as Matched
+          List(pq"_ : $Matched")
+        case EqValue(_, _, valueExpr, _) =>
+          List(valuePattern(valueExpr.value.tree).getOrElse(notAnAlternative(valueExpr)))
+        case AnyOf(_, patterns, _, _) => patterns
+      }
+      val name = freshTerm[A](freshName, null)
+      val expr: Expr[A] = c.Expr[A](q"$name")
+      AnyOf(name, patterns, expr.as_??, expr)
+    }
+
+    private def oneOrAlternative(patterns: List[Tree]): Tree = patterns match {
+      case pattern :: Nil => pattern
+      case _              => Alternative(patterns)
+    }
+
+    private def notAnAlternative(valueExpr: Expr_??): Nothing = {
+      import valueExpr.value
+      assertionFailed(
+        s"MatchCase.anyOf: ${value.plainPrint} is not a stable value, so it cannot be matched on in an alternative"
+      )
+    }
+
     override def matchOn[A: Type, B: Type](toMatch: Expr[A])(cases: NonEmptyVector[MatchCase[Expr[B]]]): Expr[B] = {
       val caseTrees = cases.toVector.map {
         case TypeMatch(name, expr, result) =>
@@ -1742,79 +1798,52 @@ trait ExprsScala2 extends Exprs { this: MacroCommonsScala2 =>
           import matchedExpr.value as toSuppress
           val valueTree = valueExpr.value.tree
           val body = q"{ val _ = $toSuppress; $result }"
-          valueTree match {
-            case Literal(_) =>
-              cq"${pq"$name @ $valueTree"} => $body"
-            case _ if valueTree.symbol != null && valueTree.symbol.isModule =>
-              cq"${pq"$name @ $valueTree"} => $body"
-            // $COVERAGE-OFF$ optimization for stable val references (rare in practice, singletonOf produces modules)
-            case _
-                if valueTree.symbol != null && valueTree.symbol.isStatic &&
-                  valueTree.symbol.isTerm && valueTree.symbol.asTerm.isStable =>
-              cq"${pq"$name @ $valueTree"} => $body"
-            // $COVERAGE-ON$
-            case _ => cq"$name if $name == $valueTree => $body"
+          valuePattern(valueTree) match {
+            case Some(pattern) => cq"${pq"$name @ $pattern"} => $body"
+            case None          => cq"$name if $name == $valueTree => $body"
           }
+        case AnyOf(name, patterns, expr, result) =>
+          import expr.value as toSuppress
+          cq"${Bind(name, oneOrAlternative(patterns))} => { val _ = $toSuppress; $result }"
       }.toList
       c.Expr[B](q"$toMatch match { case ..$caseTrees }")
     }
 
     override def partition[A, B, C](matchCase: MatchCase[A])(f: A => Either[B, C]): Either[MatchCase[B], MatchCase[C]] =
-      matchCase match {
-        case TypeMatch(name, expr, result) =>
-          f(result) match {
-            case Left(value)  => Left(TypeMatch(name, expr, value))
-            case Right(value) => Right(TypeMatch(name, expr, value))
-          }
-        case EqValue(name, matchedExpr, valueExpr, result) =>
-          f(result) match {
-            case Left(value)  => Left(EqValue(name, matchedExpr, valueExpr, value))
-            case Right(value) => Right(EqValue(name, matchedExpr, valueExpr, value))
-          }
+      f(resultOf(matchCase)) match {
+        case Left(value)  => Left(withResult(matchCase, value))
+        case Right(value) => Right(withResult(matchCase, value))
       }
 
     override val traverse: fp.Traverse[MatchCase] = new fp.Traverse[MatchCase] {
 
       override def traverse[G[_]: fp.Applicative, A, B](fa: MatchCase[A])(f: A => G[B]): G[MatchCase[B]] =
-        fa match {
-          case TypeMatch(name, expr, a)                 => f(a).map(b => TypeMatch(name, expr, b))
-          case EqValue(name, matchedExpr, valueExpr, a) => f(a).map(b => EqValue(name, matchedExpr, valueExpr, b))
-        }
+        f(resultOf(fa)).map(withResult(fa, _))
 
       override def parTraverse[G[_]: fp.Parallel, A, B](fa: MatchCase[A])(f: A => G[B]): G[MatchCase[B]] =
-        fa match {
-          case TypeMatch(name, expr, a)                 => f(a).map(b => TypeMatch(name, expr, b))
-          case EqValue(name, matchedExpr, valueExpr, a) => f(a).map(b => EqValue(name, matchedExpr, valueExpr, b))
-        }
+        f(resultOf(fa)).map(withResult(fa, _))
     }
 
     override val directStyle: fp.DirectStyle[MatchCase] = new fp.DirectStyle[MatchCase] {
-      private val saved = scala.collection.mutable.Map.empty[Any, (TermName, Expr_??, Option[Expr_??])]
+      private val saved = scala.collection.mutable.Map.empty[Any, MatchCase[?]]
 
       override protected def scopedUnsafe[A](owner: fp.DirectStyle.ScopeOwner[MatchCase])(thunk: => A): MatchCase[A] = {
         val result = fp.effect.DirectStyleExecutor(thunk)
-        val (name, expr, valueExprOpt) = saved
+        val matchCase = saved
           .remove(owner)
           // $COVERAGE-OFF$
           .getOrElse(
             hearthRequirementFailed("MatchCase.directStyle: runSafe was not called inside scoped")
           )
         // $COVERAGE-ON$
-        valueExprOpt match {
-          case Some(valueExpr) => EqValue(name, expr, valueExpr, result)
-          case None            => TypeMatch(name, expr, result)
-        }
+        withResult(matchCase, result)
       }
 
-      override protected def runUnsafe[A](owner: fp.DirectStyle.ScopeOwner[MatchCase])(value: => MatchCase[A]): A =
-        fp.effect.DirectStyleExecutor(value) match {
-          case TypeMatch(name, expr, result) =>
-            saved(owner) = (name, expr, None)
-            result.asInstanceOf[A]
-          case EqValue(name, matchedExpr, valueExpr, result) =>
-            saved(owner) = (name, matchedExpr, Some(valueExpr))
-            result.asInstanceOf[A]
-        }
+      override protected def runUnsafe[A](owner: fp.DirectStyle.ScopeOwner[MatchCase])(value: => MatchCase[A]): A = {
+        val matchCase = fp.effect.DirectStyleExecutor(value)
+        saved(owner) = matchCase
+        resultOf(matchCase)
+      }
     }
   }
 

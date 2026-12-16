@@ -208,6 +208,9 @@ trait UntypedTypes { this: MacroCommons =>
       * class), `EmptyTuple`, named tuples and chains with an abstract tail. Always `None` on Scala 2.
       */
     private[hearth] def genericTupleElements(instanceTpe: UntypedType): Option[List[UntypedType]] = None
+
+    /** `A | B | ...`, or `None` when the language has no union types (Scala 2). */
+    private[hearth] def unionOf(members: NonEmptyList[UntypedType]): Option[UntypedType] = None
     def isUnionType(instanceTpe: UntypedType): Boolean = false
 
     /** The parameter types and the result type of a function type: `(List(A, B), C)` for `(A, B) => C`.
@@ -497,9 +500,8 @@ trait UntypedTypes { this: MacroCommons =>
       * [[directChildren]] keys by SIMPLE name, so same-named subtypes living in different scopes (e.g.
       * `object Color { case object Green }` alongside a top-level `case object Green`) collapse into one entry and the
       * ambiguity becomes undetectable. This list form preserves every subtype (duplicate simple names included) and
-      * their extraction order, so a caller can detect ambiguity and order/flatten as it sees fit. The extraction
-      * strategy otherwise mirrors [[directChildren]] (which on Scala 2 pre-flattens nested sealed hierarchies while
-      * Scala 3 returns direct children).
+      * their extraction order, so a caller can detect ambiguity and order/flatten as it sees fit. Like
+      * [[directChildren]], it lists one level: a nested sealed type is a child itself, its own children are not listed.
       *
       * @since 0.4.1
       */

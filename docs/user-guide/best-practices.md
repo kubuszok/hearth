@@ -29,6 +29,10 @@ For the full rationale, see [the blog post](https://kubuszok.com/2025/sanely-aut
 
 An example is shown on [the landing page](index.md).
 
+Remember about sealed traits nested in other sealed traits: if a nested one has its own instance, use it for all its
+subtypes, and only otherwise derive the code for each of them. See
+[Instances of nested sealed types in type class derivation](basic-utilities.md#instances-of-nested-sealed-types-in-type-class-derivation).
+
 ### Aggregate errors instead of failing fast
 
 While you can immediately fail with something like:
