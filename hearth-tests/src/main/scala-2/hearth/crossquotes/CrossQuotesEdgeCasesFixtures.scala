@@ -25,6 +25,13 @@ final private class CrossQuotesEdgeCasesFixtures(val c: blackbox.Context)
   def testQuoteEdgeCasesImpl: c.Expr[Data] = testQuoteEdgeCases
 
   def testQuoteGenericsImpl[A: c.WeakTypeTag](value: c.Expr[A]): c.Expr[Data] = testQuoteGenerics[A](value)
+
+  def testQuotesInNestedMethodsImpl[F[_], A: c.WeakTypeTag](fa: c.Expr[F[A]])(implicit
+      F: c.WeakTypeTag[F[Any]]
+  ): c.Expr[Data] = testQuotesInNestedMethods[F, A](Type.Ctor1.of[F], fa)
+
+  def testQuotesWithInferredAndAscribedTypesImpl[A: c.WeakTypeTag](value: c.Expr[A]): c.Expr[Data] =
+    testQuotesWithInferredAndAscribedTypes[A](value)
 }
 
 object CrossQuotesEdgeCasesFixtures {
@@ -45,4 +52,10 @@ object CrossQuotesEdgeCasesFixtures {
   def testQuoteEdgeCases: Data = macro CrossQuotesEdgeCasesFixtures.testQuoteEdgeCasesImpl
 
   def testQuoteGenerics[A](value: A): Data = macro CrossQuotesEdgeCasesFixtures.testQuoteGenericsImpl[A]
+
+  def testQuotesInNestedMethods[F[_], A](fa: F[A]): Data =
+    macro CrossQuotesEdgeCasesFixtures.testQuotesInNestedMethodsImpl[F, A]
+
+  def testQuotesWithInferredAndAscribedTypes[A](value: A): Data =
+    macro CrossQuotesEdgeCasesFixtures.testQuotesWithInferredAndAscribedTypesImpl[A]
 }

@@ -871,6 +871,20 @@ final class ClassesSpec extends MacroSuite {
           "hearth.examples.classesedge.Animal.Fish: Fish(nemo) / hearth.examples.classesedge.Animal.Fish: Fish(nemo)"
       }
 
+      test("for subtypes whose type parameters are not the type arguments of the parent") {
+        import examples.classesedge.{Indexed, IndexedByMap}
+        def ints(input: Indexed[List[Int]]) = testEnumMatchOnRuntime(input)
+        ints(Indexed.InList(List(1))) <==>
+          "hearth.examples.classesedge.Indexed.InList[scala.Int]: InList(List(1)) / hearth.examples.classesedge.Indexed.InList[scala.Int]: InList(List(1))"
+        // `X` is not known, so each Scala version prints it in its own way
+        ints(Indexed.Unrelated("a")).split(" / ").map(_.split(": ").last).toList ==>
+          List("Unrelated(a)", "Unrelated(a)")
+
+        def maps(input: IndexedByMap[List[Map[String, Int]]]) = testEnumMatchOnRuntime(input)
+        maps(IndexedByMap.InMap(Map("a" -> 1))) <==>
+          "hearth.examples.classesedge.IndexedByMap.InMap[scala.Int, java.lang.String]: InMap(Map(a -> 1)) / hearth.examples.classesedge.IndexedByMap.InMap[scala.Int, java.lang.String]: InMap(Map(a -> 1))"
+      }
+
       test("for an applied generic sealed trait") {
         def code(input: examples.enums.ExampleSealedTraitWithTypeParam[Int]) = testEnumMatchOnRuntime(input)
         code(examples.enums.ExampleSealedTraitWithTypeParam.ExampleSealedTraitWithTypeParamClass(5)) <==>

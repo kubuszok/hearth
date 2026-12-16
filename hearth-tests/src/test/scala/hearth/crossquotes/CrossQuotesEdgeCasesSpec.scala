@@ -198,6 +198,21 @@ final class CrossQuotesEdgeCasesSpec extends MacroSuite {
           "implicit summoned inside the quote" -> Data("0")
         )
       }
+
+      test("should use implicit Type.CtorN of the methods around the one with the quote") {
+        CrossQuotesEdgeCasesFixtures.testQuotesInNestedMethods[Option, Int](Option(1)) <==> Data.map(
+          "type constructor written in the quote" -> Data("Some(1)"),
+          "type constructor in an inferred type" -> Data("List(Some(Some(1)))")
+        )
+      }
+
+      test("should keep the meaning of inferred and ascribed types mentioning type parameters") {
+        CrossQuotesEdgeCasesFixtures.testQuotesWithInferredAndAscribedTypes("a") <==> Data.map(
+          "anonymous class as an argument" -> Data("List(a)"),
+          "ascribed throw" -> Data("thrown"),
+          "ascribed if" -> Data("Some(a)")
+        )
+      }
     }
   }
 }

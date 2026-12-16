@@ -453,4 +453,39 @@ trait CrossQuotesEdgeCasesFixturesImpl { this: MacroCommons =>
       )
     }
   }
+
+  def testQuotesInNestedMethods[F[_], A](FC: Type.Ctor1[F], fa: Expr[F[A]])(implicit A: Type[A]): Expr[Data] = {
+    implicit val F: Type.Ctor1[F] = FC
+    implicit val FA: Type[F[A]] = F.apply[A]
+
+    def cast[B: Type](b: Expr[B]): Expr[F[A]] = Expr.quote(Expr.splice(b).asInstanceOf[F[A]])
+    def inferred: Expr[String] = Expr.quote(List(Expr.splice(fa)).map(Option(_)).toString)
+
+    Expr.quote {
+      Data.map(
+        "type constructor written in the quote" -> Data(Expr.splice(cast(fa)).toString),
+        "type constructor in an inferred type" -> Data(Expr.splice(inferred))
+      )
+    }
+  }
+
+  def testQuotesWithInferredAndAscribedTypes[A: Type](value: Expr[A]): Expr[Data] = {
+    def anonymousInList[B: Type](b: Expr[B]): Expr[String] = Expr.quote {
+      List(new hearth.examples.localparams.Getter[B] { def get: B = Expr.splice(b) }).map(_.get).toString
+    }
+    def thrown[B: Type]: Expr[B] = Expr.quote((throw new RuntimeException("thrown")): B)
+    def condition[B: Type](b: Expr[B]): Expr[Option[B]] =
+      Expr.quote((if (Expr.splice(b) == null) None else Some(Expr.splice(b))): Option[B])
+
+    Expr.quote {
+      Data.map(
+        "anonymous class as an argument" -> Data(Expr.splice(anonymousInList(value))),
+        "ascribed throw" -> Data(
+          try Expr.splice(thrown[A]).toString
+          catch { case e: RuntimeException => e.getMessage }
+        ),
+        "ascribed if" -> Data(Expr.splice(condition(value)).toString)
+      )
+    }
+  }
 }

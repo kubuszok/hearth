@@ -797,11 +797,11 @@ trait ShowCodePrettyScala2 {
                 print(expr)
               case tt: TypeTree if tt.original.isInstanceOf[Annotated] => printTp()
               case Function(List(), EmptyTree)                         => print("(", expr, " _)") // func _
-              // parentheses required when (a match {}) : Type
+              // Without parentheses the type would be ascribed only to the last expression inside.
               case _ =>
                 val safeToSkipExtraParens = expr match {
-                  case Match(_, _) => false
-                  case _           => true
+                  case Match(_, _) | Throw(_) | If(_, _, _) | Try(_, _, _) | Function(_, _) | Assign(_, _) => false
+                  case _                                                                                   => true
                 }
                 if (safeToSkipExtraParens) print("(", expr, ": ", tp, ")")
                 else print("((", expr, "): ", tp, ")")

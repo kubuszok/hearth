@@ -171,16 +171,53 @@ trait UntypedTypesScala3 extends UntypedTypes { this: MacroCommonsScala3 =>
                 subtype.typeRef
                   .baseType(parentTpe.typeSymbol)
                   .typeArgs
-                  .map(_.typeSymbol.name)
                   .zip(parentTpe.typeArgs)
-                  .toMap
-              // TODO: some better error message if child has an extra type param that doesn't come from the parent
-              val typeParamReprs: List[TypeRepr] = typeParamSymbols.map(_.name).map(appliedTypeByParam)
-              subtype.typeRef.appliedTo(typeParamReprs)
+                  .foldLeft(Map.empty[String, TypeRepr]) { case (found, (inSubtype, inParent)) =>
+                    inferTypeParams(subtype, inSubtype, inParent, found)
+                  }
+              // A type param which the parent's type arguments do not determine can be anything.
+              subtype.typeRef.appliedTo(
+                typeParamSymbols
+                  .map(param => appliedTypeByParam.getOrElse(param.name, unknownTypeArgument(subtype, param.name)))
+              )
             // subtype is monomorphic
             case _ =>
               subtype.typeRef
           }
+
+      /** Finds what the type params of `subtype` are when `inSubtype`, a type mentioning them, is `actual`, e.g. that
+        * `X` is `Int` when `List[X]` is `List[Int]`.
+        */
+      private def inferTypeParams(
+          subtype: Symbol,
+          inSubtype: TypeRepr,
+          actual: TypeRepr,
+          found: Map[String, TypeRepr]
+      ): Map[String, TypeRepr] = {
+        def isTypeParam(symbol: Symbol): Boolean = symbol.isTypeParam && symbol.owner == subtype
+        inSubtype.dealias match {
+          case AppliedType(constructor, args) =>
+            actual.dealias match {
+              case AppliedType(actualConstructor, actualArgs)
+                  if args.sizeIs == actualArgs.size &&
+                    (isTypeParam(constructor.typeSymbol) || constructor.typeSymbol == actualConstructor.typeSymbol) =>
+                (constructor :: args).zip(actualConstructor :: actualArgs).foldLeft(found) {
+                  case (found, (inSubtype, actual)) => inferTypeParams(subtype, inSubtype, actual, found)
+                }
+              case _ => found
+            }
+          case param if isTypeParam(param.typeSymbol) && !found.contains(param.typeSymbol.name) =>
+            found.updated(param.typeSymbol.name, actual)
+          case _ => found
+        }
+      }
+
+      private def unknownTypeArgument(subtype: Symbol, paramName: String): TypeRepr =
+        subtype.typeRef.memberType(subtype.typeMember(paramName)) match {
+          // Only a wildcard with the bounds of the param is of the same kind, when it is a type constructor.
+          case bounds @ TypeBounds(_, _: TypeLambda) => bounds
+          case _                                     => TypeBounds.empty
+        }
 
       def symbolAvailable(symbol: Symbol, scope: Accessible): Boolean = {
         // For setters (name_=), visibility may only be recorded on the corresponding getter/val.

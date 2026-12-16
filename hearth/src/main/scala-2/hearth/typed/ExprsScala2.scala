@@ -1767,7 +1767,7 @@ trait ExprsScala2 extends Exprs { this: MacroCommonsScala2 =>
       val patterns = alternatives.toVector.toList.flatMap {
         case TypeMatch(_, expr, _) =>
           import expr.Underlying as Matched
-          List(pq"_ : $Matched")
+          List(pq"_ : ${typeInPattern[Matched]}")
         case EqValue(_, _, valueExpr, _) =>
           List(valuePattern(valueExpr.value.tree).getOrElse(notAnAlternative(valueExpr)))
         case AnyOf(_, patterns, _, _) => patterns
@@ -1775,6 +1775,20 @@ trait ExprsScala2 extends Exprs { this: MacroCommonsScala2 =>
       val name = freshTerm[A](freshName, null)
       val expr: Expr[A] = c.Expr[A](q"$name")
       AnyOf(name, patterns, expr.as_??, expr)
+    }
+
+    /** A subtype can have type parameters which the matched type does not determine (`X` in
+      * `case class Sub[X](x: X) extends Parent[Int]`). They are left as they are, and the compiler would warn that it
+      * cannot check them.
+      */
+    private def typeInPattern[A: Type]: Tree = {
+      val tpe = Type[A].tpe
+      val subtype = tpe.typeSymbol
+      val ownParams = if (subtype.isClass) subtype.asClass.typeParams.map(_.name).toSet else Set.empty[Name]
+      // The type parameters of a class which are not seen from the inside of it are owned by its local dummy.
+      def isOwnParam(sym: Symbol): Boolean =
+        sym.isParameter && ownParams(sym.name) && !sym.owner.isMethod && (sym.owner == subtype || !sym.owner.isClass)
+      if (tpe.typeArgs.exists(arg => isOwnParam(arg.typeSymbol))) tq"$tpe @_root_.scala.unchecked" else tq"$tpe"
     }
 
     private def oneOrAlternative(patterns: List[Tree]): Tree = patterns match {
@@ -1793,7 +1807,7 @@ trait ExprsScala2 extends Exprs { this: MacroCommonsScala2 =>
       val caseTrees = cases.toVector.map {
         case TypeMatch(name, expr, result) =>
           import expr.{Underlying as Matched, value as toSuppress}
-          cq"""$name : $Matched => { val _ = $toSuppress; $result }"""
+          cq"""$name : ${typeInPattern[Matched]} => { val _ = $toSuppress; $result }"""
         case EqValue(name, matchedExpr, valueExpr, result) =>
           import matchedExpr.value as toSuppress
           val valueTree = valueExpr.value.tree

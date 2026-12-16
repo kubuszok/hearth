@@ -143,3 +143,21 @@ object SymbolicNames {
   case object `US/Alaska` extends SymbolicNames
   final case class `a+b`(value: Int) extends SymbolicNames
 }
+
+// Subtypes whose type parameters are not (directly) the type arguments of the parent.
+sealed trait Indexed[A]
+object Indexed {
+  final case class Same[A](value: A) extends Indexed[A]
+  final case class InList[X](values: List[X]) extends Indexed[List[X]]
+  final case class Unrelated[X](value: X) extends Indexed[List[Int]]
+}
+
+sealed trait IndexedByConstructor[A]
+object IndexedByConstructor {
+  final case class Wrapped[F[_], X](value: F[X]) extends IndexedByConstructor[F[X]]
+}
+
+sealed trait IndexedByMap[A]
+object IndexedByMap {
+  final case class InMap[V, K](values: Map[K, V]) extends IndexedByMap[List[Map[K, V]]]
+}

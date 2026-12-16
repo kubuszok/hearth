@@ -7,7 +7,10 @@ import scala.quoted.*
 
 final private class CrossQuotesEdgeCasesFixtures(q: Quotes)
     extends MacroCommonsScala3(using q),
-      CrossQuotesEdgeCasesFixturesImpl
+      CrossQuotesEdgeCasesFixturesImpl {
+
+  def ctorOf[F[_]: scala.quoted.Type]: Type.Ctor1[F] = Type.Ctor1.of[F]
+}
 
 object CrossQuotesEdgeCasesFixtures {
 
@@ -42,4 +45,16 @@ object CrossQuotesEdgeCasesFixtures {
   inline def testQuoteGenerics[A](inline value: A): Data = ${ testQuoteGenericsImpl[A]('value) }
   private def testQuoteGenericsImpl[A: Type](value: Expr[A])(using q: Quotes): Expr[Data] =
     new CrossQuotesEdgeCasesFixtures(q).testQuoteGenerics[A](value)
+
+  inline def testQuotesInNestedMethods[F[_], A](inline fa: F[A]): Data = ${ testQuotesInNestedMethodsImpl[F, A]('fa) }
+  private def testQuotesInNestedMethodsImpl[F[_]: Type, A: Type](fa: Expr[F[A]])(using q: Quotes): Expr[Data] = {
+    val fixtures = new CrossQuotesEdgeCasesFixtures(q)
+    fixtures.testQuotesInNestedMethods[F, A](fixtures.ctorOf[F], fa)
+  }
+
+  inline def testQuotesWithInferredAndAscribedTypes[A](inline value: A): Data = ${
+    testQuotesWithInferredAndAscribedTypesImpl[A]('value)
+  }
+  private def testQuotesWithInferredAndAscribedTypesImpl[A: Type](value: Expr[A])(using q: Quotes): Expr[Data] =
+    new CrossQuotesEdgeCasesFixtures(q).testQuotesWithInferredAndAscribedTypes[A](value)
 }

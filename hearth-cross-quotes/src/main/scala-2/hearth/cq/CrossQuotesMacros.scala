@@ -1454,6 +1454,22 @@ final class CrossQuotesMacros(val c: blackbox.Context) extends ShowCodePrettySca
         case _: Exception => None
       }
 
+      /** Creates a Cache for a type constructor, if there is an implicit `Type.CtorN` for it where the macro is
+        * expanded.
+        */
+      def forHKTSymbol(sym: Symbol): Option[Cache] =
+        if (sym == null || sym == NoSymbol || !sym.isType || sym.isClass || sym.asType.typeParams.isEmpty) None
+        else
+          try {
+            val ctor = s"Type.Ctor${sym.asType.typeParams.size}[${sym.name}]"
+            c.typecheck(c.parse(s"_root_.scala.Predef.implicitly[$ctor]")) match {
+              case Apply(_, List(instance)) => forHKTType(renderCode(instance), sym.asType.toTypeConstructor)
+              case _                        => None
+            }
+          } catch {
+            case _: Exception => None
+          }
+
       /** Creates a Cache for an HKT (higher-kinded type) from a Type.CtorN implicit.
         *
         * Since `Type[F]` is invalid when F has kind `* -> *`, we construct a WeakTypeTag at runtime from the CtorN's
@@ -1494,9 +1510,9 @@ final class CrossQuotesMacros(val c: blackbox.Context) extends ShowCodePrettySca
     object AbstractTypes {
       private val caches = scala.collection.mutable.Map.empty[String, Option[Cache]]
 
-      def find(name: String): Option[Cache] = caches.getOrElseUpdate(name, Cache.forTypeName(name))
-      def find(name: Name): Option[Cache] = find(name.toString)
-      def find(symbol: Symbol): Option[Cache] = find(symbol.name.toString)
+      def find(name: Name, symbol: Symbol): Option[Cache] =
+        caches.getOrElseUpdate(name.toString, Cache.forTypeName(name.toString).orElse(Cache.forHKTSymbol(symbol)))
+      def find(symbol: Symbol): Option[Cache] = find(symbol.name, symbol)
 
       /** Register an HKT type so that Ident(TypeName("F")) resolves to its stub. */
       def register(name: String, cache: Cache): Unit = caches(name) = Some(cache)
@@ -1593,7 +1609,7 @@ final class CrossQuotesMacros(val c: blackbox.Context) extends ShowCodePrettySca
       // Transform references like TypeParameter to Ident(TypeStub).
       case Ident(name) =>
         AbstractTypes
-          .find(name)
+          .find(name, tree.symbol)
           .map { cache =>
             val stub = cache.ident
             if (loggingEnabled) {
@@ -1655,8 +1671,17 @@ final class CrossQuotesMacros(val c: blackbox.Context) extends ShowCodePrettySca
         case _ if importedType ne tpe       => importedType
         case TypeRef(NoPrefix, sym, List()) =>
           AbstractTypes.find(sym).map(_.typeRef).getOrElse(tpe)
+        // A type parameter `F[_]` of an enclosing method, applied.
+        case TypeRef(NoPrefix, sym, args) =>
+          newTypeRef(NoPrefix, AbstractTypes.find(sym).fold(sym)(_.symbol), args.map(transformType))
         case TypeRef(pre, sym, args) =>
           newTypeRef(pre, sym, args.map(transformType))
+        // Not written down by anyone, but inferred, e.g. for `List(new Foo[A] { ... })`.
+        case _: RefinedTypeApi | _: ExistentialTypeApi =>
+          tpe.map {
+            case part @ TypeRef(_, _, _) => transformType(part)
+            case part                    => part
+          }
         case _ => tpe
       }
     }

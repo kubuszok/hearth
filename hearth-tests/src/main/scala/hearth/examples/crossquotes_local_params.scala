@@ -12,4 +12,6 @@ object localparams {
   }
 
   case class Pair[A](first: A, second: A)
+
+  trait Getter[A] { def get: A }
 }

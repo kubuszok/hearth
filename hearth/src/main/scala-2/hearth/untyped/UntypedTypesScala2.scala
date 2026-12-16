@@ -71,15 +71,43 @@ trait UntypedTypesScala2 extends UntypedTypes { this: MacroCommonsScala2 =>
       /** Applies type arguments from supertype to subtype if there are any */
       def subtypeTypeOf(instanceTpe: UntypedType, subtypeSymbol: TypeSymbol): UntypedType = {
         val sEta = subtypeSymbol.toType.etaExpand
+        val typeParams = sEta.typeParams.toSet
+
+        // What the type params are when `inSubtype`, a type mentioning them, is `actual`, e.g. that `X` is `Int` when
+        // `List[X]` is `List[Int]`.
+        def inferTypeParams(
+            inSubtype: UntypedType,
+            actual: UntypedType,
+            found: ListMap[Symbol, UntypedType]
+        ): ListMap[Symbol, UntypedType] = inSubtype.dealias match {
+          case TypeRef(_, sym, args) if args.nonEmpty =>
+            actual.dealias match {
+              case actualRef @ TypeRef(_, actualSym, actualArgs)
+                  if args.sizeIs == actualArgs.size && (typeParams(sym) || sym == actualSym) =>
+                val withConstructor =
+                  if (typeParams(sym) && !found.contains(sym)) found.updated(sym, actualRef.typeConstructor) else found
+                args.zip(actualArgs).foldLeft(withConstructor) { case (found, (inSubtype, actual)) =>
+                  inferTypeParams(inSubtype, actual, found)
+                }
+              case _ => found
+            }
+          case param if typeParams(param.typeSymbol) && !found.contains(param.typeSymbol) =>
+            found.updated(param.typeSymbol, actual)
+          case _ => found
+        }
+        val inferred = sEta
+          .baseType(instanceTpe.typeSymbol)
+          .typeArgs
+          // dealiased: an alias' type arguments need not line up with the parent's type parameters
+          .zip(instanceTpe.dealias.typeArgs)
+          .foldLeft(ListMap.empty[Symbol, UntypedType]) { case (found, (inSubtype, inParent)) =>
+            inferTypeParams(inSubtype, inParent, found)
+          }
 
         throughModulePaths(
           throughInstancePrefix(
             instanceTpe,
-            sEta.finalResultType.substituteTypes(
-              sEta.baseType(instanceTpe.typeSymbol).typeArgs.map(_.typeSymbol),
-              // dealiased: an alias' type arguments need not line up with the parent's type parameters
-              instanceTpe.dealias.typeArgs
-            )
+            sEta.finalResultType.substituteTypes(inferred.keys.toList, inferred.values.toList)
           )
         )
       }
@@ -368,6 +396,8 @@ trait UntypedTypesScala2 extends UntypedTypes { this: MacroCommonsScala2 =>
 
     override def isSealed(instanceTpe: UntypedType): Boolean = {
       val A = instanceTpe.typeSymbol
+      // The flags of a class which the compiler has not loaded yet do not say that it is sealed.
+      if (A != NoSymbol) forceTypeSymbolInitialization(A)
       A != NoSymbol && A.isClass && A.asClass.isSealed && !isJavaEnumValue(instanceTpe)
     }
     override def isJavaEnum(instanceTpe: UntypedType): Boolean = {

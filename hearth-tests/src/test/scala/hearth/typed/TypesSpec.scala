@@ -3079,6 +3079,18 @@ final class TypesSpec extends MacroSuite {
         )
       }
 
+      test("type parameters of subtypes are found inside of the parent's type arguments") {
+        testChildrenList[hearth.examples.classesedge.IndexedByConstructor[Option[Int]]] <==> Data.map(
+          "Type.directChildren keys" -> Data.list(Data("Wrapped")),
+          "Type.directChildrenList" -> Data.list(
+            Data.list(
+              Data("Wrapped"),
+              Data("hearth.examples.classesedge.IndexedByConstructor.Wrapped[scala.Option, scala.Int]")
+            )
+          )
+        )
+      }
+
       test("directChildrenList is None for non-sealed types") {
         testChildrenList[typesedge.Root] <==> Data.map(
           "Type.directChildren keys" -> Data("<no direct children>"),
