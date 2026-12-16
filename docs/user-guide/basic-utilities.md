@@ -4128,6 +4128,8 @@ Use the same `cases` in the encoder, the decoder and the schema, or they will no
     //> using scala {{ scala.2_13 }} {{ scala.3 }}
     //> using dep com.kubuszok::hearth:{{ hearth_version() }}
 
+    package example
+
     import hearth.fp.effect.MIO
     import hearth.fp.instances.*
     import hearth.fp.syntax.*
@@ -4191,6 +4193,8 @@ Use the same `cases` in the encoder, the decoder and the schema, or they will no
     //> using target.scala {{ scala.2_13 }}
     //> using options -Xsource:3
 
+    package example
+
     import scala.language.experimental.macros
     import scala.reflect.macros.blackbox
 
@@ -4213,6 +4217,8 @@ Use the same `cases` in the encoder, the decoder and the schema, or they will no
     //> using target.scala {{ scala.3 }}
     //> using plugin com.kubuszok::hearth-cross-quotes::{{ hearth_version() }}
 
+    package example
+
     import scala.quoted.*
 
     object Example {
@@ -4234,6 +4240,8 @@ Use the same `cases` in the encoder, the decoder and the schema, or they will no
     ```scala
     // file: src/test/scala/example/ExampleSpec.scala - part of nested instances example
     //> using test.dep org.scalameta::munit::{{ libraries.munit }}
+
+    package example
 
     sealed trait Animal
     case class Dog(name: String) extends Animal
