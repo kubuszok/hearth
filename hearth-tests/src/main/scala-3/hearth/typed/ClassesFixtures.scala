@@ -287,6 +287,20 @@ object ClassesFixtures {
   private def testEnumChildrenSingletonsRoundTripImpl[A: Type](using q: Quotes): Expr[String] =
     new ClassesFixtures(q).testEnumChildrenSingletonsRoundTrip[A]
 
+  inline def testEnumCasesGrouping[A]: Data = ${ testEnumCasesGroupingImpl[A] }
+  private def testEnumCasesGroupingImpl[A: Type](using q: Quotes): Expr[Data] =
+    new ClassesFixtures(q).testEnumCasesGrouping[A]
+
+  inline def testEnumCasesWithImpossibleGroups[A]: String = ${ testEnumCasesWithImpossibleGroupsImpl[A] }
+  private def testEnumCasesWithImpossibleGroupsImpl[A: Type](using q: Quotes): Expr[String] =
+    new ClassesFixtures(q).testEnumCasesWithImpossibleGroups[A]
+
+  inline def testMatchCaseAnyOf(inline value: Int, inline stable: Int, inline compared: Int): String =
+    ${ testMatchCaseAnyOfImpl('value, 'stable, 'compared) }
+  private def testMatchCaseAnyOfImpl(value: Expr[Int], stable: Expr[Int], compared: Expr[Int])(using
+      q: Quotes
+  ): Expr[String] = new ClassesFixtures(q).testMatchCaseAnyOf(value, stable, compared)
+
   inline def testEnumCases[A]: Data = ${ testEnumCasesImpl[A] }
   private def testEnumCasesImpl[A: Type](using q: Quotes): Expr[Data] =
     new ClassesFixtures(q).testEnumCases[A]

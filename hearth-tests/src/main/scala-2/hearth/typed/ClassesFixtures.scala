@@ -110,6 +110,13 @@ final private class ClassesFixtures(val c: blackbox.Context) extends MacroCommon
 
   def testEnumChildrenSingletonsRoundTripImpl[A: c.WeakTypeTag]: c.Expr[String] = testEnumChildrenSingletonsRoundTrip[A]
 
+  def testEnumCasesGroupingImpl[A: c.WeakTypeTag]: c.Expr[Data] = testEnumCasesGrouping[A]
+
+  def testEnumCasesWithImpossibleGroupsImpl[A: c.WeakTypeTag]: c.Expr[String] = testEnumCasesWithImpossibleGroups[A]
+
+  def testMatchCaseAnyOfImpl(value: c.Expr[Int], stable: c.Expr[Int], compared: c.Expr[Int]): c.Expr[String] =
+    testMatchCaseAnyOf(value, stable, compared)
+
   def testEnumCasesImpl[A: c.WeakTypeTag]: c.Expr[Data] = testEnumCases[A]
 
   def testEnumCaseOfImpl[A: c.WeakTypeTag, B: c.WeakTypeTag]: c.Expr[Data] = testEnumCaseOf[A, B]
@@ -243,6 +250,12 @@ object ClassesFixtures {
   def testCaseClassDefaultValuesAtRuntime[A]: String = macro ClassesFixtures.testCaseClassDefaultValuesAtRuntimeImpl[A]
 
   def testEnumChildrenSingletonsRoundTrip[A]: String = macro ClassesFixtures.testEnumChildrenSingletonsRoundTripImpl[A]
+
+  def testEnumCasesGrouping[A]: Data = macro ClassesFixtures.testEnumCasesGroupingImpl[A]
+
+  def testEnumCasesWithImpossibleGroups[A]: String = macro ClassesFixtures.testEnumCasesWithImpossibleGroupsImpl[A]
+
+  def testMatchCaseAnyOf(value: Int, stable: Int, compared: Int): String = macro ClassesFixtures.testMatchCaseAnyOfImpl
 
   def testEnumCases[A]: Data = macro ClassesFixtures.testEnumCasesImpl[A]
 

@@ -1918,7 +1918,7 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
     }
 
     /** The pattern matching only the value, or `None` if the value is not stable and has to be compared in a guard. */
-    private def valuePattern[Value: Type](value: Term): Option[Tree] = value match {
+    private def valuePattern[Value: Type](value: Term): Option[Tree] = stripInlined(value) match {
       case lit: Literal => Some(lit)
       case _            =>
         val tpe = TypeRepr.of[Value]

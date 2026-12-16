@@ -872,6 +872,64 @@ trait ClassesFixturesImpl { this: MacroCommons =>
     }
   )
 
+  def testEnumCasesGrouping[A: Type]: Expr[Data] = Expr(
+    Enum.parse[A].toOption.fold(Data("<no enum>")) { enumm =>
+      val direct = enumm.casesInOrder(ChildrenOrder.ByName)
+      def grouped(names: String*)(cases: Enum.Cases[A]): Enum.Cases[A] =
+        cases.groupWhere(subtype => if (names.contains(subtype.Underlying.shortName)) Some("group") else None)
+      val singletonsFirst = direct.groupWhere { subtype =>
+        import subtype.Underlying as Subtype
+        if (SingletonValue.parse[Subtype].toOption.isDefined) Some("group") else None
+      }
+      val added = grouped("Dog")(singletonsFirst)
+      Data.map(
+        "expandable" -> Data(
+          direct.toList.flatMap(_.subtypes.toList).filter(_.canBeExpanded).map(subtype => Data(subtype.toString))
+        ),
+        "added to a group" -> Data(added.toString),
+        "requested subtype leaves its group" -> Data(
+          added.withCasesFor(added.toList.last.subtypes.toList.take(1).map(_.tpe.Underlying.as_??)).toString
+        ),
+        "expanded next to a group" -> Data(added.expandAll.toList.size),
+        "equal when split the same way" -> Data(
+          added == grouped("Dog")(singletonsFirst) && added.hashCode == grouped("Dog")(singletonsFirst).hashCode
+        ),
+        "different when grouped" -> Data(added != direct && direct != singletonsFirst)
+      )
+    }
+  )
+
+  /** Each group has an instance of a class from the other one, which has to be matched before that class. */
+  def testEnumCasesWithImpossibleGroups[A: Type]: Expr[String] =
+    try
+      Enum.parse[A].toOption.fold(Expr("<no enum>")) { enumm =>
+        val cases = enumm.casesInOrder(ChildrenOrder.ByName).expandAll
+        Expr(cases.groupWhere { subtype =>
+          val name = subtype.Underlying.shortName
+          Some(if (name == "Child1" || name == "Parent2") "first" else "second")
+        }.toString)
+      }
+    catch { case error: AssertionError => Expr(removeAnsiColors(error.getMessage)) }
+
+  def testMatchCaseAnyOf(value: Expr[Int], stable: Expr[Int], compared: Expr[Int]): Expr[String] = {
+    implicit val IntType: Type[Int] = Type.of[Int]
+    implicit val StringType: Type[String] = stringType
+    def isAnyOf(values: Expr[Int]*): MatchCase[Expr[Int]] = MatchCase.anyOf[Int, Expr[Int]](
+      NonEmptyVector.fromVector(values.toVector.map(MatchCase.eqValue(_, "alternative"))).get,
+      "matched"
+    )
+    try {
+      val nested =
+        MatchCase.anyOf[Int, Expr[Int]](NonEmptyVector(isAnyOf(stable, Expr(2)), isAnyOf(Expr(3))), "matched")
+      val result = value.matchOn[String](
+        nested.map(matched => Expr.quote("any of: " + Expr.splice(matched).toString)),
+        MatchCase.typeMatch[Int]("other").map(other => Expr.quote("other: " + Expr.splice(other).toString))
+      )
+      hearth.fp.ignore(isAnyOf(compared))
+      result
+    } catch { case error: AssertionError => Expr(removeAnsiColors(error.getMessage).takeWhile(_ != ':')) }
+  }
+
   private def instanceType[B: Type]: Type[examples.enumcases.Instance[B]] =
     Type.of[examples.enumcases.Instance[B]]
 

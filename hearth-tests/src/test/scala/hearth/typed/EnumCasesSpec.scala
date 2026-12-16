@@ -95,6 +95,43 @@ final class EnumCasesSpec extends MacroSuite {
     }
   }
 
+  group("Enum.Cases.groupWhere") {
+
+    test("adds to existing groups, next to the other operations") {
+      val pkg = "hearth.examples.enumcases"
+      testEnumCasesGrouping[Animal] <==> Data.map(
+        "expandable" -> cases("Bird"),
+        "added to a group" -> Data(
+          s"Cases($pkg.Bird, $pkg.Animal.Cat, group($pkg.Animal.Dog | $pkg.Animal.Ghost.type | $pkg.Animal.shadow.type))"
+        ),
+        "requested subtype leaves its group" -> Data(
+          s"Cases($pkg.Animal.Dog, $pkg.Bird, $pkg.Animal.Cat, group($pkg.Animal.Ghost.type | $pkg.Animal.shadow.type))"
+        ),
+        "expanded next to a group" -> Data(5),
+        "equal when split the same way" -> Data(true),
+        "different when grouped" -> Data(true)
+      )
+    }
+
+    test("fails when the groups cannot be matched in any order") {
+      val message = testEnumCasesWithImpossibleGroups[TwoConcrete]
+      message.takeWhile(_ != ',') <==> "Cases cannot be matched in any order"
+      assert(message.contains("first(") && message.contains("second("))
+    }
+  }
+
+  group("MatchCase.anyOf") {
+
+    test("matches any of the stable values, also of nested alternatives") {
+      List(1, 2, 3, 4).map(value => testMatchCaseAnyOf(value, 1, 1)) ==>
+        List("any of: 1", "any of: 2", "any of: 3", "other: 4")
+    }
+
+    test("fails for a value that has to be compared in a guard") {
+      testMatchCaseAnyOf(1, 1, scala.util.Random.nextInt()) <==> "MatchCase.anyOf"
+    }
+  }
+
   group("Enum.Cases.caseOf") {
 
     test("finds the case handling a subtype") {
@@ -103,6 +140,16 @@ final class EnumCasesSpec extends MacroSuite {
         "leaves" -> Data("hearth.examples.enumcases.Bird.Penguin"),
         "grouped" -> Data(
           "all(hearth.examples.enumcases.Bird.Kiwi.type | hearth.examples.enumcases.Bird.Penguin | hearth.examples.enumcases.Bird.Parrot)"
+        )
+      )
+    }
+
+    test("finds the case for instances of an expanded non-abstract sealed class") {
+      testEnumCaseOf[WithConcrete, WithConcrete.Parent] <==> Data.map(
+        "direct" -> Data("hearth.examples.enumcases.WithConcrete.Parent"),
+        "leaves" -> Data("hearth.examples.enumcases.WithConcrete.Parent (remainder)"),
+        "grouped" -> Data(
+          "all(hearth.examples.enumcases.WithConcrete.Other | hearth.examples.enumcases.WithConcrete.Child | hearth.examples.enumcases.WithConcrete.Parent (remainder))"
         )
       )
     }
