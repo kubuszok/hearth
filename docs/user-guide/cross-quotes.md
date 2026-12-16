@@ -496,8 +496,35 @@ where methods have their own type parameters (e.g., `Functor.map[A, B]`).
     - **Scala 3**: Works natively. The staging system automatically provides `scala.quoted.Type[A]` for
       type params from enclosing `'{ ... }` blocks. No special handling needed.
     - **Scala 2**: Cross Quotes generates a workaround method with the same type param names as the originals
-      and implicit `WeakTypeTag` context bounds. Free type symbols (`newFreeType("A")`) are passed as arguments,
-      which the quasiquote system resolves by name to the actual type params in the generated code.
+      and implicit `WeakTypeTag` context bounds. Free type symbols are passed as arguments, which the quasiquote
+      system resolves by name to the actual type params in the generated code. All types mentioning `A` share the same
+      symbol, so e.g. the type argument of `Type.of[List[A]]` is `=:=` to `Type.of[A]`.
+
+!!! example "Higher-kinded local type params"
+
+    A method can also have a type parameter which is a type constructor, like `G[_]` in `Traverse.traverse`. Use
+    `Type.Ctor1.of[G]` (or `Type.Ctor2.of[G]` for `G[_, _]`) to pass it to a helper:
+
+    ```scala
+    Expr.quote {
+      new Traverse[F] {
+        def traverse[G[_]: Applicative, A, B](fa: F[A])(f: A => G[B]): G[F[B]] = {
+          val applicative = implicitly[Applicative[G]]
+          Expr.splice {
+            traverseBody[F, G, A, B](
+              FCtor,
+              Type.Ctor1.of[G],
+              Expr.quote(fa),
+              Expr.quote(f),
+              Expr.quote(applicative)
+            )(Type.of[A], Type.of[B])
+          }
+        }
+      }
+    }
+    ```
+
+    On Scala 2 only type params without bounds, taking 1 or 2 type arguments, are supported this way.
 
 !!! example "Nested `Expr.quote` inside `Expr.splice` — Functor derivation"
 
@@ -966,6 +993,7 @@ While all of these are inconvenient, they can usually be worked around. The issu
     **What works:**
 
     - `Type.of[A]`, `Type.of[B]` for local type params inside splices
+    - `Type.Ctor1.of[G]`, `Type.Ctor2.of[G]` for higher-kinded local type params (since 0.4.7 on Scala 2)
     - Multiple local type params simultaneously
     - Combining HKT (`Type.Ctor1[F]`) with local type params in the same splice
     - Nested `Expr.quote` inside `Expr.splice` with local type params (including multi-level

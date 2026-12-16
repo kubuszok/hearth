@@ -384,6 +384,22 @@ val mimaSettings = Seq(
     // `toIterableOption` added to the NESTED trait `Exprs#VarArgsModule`, implemented ONLY by Hearth's own `VarArgs`
     // object (in ExprsScala2/ExprsScala3), same reasoning as `annotated` above.
     exclude[ReversedMissingMethodProblem]("hearth.typed.Exprs#VarArgsModule.toIterableOption"),
+    // The type parameters shared by `localTypeParam` added to the NESTED trait
+    // `EnvironmentCrossQuotesSupport#CrossQuotesSupport`, implemented ONLY by Hearth's own `CrossQuotes` object (in
+    // EnvironmentsScala2, its self-type is `CrossQuotes.type`), same reasoning as `annotated` above. These two are the
+    // synthetic getter and setter of its `private var`.
+    exclude[ReversedMissingMethodProblem](
+      "hearth.EnvironmentCrossQuotesSupport#CrossQuotesSupport.hearth$EnvironmentCrossQuotesSupport$CrossQuotesSupport$$localTypeParams"
+    ),
+    exclude[ReversedMissingMethodProblem](
+      "hearth.EnvironmentCrossQuotesSupport#CrossQuotesSupport.hearth$EnvironmentCrossQuotesSupport$CrossQuotesSupport$$localTypeParams_="
+    ),
+    // `localCtor1`/`localCtor2` added to the NESTED trait `TypesCompat#TypeCompat`, which was empty on Scala 2 and needed
+    // no reference to its outer trait. It is implemented ONLY by Hearth's own `Type` object (in TypesScala2, its self-type
+    // is `Type.type`), same reasoning as `annotated` above.
+    exclude[ReversedMissingMethodProblem](
+      "hearth.typed.TypesCompat#TypeCompat.hearth$typed$TypesCompat$TypeCompat$$$outer"
+    ),
     // Perf: `ClassViewResult.Incompatible` changed from a `case class` to a plain class so its `reason` (an
     // expensive `Type.prettyPrint`, discarded by most callers) can be computed lazily. The former binary surface is
     // preserved as far as shims can reach: `apply(String)`, the primary constructor `this(String)`, and

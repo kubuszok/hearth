@@ -10,4 +10,6 @@ object localparams {
     case class Empty[A]() extends Shape[A]
     object Nested { case class Two[A](first: A, second: A) extends Shape[A] }
   }
+
+  case class Pair[A](first: A, second: A)
 }

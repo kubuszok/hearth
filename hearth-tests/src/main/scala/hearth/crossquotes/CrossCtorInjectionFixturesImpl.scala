@@ -307,6 +307,112 @@ trait CrossCtorInjectionFixturesImpl extends CrossCtorInjectionFixturesImplGen {
 
   private def castTo[A: Type, B: Type](value: Expr[A]): Expr[B] = Expr.quote(Expr.splice(value).asInstanceOf[B])
 
+  /** Each `Type.of[G[A]]` and `Type.Ctor1.of[G]` has to mean the same `G`, also when they are in different splices. */
+  def testHigherKindedLocalParam: Expr[Data] = Expr.quote {
+    def helper[G[_], A](value: G[A]): Data = Expr.splice {
+      describeLocalCtor[G, A](Type.Ctor1.of[G], Expr.quote(value))(Type.of[G[A]], Type.of[A])
+    }
+    helper[Option, Int](Some(1))
+  }
+
+  def testLocalParamAsArgument: Expr[Data] = Expr.quote {
+    def helper[A <: CharSequence](value: List[A]): Data = Expr.splice {
+      describeLocalArgument[List[A], A](Expr.quote(value))(Type.of[List[A]], Type.of[A])
+    }
+    helper(List("a"))
+  }
+
+  private def describeLocalArgument[ListA, A](
+      value: Expr[ListA]
+  )(implicit ListA: Type[ListA], A: Type[A]): Expr[Data] = {
+    val isSame = Type.Ctor1.of[List].unapply(ListA).exists(_.Underlying =:= A)
+    val isBounded = A <:< Type.of[CharSequence]
+    Expr.quote {
+      Data.map(
+        "same" -> Data(Expr.splice(Expr(isSame))),
+        "bounded" -> Data(Expr.splice(Expr(isBounded))),
+        "value" -> Data(Expr.splice(value).toString)
+      )
+    }
+  }
+
+  private def describeLocalCtor[G[_], A](GC: Type.Ctor1[G], value: Expr[G[A]])(implicit
+      GA: Type[G[A]],
+      A: Type[A]
+  ): Expr[Data] = {
+    implicit val G: Type.Ctor1[G] = GC
+    implicit val AnyType: Type[Any] = Type.of[Any]
+    val applied = G.apply[A] =:= GA
+    val different = G.apply[Any] =:= GA
+    val matched = G.unapply(GA).exists(_.Underlying =:= A)
+    val decomposed = Type.decompose1[G[A]].exists { case (ctor, arg) =>
+      arg.Underlying =:= A && ctor.asInstanceOf[Type.Ctor1[G]].apply[A] =:= GA
+    }
+    Expr.quote {
+      Data.map(
+        "applied" -> Data(Expr.splice(Expr(applied))),
+        "applied to another type" -> Data(Expr.splice(Expr(different))),
+        "matched" -> Data(Expr.splice(Expr(matched))),
+        "decomposed" -> Data(Expr.splice(Expr(decomposed))),
+        "value" -> Data(Expr.splice(value).toString)
+      )
+    }
+  }
+
+  /** `Traverse` of a case class whose all fields are of the type `A`. */
+  @scala.annotation.nowarn("msg=is never used")
+  def testTraverseWithLocalParams[F[_]](implicit FC: Type.Ctor1[F]): Expr[hearth.fp.Traverse[F]] = {
+    implicit val TraverseF: Type[hearth.fp.Traverse[F]] = Type.CtorK1.of[hearth.fp.Traverse].apply[F](using FC)
+    Expr.quote {
+      new hearth.fp.Traverse[F] {
+        def traverse[G[_]: hearth.fp.Applicative, A, B](fa: F[A])(f: A => G[B]): G[F[B]] = {
+          val applicative = implicitly[hearth.fp.Applicative[G]]
+          Expr.splice {
+            traverseFields[F, G, A, B](
+              FC,
+              Type.Ctor1.of[G],
+              Expr.quote(fa),
+              Expr.quote(f),
+              Expr.quote(applicative)
+            )(Type.of[A], Type.of[B])
+          }
+        }
+        def parTraverse[G[_]: hearth.fp.Parallel, A, B](fa: F[A])(f: A => G[B]): G[F[B]] = traverse(fa)(f)
+      }
+    }
+  }
+
+  @scala.annotation.nowarn("msg=is never used")
+  private def traverseFields[F[_], G[_], A, B](
+      FC: Type.Ctor1[F],
+      GC: Type.Ctor1[G],
+      fa: Expr[F[A]],
+      f: Expr[A => G[B]],
+      applicative: Expr[hearth.fp.Applicative[G]]
+  )(implicit A: Type[A], B: Type[B]): Expr[G[F[B]]] = {
+    implicit val F: Type.Ctor1[F] = FC
+    implicit val G: Type.Ctor1[G] = GC
+    implicit val FA: Type[F[A]] = F.apply[A]
+    implicit val FB: Type[F[B]] = F.apply[B]
+    implicit val GB: Type[G[B]] = G.apply[B]
+    implicit val GFB: Type[G[F[B]]] = G.apply[F[B]]
+    val from = CaseClass.parse[F[A]].toOption.get
+    val to = CaseClass.parse[F[B]].toOption.get
+    val fields = from.caseFieldValuesAt(fa).toList
+    val List(first, second) = fields.map { case (_, field) =>
+      val value = field.value.asInstanceOf[Expr[A]]
+      Expr.quote(Expr.splice(f).apply(Expr.splice(value)))
+    }
+    val construct = LambdaBuilder.of2[B, B]("first", "second").buildWith[F[B]] { case (b1, b2) =>
+      import hearth.fp.instances.*
+      val values = fields.map(_._1).zip(List(b1, b2)).toMap
+      to.construct[hearth.fp.Id]((field: Parameter) => values(field.name).as_??).get
+    }
+    Expr.quote {
+      Expr.splice(applicative).map2[B, B, F[B]](Expr.splice(first), Expr.splice(second))(Expr.splice(construct))
+    }
+  }
+
   def testCtorK1Of: Expr[Data] = {
     import hearth.examples.kinds.HigherKinded1
     val hk1Ctor: Type.CtorK1[HigherKinded1] = Type.CtorK1.of[HigherKinded1]
