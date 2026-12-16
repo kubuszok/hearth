@@ -287,6 +287,12 @@ object ClassesFixtures {
   private def testEnumChildrenSingletonsRoundTripImpl[A: Type](using q: Quotes): Expr[String] =
     new ClassesFixtures(q).testEnumChildrenSingletonsRoundTrip[A]
 
+  inline def testEnumMatchOnWithRemainders[A](inline expr: A, inline skipUnsupported: Boolean): String =
+    ${ testEnumMatchOnWithRemaindersImpl[A]('expr, 'skipUnsupported) }
+  private def testEnumMatchOnWithRemaindersImpl[A: Type](expr: Expr[A], skipUnsupported: Expr[Boolean])(using
+      q: Quotes
+  ): Expr[String] = new ClassesFixtures(q).testEnumMatchOnWithRemainders[A](expr, skipUnsupported)
+
   inline def testEnumCasesGrouping[A]: Data = ${ testEnumCasesGroupingImpl[A] }
   private def testEnumCasesGroupingImpl[A: Type](using q: Quotes): Expr[Data] =
     new ClassesFixtures(q).testEnumCasesGrouping[A]

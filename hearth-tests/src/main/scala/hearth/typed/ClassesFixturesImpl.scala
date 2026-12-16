@@ -899,6 +899,27 @@ trait ClassesFixturesImpl { this: MacroCommons =>
     }
   )
 
+  /** Non-abstract sealed classes are not supported, unless they are case classes: these are handled field by field. */
+  def testEnumMatchOnWithRemainders[A: Type](expr: Expr[A], skipUnsupported: Expr[Boolean]): Expr[String] = {
+    val unsupported = skipUnsupported match {
+      case Expr(true) => Enum.RemainderPolicy.Skip
+      case _          => Enum.RemainderPolicy.Fail
+    }
+    matchOnCases[A](expr)(_.expandAll.withRemainders { tpe =>
+      import tpe.Underlying as SealedClass
+      if (CaseClass.parse[SealedClass].toOption.isDefined) Enum.RemainderPolicy.Handle else unsupported
+    }) {
+      case Enum.Matched.Subtype(subtype, matched) if subtype.isRemainder =>
+        import matched.{Underlying as SealedClass, value as matchedExpr}
+        val fields = CaseClass.parse[SealedClass].toOption.toList.flatMap(_.caseFieldValuesAt(matchedExpr).keys)
+        Expr(s"${Type[SealedClass].shortName} with fields: ${fields.mkString(", ")}")
+      case Enum.Matched.Subtype(_, matched) =>
+        import matched.{Underlying as Subtype, value as matchedExpr}
+        describeMatched[Subtype](matchedExpr)
+      case Enum.Matched.Group(_, _) => Expr("<unexpected group>")
+    }
+  }
+
   /** Each group has an instance of a class from the other one, which has to be matched before that class. */
   def testEnumCasesWithImpossibleGroups[A: Type]: Expr[String] =
     try
@@ -958,7 +979,7 @@ trait ClassesFixturesImpl { this: MacroCommons =>
 
   /** Nested sealed types with an instance are handled by it, other ones are replaced by their children. */
   def testEnumMatchOnWithInstances[A: Type](expr: Expr[A]): Expr[String] =
-    matchOnCases[A](expr)(_.expandWhere(!hasInstance(_))) {
+    matchOnCases[A](expr)(_.expandWhere(!hasInstance(_)).withRemainders(_ => Enum.RemainderPolicy.Handle)) {
       case Enum.Matched.Subtype(_, matched) =>
         import matched.{Underlying as Subtype, value as matchedExpr}
         describeWithInstance[Subtype](matchedExpr).getOrElse(describeMatched[Subtype](matchedExpr))

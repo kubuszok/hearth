@@ -802,7 +802,7 @@ trait Classes { this: MacroCommons =>
     def matchCases[F[_]: DirectStyle: Applicative, R](
         cases: Enum.Cases[A]
     )(handle: Enum.Matched[A] => F[R]): F[List[MatchCase[R]]] =
-      cases.matchOrder.traverse(matchCaseOf[F, R](_)(handle))
+      cases.matchOrder.traverse(matchCaseOf[F, R](cases, _)(handle))
 
     /** As [[matchCases]], but handles the cases in parallel (`Parallel`) so their effects/errors are combined instead
       * of short-circuiting on the first failure.
@@ -812,7 +812,7 @@ trait Classes { this: MacroCommons =>
     def parMatchCases[F[_]: DirectStyle: Parallel, R](
         cases: Enum.Cases[A]
     )(handle: Enum.Matched[A] => F[R]): F[List[MatchCase[R]]] =
-      cases.matchOrder.parTraverse(matchCaseOf[F, R](_)(handle))
+      cases.matchOrder.parTraverse(matchCaseOf[F, R](cases, _)(handle))
 
     /** Builds an exhaustive `match` on `value`, with the given [[Enum.Cases]], in `F`.
       *
@@ -861,10 +861,19 @@ trait Classes { this: MacroCommons =>
     }
 
     private def matchCaseOf[F[_]: DirectStyle, R](
+        cases: Enum.Cases[A],
         enumCase: Enum.Case[A]
     )(handle: Enum.Matched[A] => F[R]): F[MatchCase[R]] =
       DirectStyle[F].scoped { runSafe =>
         enumCase match {
+          case subtype: Enum.Case.Subtype[A @unchecked]
+              if subtype.isRemainder && cases.remainderPolicy(subtype.tpe) == Enum.RemainderPolicy.Fail =>
+            val sealedClass = subtype.tpe.plainPrint
+            Environment.reportErrorAndAbort(
+              s"$sealedClass is a sealed class that is not abstract, so it can have instances which are none of its " +
+                s"subtypes, and they are not supported here. Make $sealedClass abstract, or provide an instance for it " +
+                "if the macro uses instances of nested types."
+            )
           case subtype: Enum.Case.Subtype[A @unchecked] =>
             import subtype.tpe.Underlying as A0
             matchCaseFor[A0](valueName(subtype)).map { matched =>
@@ -945,8 +954,8 @@ trait Classes { this: MacroCommons =>
         *
         * @param isRemainder
         *   whether `tpe` is a non-abstract sealed class, the children of which have their own cases, so this case is
-        *   left only with the instances of `tpe` which are none of its children. Deriving the code for `tpe` as for a
-        *   sealed type would end up in the same place again: handle it as a class, or report it as not supported
+        *   left only with the instances of `tpe` which are none of its children. It is passed to handlers only when
+        *   [[Cases.withRemainders]] decided so
         */
       final class Subtype[A] private[typed] (
           val name: String,
@@ -1001,8 +1010,9 @@ trait Classes { this: MacroCommons =>
     /** An immutable split of all the values of `A` into [[Case]]s, obtained from [[Enum.cases]].
       *
       * Whichever way it is adjusted:
-      *   - every value of `A` has a case, and no case is unreachable: a subtype covered by a case of its supertype
-      *     (e.g. of a nested sealed trait) has no case of its own, unless it was asked for with [[withCasesFor]],
+      *   - every value of `A` has a case (unless [[withRemainders]] decided otherwise), and no case is unreachable: a
+      *     subtype covered by a case of its supertype (e.g. of a nested sealed trait) has no case of its own, unless it
+      *     was asked for with [[withCasesFor]],
       *   - [[toList]] is in the order of the children, the `match` has them in the order in which they have to be
       *     matched: a subtype before its supertype,
       *   - subtypes that no value of `A` can have (`case class Lit(value: Int) extends Expr[Int]` in `Expr[String]`)
@@ -1015,10 +1025,40 @@ trait Classes { this: MacroCommons =>
       * @since 0.4.7
       */
     final class Cases[A] private (
-        val toList: List[Case[A]],
-        private[typed] val matchOrder: List[Case[A]],
-        order: ChildrenOrder
+        all: List[Case[A]],
+        allInMatchOrder: List[Case[A]],
+        order: ChildrenOrder,
+        private[typed] val remainderPolicy: ??<:[A] => RemainderPolicy
     )(implicit A: Type[A]) {
+
+      /** The cases, in the order of the children. */
+      lazy val toList: List[Case[A]] = all.filterNot(isSkipped)
+      private[typed] lazy val matchOrder: List[Case[A]] = allInMatchOrder.filterNot(isSkipped)
+
+      private def isSkipped(enumCase: Case[A]): Boolean = enumCase match {
+        case subtype: Case.Subtype[A @unchecked] =>
+          subtype.isRemainder && remainderPolicy(subtype.tpe) == RemainderPolicy.Skip
+        case _ => false
+      }
+
+      /** Decides what to do with the instances of each non-abstract sealed class that are none of its children - with
+        * the cases that are [[Case.Subtype.isRemainder remainders]]. Without it all of them are
+        * [[RemainderPolicy.Fail]].
+        *
+        * {{{
+        * cases.withRemainders { tpe =>
+        *   import tpe.Underlying as SealedClass
+        *   if (CaseClass.parse[SealedClass].toOption.isDefined) Enum.RemainderPolicy.Handle
+        *   else Enum.RemainderPolicy.Fail
+        * }
+        * }}}
+        *
+        * The remainders put into a group by [[groupWhere]] are handled with that group, so they are not affected.
+        *
+        * @since 0.4.7
+        */
+      def withRemainders(policy: ??<:[A] => RemainderPolicy): Cases[A] =
+        new Cases[A](all, allInMatchOrder, order, policy)
 
       /** Replaces every nested sealed type accepted by `predicate` with its children, recursively.
         *
@@ -1046,11 +1086,12 @@ trait Classes { this: MacroCommons =>
               case _ => List(subtype)
             }
         Cases.normalized(
-          toList.flatMap {
+          all.flatMap {
             case subtype: Case.Subtype[A @unchecked] => expand(subtype)
             case group                               => List(group)
           },
-          order
+          order,
+          remainderPolicy
         )
       }
 
@@ -1073,7 +1114,7 @@ trait Classes { this: MacroCommons =>
           case tpe if { import tpe.Underlying as Requested; Type[Requested] <:< A } =>
             import tpe.Underlying as Requested
             new Case.Subtype[A](
-              name = toList
+              name = all
                 .flatMap(_.subtypes.toList)
                 .find { subtype =>
                   import subtype.tpe.Underlying as Subtype
@@ -1085,7 +1126,7 @@ trait Classes { this: MacroCommons =>
               isRequested = true
             )
         }
-        Cases.normalized(requested ++ toList, order)
+        Cases.normalized(requested ++ all, order, remainderPolicy)
       }
 
       /** Merges the subtypes for which `groupOf` returned the same name into one case.
@@ -1098,7 +1139,7 @@ trait Classes { this: MacroCommons =>
         * @since 0.4.7
         */
       def groupWhere(groupOf: ??<:[A] => Option[String]): Cases[A] = {
-        val merged = toList.foldLeft(Vector.empty[Case[A]]) { (cases, added) =>
+        val merged = all.foldLeft(Vector.empty[Case[A]]) { (cases, added) =>
           val groupName = added match {
             case subtype: Case.Subtype[A @unchecked] => groupOf(subtype.tpe)
             case group                               => Some(group.name)
@@ -1113,7 +1154,7 @@ trait Classes { this: MacroCommons =>
             }
           }
         }
-        Cases.normalized(merged.toList, order)
+        Cases.normalized(merged.toList, order, remainderPolicy)
       }
 
       /** The case which handles all the values of `B`, if there is a single one.
@@ -1143,7 +1184,7 @@ trait Classes { this: MacroCommons =>
               new Case.Subtype[A](Type[A].shortName, Type[A].as_??<:[A], isRemainder = true, isRequested = false)
             )
           else Nil
-        normalized(childrenOf[A, A](order) ++ remainder, order)
+        normalized(childrenOf[A, A](order) ++ remainder, order, _ => RemainderPolicy.Fail)
       }
 
       /** Children of `Parent` (a subtype of `A`) which some value of `A` could have. */
@@ -1186,9 +1227,13 @@ trait Classes { this: MacroCommons =>
         !areKnown(Type[Child].asUntyped.typeArguments) || Type[Child] <:< Type[A]
       }
 
-      private[typed] def normalized[A: Type](cases: List[Case[A]], order: ChildrenOrder): Cases[A] = {
+      private[typed] def normalized[A: Type](
+          cases: List[Case[A]],
+          order: ChildrenOrder,
+          remainderPolicy: ??<:[A] => RemainderPolicy
+      ): Cases[A] = {
         val uncovered = withoutCovered(cases)
-        new Cases[A](uncovered, inMatchOrder(uncovered), order)
+        new Cases[A](uncovered, inMatchOrder(uncovered), order, remainderPolicy)
       }
 
       private def withoutCovered[A](cases: List[Case[A]]): List[Case[A]] = {
@@ -1251,6 +1296,31 @@ trait Classes { this: MacroCommons =>
             }
         loop(indexed.indices.toList, Vector.empty).map(indexed(_)).toList
       }
+    }
+
+    /** What to do with the instances of a non-abstract sealed class that are none of its children, see
+      * [[Cases.withRemainders]].
+      *
+      * @since 0.4.7
+      */
+    sealed trait RemainderPolicy extends Product with Serializable
+    object RemainderPolicy {
+
+      /** Report a compilation error (and abort the macro) which explains how to change the sealed class.
+        *
+        * To report it together with other errors, or with another message, use [[Handle]] and fail in the handler.
+        */
+      case object Fail extends RemainderPolicy
+
+      /** Pass it to the handler, as a [[Matched.Subtype]] with [[Case.Subtype.isRemainder]].
+        *
+        * The handler should treat it as a class which is not sealed (a case class, a Java bean, ...): deriving the code
+        * for a sealed type again would never end.
+        */
+      case object Handle extends RemainderPolicy
+
+      /** Do not generate a case: such an instance will be a `MatchError` at runtime. */
+      case object Skip extends RemainderPolicy
     }
 
     /** A [[Case]] together with the value that it matched, passed to the handlers of `matchOn` and [[Enum.matchCases]].

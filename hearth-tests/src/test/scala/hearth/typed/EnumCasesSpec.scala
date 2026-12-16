@@ -95,6 +95,41 @@ final class EnumCasesSpec extends MacroSuite {
     }
   }
 
+  group("Enum.Cases.withRemainders") {
+
+    test("lets a non-abstract sealed class be handled as a class which is not sealed") {
+      def code(value: WithSealedCaseClass) = testEnumMatchOnWithRemainders(value, false)
+      code(WithSealedCaseClass.Base(1)) <==> "Base with fields: value"
+      code(new WithSealedCaseClass.Extended("a")) <==> "Extended: Extended(a)"
+      code(WithSealedCaseClass.Other(1)) <==> "Other: Other(1)"
+    }
+
+    test("is a compilation error for the classes which are not supported") {
+      compileErrors("""
+        import hearth.examples.enumcases.*
+        (value: WithConcrete) => ClassesFixtures.testEnumMatchOnWithRemainders(value, false)
+      """).check(
+        "hearth.examples.enumcases.WithConcrete.Parent is a sealed class that is not abstract",
+        "Make hearth.examples.enumcases.WithConcrete.Parent abstract"
+      )
+    }
+
+    test("is a compilation error when nothing was decided") {
+      compileErrors("""
+        import hearth.examples.enumcases.*
+        (value: WithConcrete) => ClassesFixtures.testEnumMatchOnWithGroups[WithConcrete, Named](value)
+      """).check("hearth.examples.enumcases.WithConcrete.Parent is a sealed class that is not abstract")
+    }
+
+    test("can skip the case, then such an instance is a MatchError") {
+      @scala.annotation.nowarn("msg=match may not be exhaustive")
+      def code(value: WithConcrete) = testEnumMatchOnWithRemainders(value, true)
+      code(WithConcrete.Child(1)) <==> "Child: Child(1)"
+      code(WithConcrete.Other(1)) <==> "Other: Other(1)"
+      val _ = intercept[MatchError](code(new WithConcrete.Parent(1)))
+    }
+  }
+
   group("Enum.Cases.groupWhere") {
 
     test("adds to existing groups, next to the other operations") {

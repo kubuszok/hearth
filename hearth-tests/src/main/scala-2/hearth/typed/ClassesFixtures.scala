@@ -110,6 +110,11 @@ final private class ClassesFixtures(val c: blackbox.Context) extends MacroCommon
 
   def testEnumChildrenSingletonsRoundTripImpl[A: c.WeakTypeTag]: c.Expr[String] = testEnumChildrenSingletonsRoundTrip[A]
 
+  def testEnumMatchOnWithRemaindersImpl[A: c.WeakTypeTag](
+      expr: c.Expr[A],
+      skipUnsupported: c.Expr[Boolean]
+  ): c.Expr[String] = testEnumMatchOnWithRemainders[A](expr, skipUnsupported)
+
   def testEnumCasesGroupingImpl[A: c.WeakTypeTag]: c.Expr[Data] = testEnumCasesGrouping[A]
 
   def testEnumCasesWithImpossibleGroupsImpl[A: c.WeakTypeTag]: c.Expr[String] = testEnumCasesWithImpossibleGroups[A]
@@ -250,6 +255,9 @@ object ClassesFixtures {
   def testCaseClassDefaultValuesAtRuntime[A]: String = macro ClassesFixtures.testCaseClassDefaultValuesAtRuntimeImpl[A]
 
   def testEnumChildrenSingletonsRoundTrip[A]: String = macro ClassesFixtures.testEnumChildrenSingletonsRoundTripImpl[A]
+
+  def testEnumMatchOnWithRemainders[A](expr: A, skipUnsupported: Boolean): String =
+    macro ClassesFixtures.testEnumMatchOnWithRemaindersImpl[A]
 
   def testEnumCasesGrouping[A]: Data = macro ClassesFixtures.testEnumCasesGroupingImpl[A]
 

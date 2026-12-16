@@ -57,6 +57,13 @@ object enumcases {
   }
   final class OpenLeafImpl extends WithOpenLeaf.Open { override def toString(): String = "OpenLeafImpl" }
 
+  sealed trait WithSealedCaseClass
+  object WithSealedCaseClass {
+    sealed case class Base(value: Int) extends WithSealedCaseClass
+    final class Extended(text: String) extends Base(1) { override def toString(): String = s"Extended($text)" }
+    case class Other(value: Int) extends WithSealedCaseClass
+  }
+
   sealed trait TwoConcrete
   object TwoConcrete {
     sealed class Parent1 extends TwoConcrete

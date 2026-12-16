@@ -4099,8 +4099,8 @@ Every value has a case and no case is unreachable, whichever methods were used:
  - a narrower type is matched before a wider one,
  - a child that is also a subtype of another case (`case class X() extends Root with Nested`) has no case of its own,
    unless it is passed to `withCasesFor`,
- - a non-abstract sealed class - a nested one when it is expanded, or `A` itself - has a case for its own instances
-   (`isRemainder`). Do not derive it again as a sealed type, that would never end: handle it as a class or report an error,
+ - a non-abstract sealed class - a nested one when it is expanded, or `A` itself - has a case for its own instances (see
+   [below](#non-abstract-sealed-classes)),
  - subtypes that are impossible for known type arguments (`IntLit extends Expr[Int]` in `Expr[String]`) have no case,
  - subtypes sharing a simple name are all present (`directChildren` contains only one of them, so `matchOn(value)`
    without `cases` misses the other ones).
@@ -4112,6 +4112,32 @@ Every value has a case and no case is unreachable, whichever methods were used:
    `valueAs[B]` returns it typed as `B` if all of them are subtypes of `B`, and `valueAsUnion` returns it typed as their
    union (Scala 3 only, always `None` on Scala 2). Names cannot be bound inside of pattern alternatives, so there is no
    way to have a separate value for each subtype.
+
+#### Non-abstract sealed classes
+
+A `sealed class` which is not `abstract` can have instances that are none of its children. By default `matchOn` and
+`matchCases` report a compilation error for such a class, so nothing has to be done to be safe. A macro that can support
+it decides with `cases.withRemainders`:
+
+| `Enum.RemainderPolicy` | Result                                                                                           |
+|------------------------|--------------------------------------------------------------------------------------------------|
+| `Fail` (default)       | compilation error, which tells to make the class abstract                                        |
+| `Handle`               | `handle` receives it as `Enum.Matched.Subtype` with `matchedCase.isRemainder`                    |
+| `Skip`                 | no case is generated, so such an instance is a `MatchError` at runtime                           |
+
+```scala
+cases.withRemainders { tpe =>
+  import tpe.Underlying as SealedClass
+  // sealed case class Base(value: Int)
+  if (CaseClass.parse[SealedClass].toOption.isDefined) Enum.RemainderPolicy.Handle
+  else if (config.allowMatchErrors) Enum.RemainderPolicy.Skip
+  else Enum.RemainderPolicy.Fail
+}
+```
+
+In `handle` use the code for classes that are not sealed (a case class, a Java bean, ...). Do not use the full recursive
+derivation: the type is still sealed, so it would never end. To report the error together with other ones, use `Handle`
+and fail in `handle`.
 
 #### Instances of nested sealed types in type class derivation
 
