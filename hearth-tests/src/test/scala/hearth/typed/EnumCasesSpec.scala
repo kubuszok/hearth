@@ -173,7 +173,8 @@ final class EnumCasesSpec extends MacroSuite {
     }
 
     test("match a group of Enumeration values") {
-      def code(value: examples.enums.WeekDay.Value) = testEnumMatchOnWithGroups[examples.enums.WeekDay.Value, Named](value)
+      def code(value: examples.enums.WeekDay.Value) =
+        testEnumMatchOnWithGroups[examples.enums.WeekDay.Value, Named](value)
       code(examples.enums.WeekDay.Tue) <==> "singletons: Tue"
     }
   }

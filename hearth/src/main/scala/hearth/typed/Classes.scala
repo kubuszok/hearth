@@ -647,7 +647,7 @@ trait Classes { this: MacroCommons =>
     *
     * It's a specialization of a [[Class]] that's aware, that there is a known set of children subtypes.
     * [[directChildren]] are the immediate subtypes and [[exhaustiveChildren]] the recursively-flattened leaf subtypes;
-    * [[matchOn]]/[[parMatchOn]] build an exhaustive `match` over them.
+    * `matchOn`/`parMatchOn` build an exhaustive `match` over them.
     *
     * @since 0.1.0
     *
@@ -710,7 +710,7 @@ trait Classes { this: MacroCommons =>
       * extractors, then runtime class tests).
       *
       * @see
-      *   [[parMatchOn]]
+      *   `parMatchOn`
       *
       * @since 0.1.0
       *
@@ -743,11 +743,11 @@ trait Classes { this: MacroCommons =>
           }
         }
 
-    /** As [[matchOn]], but generates the branches in parallel (`Parallel`) so their effects/errors are combined instead
+    /** As `matchOn`, but generates the branches in parallel (`Parallel`) so their effects/errors are combined instead
       * of short-circuiting on the first failure.
       *
       * @see
-      *   [[matchOn]]
+      *   `matchOn`
       *
       * @since 0.1.0
       */
@@ -789,8 +789,7 @@ trait Classes { this: MacroCommons =>
 
     /** Creates a match case for each of `cases`, in `F`, without building the whole `match`.
       *
-      * Useful when the type of the whole `match` depends on the results of all the cases. Otherwise use
-      * [[matchOn[F[_],B](value:*]].
+      * Useful when the type of the whole `match` depends on the results of all the cases. Otherwise use `matchOn`.
       *
       * @see
       *   [[parMatchCases]]
@@ -827,7 +826,7 @@ trait Classes { this: MacroCommons =>
       * }}}
       *
       * @see
-      *   [[parMatchOn]]
+      *   `parMatchOn`
       *
       * @since 0.4.7
       */
@@ -837,7 +836,7 @@ trait Classes { this: MacroCommons =>
     )(handle: Enum.Matched[A] => F[Expr[B]]): F[Option[Expr[B]]] =
       matchCases[F, Expr[B]](cases)(handle).map(matchOnAll(value, _))
 
-    /** As [[matchOn]], but handles the cases in parallel (`Parallel`) so their effects/errors are combined instead of
+    /** As `matchOn`, but handles the cases in parallel (`Parallel`) so their effects/errors are combined instead of
       * short-circuiting on the first failure.
       *
       * @since 0.4.7
@@ -1211,8 +1210,7 @@ trait Classes { this: MacroCommons =>
       }
     }
 
-    /** A [[Case]] together with the value that it matched, passed to the handlers of [[Enum.matchOn]] and
-      * [[Enum.matchCases]].
+    /** A [[Case]] together with the value that it matched, passed to the handlers of `matchOn` and [[Enum.matchCases]].
       *
       * @since 0.4.7
       */
