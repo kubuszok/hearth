@@ -176,6 +176,10 @@ final class EnumCasesSpec extends MacroSuite {
       def code(value: Animal) = testEnumMatchedValueNames(value)
       code(Animal.Dog("rex")).takeWhile(_ != '$') <==> "dog"
       code(Bird.Kiwi).takeWhile(_ != '$') <==> "bird"
+
+      def acronyms(value: Acronyms) = testEnumMatchedValueNames(value)
+      acronyms(Acronyms.JSON(1)).takeWhile(_ != '$') <==> "json"
+      acronyms(Acronyms.XMLNode(1)).takeWhile(_ != '$') <==> "xmlNode"
     }
 
     test("match a group of Enumeration values") {

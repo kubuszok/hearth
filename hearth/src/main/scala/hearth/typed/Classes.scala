@@ -850,9 +850,15 @@ trait Classes { this: MacroCommons =>
     private def matchOnAll[B: Type](value: Expr[A], cases: List[MatchCase[Expr[B]]]): Option[Expr[B]] =
       NonEmptyVector.fromVector(cases.toVector).map(MatchCase.matchOn(value)(_))
 
-    /** The name of the matched value is visible in the generated code and in the errors mentioning it. */
-    private def valueName(enumCase: Enum.Case[A]): String =
-      enumCase.name.take(1).toLowerCase + enumCase.name.drop(1)
+    /** The name of the matched value is visible in the generated code and in the errors mentioning it: `Parrot` is
+      * named `parrot`, `JsonValue` - `jsonValue`, `JSONValue` - `jsonValue` and `JSON` - `json`.
+      */
+    private def valueName(enumCase: Enum.Case[A]): String = {
+      val (capitals, rest) = enumCase.name.span(_.isUpper)
+      if (!enumCase.name.exists(_.isLower)) enumCase.name.toLowerCase
+      else if (capitals.length > 1 && rest.head.isLower) capitals.init.toLowerCase + capitals.last + rest
+      else capitals.toLowerCase + rest
+    }
 
     private def matchCaseOf[F[_]: DirectStyle, R](
         enumCase: Enum.Case[A]

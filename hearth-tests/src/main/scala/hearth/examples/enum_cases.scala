@@ -57,6 +57,12 @@ object enumcases {
   }
   final class OpenLeafImpl extends WithOpenLeaf.Open { override def toString(): String = "OpenLeafImpl" }
 
+  sealed trait Acronyms
+  object Acronyms {
+    case class JSON(value: Int) extends Acronyms
+    case class XMLNode(value: Int) extends Acronyms
+  }
+
   sealed trait Gadt[A]
   object Gadt {
     case class IntLit(value: Int) extends Gadt[Int]
