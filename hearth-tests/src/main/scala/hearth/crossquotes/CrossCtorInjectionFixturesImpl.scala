@@ -246,6 +246,67 @@ trait CrossCtorInjectionFixturesImpl extends CrossCtorInjectionFixturesImplGen {
       Data(helper[Int])
     }
 
+  /** The subtypes are declared in an object, so their types have it as a prefix, and they mention the type parameters
+    * of `map`, so on Scala 2 they have to be written down as code rather than used as they are.
+    */
+  def testEnumWithLocalParams[F[_]](implicit FC: Type.Ctor1[F]): Expr[hearth.fp.Functor[F]] = {
+    implicit val FunctorF: Type[hearth.fp.Functor[F]] = Type.CtorK1.of[hearth.fp.Functor].apply[F](using FC)
+    Expr.quote {
+      new hearth.fp.Functor[F] {
+        def map[A, B](fa: F[A])(f: A => B): F[B] = Expr.splice {
+          mapEnum[F, A, B](FC, Expr.quote(fa), Expr.quote(f))(Type.of[A], Type.of[B])
+        }
+      }
+    }
+  }
+
+  private def mapEnum[F[_], A, B](FC: Type.Ctor1[F], fa: Expr[F[A]], f: Expr[A => B])(implicit
+      A: Type[A],
+      B: Type[B]
+  ): Expr[F[B]] = {
+    implicit val FA: Type[F[A]] = FC.apply[A]
+    implicit val FB: Type[F[B]] = FC.apply[B]
+    val targets = Type.directChildren[F[B]].get
+    Enum
+      .parse[F[A]]
+      .toOption
+      .get
+      .matchOn[hearth.fp.effect.MIO, F[B]](fa) { matched =>
+        import matched.{Underlying as Child, value as child}
+        val target = targets(Type[Child].shortName)
+        import target.Underlying as Target
+        (CaseClass.parse[Child].toOption, CaseClass.parse[Target].toOption) match {
+          case (Some(from), Some(to)) =>
+            val fields = from.caseFieldValuesAt(child)
+            to.construct[hearth.fp.effect.MIO](
+              new CaseClass.ConstructField[hearth.fp.effect.MIO] {
+                def apply(field: Parameter): hearth.fp.effect.MIO[Expr[field.tpe.Underlying]] = {
+                  import field.tpe.Underlying as Field
+                  val value = fields(field.name)
+                  import value.{Underlying as Value, value as valueExpr}
+                  hearth.fp.effect.MIO.pure(
+                    if (Type[Value] =:= A && Type[Field] =:= B)
+                      applyTo[A, B](f, valueExpr.asInstanceOf[Expr[A]]).asInstanceOf[Expr[Field]]
+                    else valueExpr.asInstanceOf[Expr[Field]]
+                  )
+                }
+              }
+            ).map(result => castTo[Target, F[B]](result.get))
+          case _ => hearth.fp.effect.MIO.pure(castTo[Child, F[B]](child))
+        }
+      }
+      .unsafe
+      .runSync
+      ._2
+      .fold(errors => throw errors.head, _.get)
+  }
+
+  private def applyTo[A: Type, B: Type](f: Expr[A => B], value: Expr[A]): Expr[B] = Expr.quote {
+    Expr.splice(f).apply(Expr.splice(value))
+  }
+
+  private def castTo[A: Type, B: Type](value: Expr[A]): Expr[B] = Expr.quote(Expr.splice(value).asInstanceOf[B])
+
   def testCtorK1Of: Expr[Data] = {
     import hearth.examples.kinds.HigherKinded1
     val hk1Ctor: Type.CtorK1[HigherKinded1] = Type.CtorK1.of[HigherKinded1]
