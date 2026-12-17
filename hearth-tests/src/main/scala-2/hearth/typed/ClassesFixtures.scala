@@ -109,6 +109,11 @@ final private class ClassesFixtures(val c: blackbox.Context) extends MacroCommon
   def testEnumMatchOnFieldsRuntimeImpl[A: c.WeakTypeTag](expr: c.Expr[A]): c.Expr[String] =
     testEnumMatchOnFieldsRuntime(expr)
 
+  def testEnumMatchOnLeavesRuntimeImpl[A: c.WeakTypeTag](expr: c.Expr[A]): c.Expr[String] =
+    testEnumMatchOnLeavesRuntime(expr)
+
+  def testFieldsOfNestedConsImpl[A: c.WeakTypeTag](list: c.Expr[Any]): c.Expr[String] = testFieldsOfNestedCons[A](list)
+
   def testSubtypesAreTheSameEachTimeImpl[A: c.WeakTypeTag]: c.Expr[Boolean] = testSubtypesAreTheSameEachTime[A]
 
   def testCaseClassDefaultValuesAtRuntimeImpl[A: c.WeakTypeTag]: c.Expr[String] = testCaseClassDefaultValuesAtRuntime[A]
@@ -309,6 +314,10 @@ object ClassesFixtures {
   def testJavaBeanSetterErrorAggregation[A]: Data = macro ClassesFixtures.testJavaBeanSetterErrorAggregationImpl[A]
 
   def testEnumMatchOnFieldsRuntime[A](expr: A): String = macro ClassesFixtures.testEnumMatchOnFieldsRuntimeImpl[A]
+
+  def testEnumMatchOnLeavesRuntime[A](expr: A): String = macro ClassesFixtures.testEnumMatchOnLeavesRuntimeImpl[A]
+
+  def testFieldsOfNestedCons[A](list: Any): String = macro ClassesFixtures.testFieldsOfNestedConsImpl[A]
 
   def testSubtypesAreTheSameEachTime[A]: Boolean = macro ClassesFixtures.testSubtypesAreTheSameEachTimeImpl[A]
 }

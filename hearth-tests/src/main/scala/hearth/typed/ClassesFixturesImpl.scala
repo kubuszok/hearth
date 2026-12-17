@@ -868,6 +868,53 @@ trait ClassesFixturesImpl { this: MacroCommons =>
         .fold(errors => Expr(s"<failed: ${errors.toList.map(_.getMessage).mkString(", ")}>"), identity)
     }
 
+  /** Matches on the subtypes of the nested sealed types, instead of on these types. */
+  def testEnumMatchOnLeavesRuntime[A: Type](expr: Expr[A]): Expr[String] =
+    Enum.parse[A].toOption.fold(Expr("<no enum>")) { enumm =>
+      implicit val StringType: Type[String] = stringType
+      enumm
+        .matchOn[MIO, String](expr, enumm.cases.expandAll) {
+          case Enum.Matched.Subtype(subtype, matched) =>
+            import matched.{Underlying as Leaf, value as matchedExpr}
+            MIO.pure(Expr.quote(Expr.splice(Expr(subtype.name)) + ": " + Expr.splice(matchedExpr).toString))
+          case Enum.Matched.Group(_, _) => MIO.pure(Expr("<group>"))
+        }
+        .map(_.fold(reason => Expr(reason), identity))
+        .unsafe
+        .runSync
+        ._2
+        .fold(errors => Expr(s"<failed: ${errors.toList.map(_.getMessage).mkString(", ")}>"), identity)
+    }
+
+  /** Fields of `::` found in the type of a field of another `::`, as a derivation for a recursive type finds it. */
+  def testFieldsOfNestedCons[A: Type](list: Expr[Any]): Expr[String] = {
+    def cons(list: ??): ?? =
+      Type.directChildren(using list.Underlying).get.collectFirst { case ("::", child) => child.Underlying.as_?? }.get
+    def next(cons: ??): ?? =
+      CaseClass
+        .parse(using cons.Underlying)
+        .toOption
+        .get
+        .primaryConstructor
+        .totalParameters
+        .flatten
+        .toMap
+        .apply("next")
+        .tpe
+    def fields[B: Type]: Expr[String] = CaseClass
+      .parse[B]
+      .toOption
+      .get
+      .caseFieldValuesAt(Expr.quote(Expr.splice(list).asInstanceOf[B]))
+      .toList
+      .map { case (name, field) =>
+        import field.{Underlying as Field, value as fieldExpr}
+        Expr.quote(Expr.splice(Expr(s"$name: ${Field.plainPrint} = ")) + Expr.splice(fieldExpr).toString)
+      }
+      .reduce((a, b) => Expr.quote(Expr.splice(a) + ", " + Expr.splice(b)))
+    fields(using cons(next(cons(Type[A].as_??))).Underlying)
+  }
+
   def testSubtypesAreTheSameEachTime[A: Type]: Expr[Boolean] = {
     def subtypes: List[??<:[A]] = Type.directChildrenList[A].toList.flatten.map(_._2)
     Expr(subtypes.zip(subtypes).forall { case (first, second) => first.Underlying =:= second.Underlying })

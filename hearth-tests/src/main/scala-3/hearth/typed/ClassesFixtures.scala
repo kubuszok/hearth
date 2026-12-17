@@ -367,6 +367,14 @@ object ClassesFixtures {
   private def testEnumMatchOnFieldsRuntimeImpl[A: Type](expr: Expr[A])(using q: Quotes): Expr[String] =
     new ClassesFixtures(q).testEnumMatchOnFieldsRuntime[A](expr)
 
+  inline def testEnumMatchOnLeavesRuntime[A](inline expr: A): String = ${ testEnumMatchOnLeavesRuntimeImpl[A]('expr) }
+  private def testEnumMatchOnLeavesRuntimeImpl[A: Type](expr: Expr[A])(using q: Quotes): Expr[String] =
+    new ClassesFixtures(q).testEnumMatchOnLeavesRuntime[A](expr)
+
+  inline def testFieldsOfNestedCons[A](inline list: Any): String = ${ testFieldsOfNestedConsImpl[A]('list) }
+  private def testFieldsOfNestedConsImpl[A: Type](list: Expr[Any])(using q: Quotes): Expr[String] =
+    new ClassesFixtures(q).testFieldsOfNestedCons[A](list)
+
   inline def testSubtypesAreTheSameEachTime[A]: Boolean = ${ testSubtypesAreTheSameEachTimeImpl[A] }
   private def testSubtypesAreTheSameEachTimeImpl[A: Type](using q: Quotes): Expr[Boolean] =
     new ClassesFixtures(q).testSubtypesAreTheSameEachTime[A]

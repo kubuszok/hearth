@@ -1783,12 +1783,13 @@ trait ExprsScala2 extends Exprs { this: MacroCommonsScala2 =>
       */
     private def typeInPattern[A: Type]: Tree = {
       val tpe = Type[A].tpe
-      val subtype = tpe.typeSymbol
-      val ownParams = if (subtype.isClass) subtype.asClass.typeParams.map(_.name).toSet else Set.empty[Name]
-      // The type parameters of a class which are not seen from the inside of it are owned by its local dummy.
-      def isOwnParam(sym: Symbol): Boolean =
-        sym.isParameter && ownParams(sym.name) && !sym.owner.isMethod && (sym.owner == subtype || !sym.owner.isClass)
-      if (tpe.typeArgs.exists(arg => isOwnParam(arg.typeSymbol))) tq"$tpe @_root_.scala.unchecked" else tq"$tpe"
+      val enclosingSymbols = Iterator.iterate(c.internal.enclosingOwner)(_.owner).takeWhile(_ != NoSymbol).toSet
+      // A type parameter of a class around the expansion is a known type there. Any other one comes from the definition of
+      // the subtype, or of a sealed type between it and the matched type.
+      def isUndetermined(sym: Symbol): Boolean =
+        sym.isParameter && sym.owner.isClass && !enclosingSymbols(sym.owner)
+      if (tpe.typeArgs.exists(_.exists(part => isUndetermined(part.typeSymbol)))) tq"$tpe @_root_.scala.unchecked"
+      else tq"$tpe"
     }
 
     private def oneOrAlternative(patterns: List[Tree]): Tree = patterns match {

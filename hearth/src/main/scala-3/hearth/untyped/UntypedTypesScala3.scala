@@ -349,7 +349,25 @@ trait UntypedTypesScala3 extends UntypedTypes { this: MacroCommonsScala3 =>
     import platformSpecific.*
 
     override def fromTyped[A: Type]: UntypedType = TypeRepr.of[A]
-    override def toTyped[A](untyped: UntypedType): Type[A] = untyped.asType.asInstanceOf[Type[A]]
+    override def toTyped[A](untyped: UntypedType): Type[A] =
+      withoutAnnotatedWildcards(untyped).asType.asInstanceOf[Type[A]]
+
+    // A field `next: List[A @uncheckedVariance]` of `::[?]` has the type `List[(?) @uncheckedVariance]`. Members of such
+    // a type get the wildcard itself as their type, while for `List[?]` the compiler uses its bound.
+    private def withoutAnnotatedWildcards(tpe: UntypedType): UntypedType = {
+      def wildcard(arg: TypeRepr): Option[TypeBounds] = arg match {
+        case AnnotatedType(underlying, _) => wildcard(underlying)
+        case bounds: TypeBounds           => Some(bounds)
+        case _                            => None
+      }
+      tpe match {
+        case AppliedType(constructor, args) if args.exists {
+              case a: AnnotatedType => wildcard(a).isDefined; case _ => false
+            } =>
+          constructor.appliedTo(args.map(arg => wildcard(arg).getOrElse(arg)))
+        case _ => tpe
+      }
+    }
 
     override def position(untyped: UntypedType): Option[Position] = positionOf(untyped.typeSymbol)
 

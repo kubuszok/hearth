@@ -167,3 +167,16 @@ sealed trait WithUndetermined[A]
 object WithUndetermined {
   final case class Boxed[X](box: InvariantBox[X], value: X, values: List[X]) extends WithUndetermined[Int]
 }
+
+sealed trait NestedUndetermined[A]
+object NestedUndetermined {
+  final case class Direct[A](value: A) extends NestedUndetermined[A]
+  sealed trait Nested[X] extends NestedUndetermined[Int]
+  final case class Leaf[X](box: InvariantBox[X], value: X) extends Nested[X]
+}
+
+sealed trait HigherKindedParent[F[_]]
+object HigherKindedParent {
+  final case class A1[F[_]](value: F[Int]) extends HigherKindedParent[F]
+  final case class A2[G[_]](values: List[G[String]]) extends HigherKindedParent[G]
+}

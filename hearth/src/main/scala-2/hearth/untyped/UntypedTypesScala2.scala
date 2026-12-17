@@ -73,7 +73,9 @@ trait UntypedTypesScala2 extends UntypedTypes { this: MacroCommonsScala2 =>
         // Applied to its own type params, which are the same each time: `etaExpand` would create new ones, so the types
         // mentioning a param that stays undetermined could not be compared.
         val typeParams = subtypeSymbol.typeParams.toSet
-        val subtype = appliedType(subtypeSymbol.toType.typeConstructor, subtypeSymbol.typeParams.map(_.asType.toType))
+        // `toTypeConstructor`, because `toType` of a higher-kinded param is `F[_]`, not `F`.
+        val subtype =
+          appliedType(subtypeSymbol.toType.typeConstructor, subtypeSymbol.typeParams.map(_.asType.toTypeConstructor))
 
         // What the type params are when `inSubtype`, a type mentioning them, is `actual`, e.g. that `X` is `Int` when
         // `List[X]` is `List[Int]`.

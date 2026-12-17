@@ -880,6 +880,34 @@ final class ClassesSpec extends MacroSuite {
         testSubtypesAreTheSameEachTime[WithUndetermined[Int]] ==> true
       }
 
+      test("for a subtype of a nested sealed type whose type parameter is not determined") {
+        import ClassesFixtures.{testEnumMatchOnFieldsRuntime, testEnumMatchOnLeavesRuntime}
+        import examples.classesedge.{InvariantBox, NestedUndetermined}
+        import NestedUndetermined.{Leaf, Nested}
+        def leaves(input: NestedUndetermined[Int]) = testEnumMatchOnLeavesRuntime(input)
+        leaves(Leaf(InvariantBox("a"), "b")) ==> "Leaf: Leaf(InvariantBox(a),b)"
+        def nested(input: Nested[String]) = testEnumMatchOnFieldsRuntime(input)
+        nested(Leaf(InvariantBox("a"), "b")) ==> "box=InvariantBox(a), value=b"
+      }
+
+      test("for subtypes with a higher-kinded type parameter of the parent") {
+        import ClassesFixtures.testEnumMatchOnFieldsRuntime
+        import examples.classesedge.HigherKindedParent
+        def fields(input: HigherKindedParent[Option]) = testEnumMatchOnFieldsRuntime(input)
+        fields(HigherKindedParent.A1(Option(1))) ==> "value=Some(1)"
+        fields(HigherKindedParent.A2(List(Option("a")))) ==> "values=List(Some(a))"
+      }
+
+      test("for a List with an unknown type argument") {
+        import ClassesFixtures.testEnumMatchOnFieldsRuntime
+        def fields(input: List[?]) = testEnumMatchOnFieldsRuntime(input)
+        fields(List(1)) ==> "head=1"
+      }
+
+      test("for a List with an unknown type argument, in a field of another one") {
+        ClassesFixtures.testFieldsOfNestedCons[List[?]](List(1)) ==> "head: scala.Any = 1"
+      }
+
       test("for subtypes whose type parameters are not the type arguments of the parent") {
         import examples.classesedge.{Indexed, IndexedByMap}
         def ints(input: Indexed[List[Int]]) = testEnumMatchOnRuntime(input)

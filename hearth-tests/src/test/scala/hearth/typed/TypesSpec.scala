@@ -3091,6 +3091,22 @@ final class TypesSpec extends MacroSuite {
         )
       }
 
+      test("higher-kinded type parameters of subtypes are the parent's type arguments") {
+        testChildrenList[hearth.examples.classesedge.HigherKindedParent[Option]] <==> Data.map(
+          "Type.directChildren keys" -> Data.list(Data("A1"), Data("A2")),
+          "Type.directChildrenList" -> Data.list(
+            Data.list(
+              Data("A1"),
+              Data("hearth.examples.classesedge.HigherKindedParent.A1[scala.Option]")
+            ),
+            Data.list(
+              Data("A2"),
+              Data("hearth.examples.classesedge.HigherKindedParent.A2[scala.Option]")
+            )
+          )
+        )
+      }
+
       test("directChildrenList is None for non-sealed types") {
         testChildrenList[typesedge.Root] <==> Data.map(
           "Type.directChildren keys" -> Data("<no direct children>"),
