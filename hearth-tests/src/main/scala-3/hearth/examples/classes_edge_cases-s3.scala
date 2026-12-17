@@ -9,3 +9,8 @@ case class CCUsingParam(i: Int)(using val s: String) {
 trait AITraitWithUsing {
   def run(cmd: String)(using cfg: Int): String
 }
+
+sealed trait HasUnionOfParam[A]
+object HasUnionOfParam {
+  final case class Sub[X](box: InvariantBox[X | Int]) extends HasUnionOfParam[Int]
+}

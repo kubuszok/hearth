@@ -165,7 +165,13 @@ object IndexedByMap {
 final case class InvariantBox[A](value: A)
 sealed trait WithUndetermined[A]
 object WithUndetermined {
-  final case class Boxed[X](box: InvariantBox[X], value: X, values: List[X]) extends WithUndetermined[Int]
+  final case class Boxed[X](
+      box: InvariantBox[X],
+      value: X,
+      values: List[X],
+      bounded: InvariantBox[? <: X],
+      both: InvariantBox[X with Serializable]
+  ) extends WithUndetermined[Int]
 }
 
 sealed trait NestedUndetermined[A]

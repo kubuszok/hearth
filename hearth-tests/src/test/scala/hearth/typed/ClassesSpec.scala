@@ -875,8 +875,10 @@ final class ClassesSpec extends MacroSuite {
         import ClassesFixtures.{testEnumMatchOnFieldsRuntime, testSubtypesAreTheSameEachTime}
         import examples.classesedge.{InvariantBox, WithUndetermined}
         def fields(input: WithUndetermined[Int]) = testEnumMatchOnFieldsRuntime(input)
-        fields(WithUndetermined.Boxed(InvariantBox("a"), "b", List("c"))) ==>
-          "box=InvariantBox(a), value=b, values=List(c)"
+        fields(
+          WithUndetermined.Boxed[String](InvariantBox("a"), "b", List("c"), InvariantBox("d"), InvariantBox("e"))
+        ) ==>
+          "box=InvariantBox(a), value=b, values=List(c), bounded=InvariantBox(d), both=InvariantBox(e)"
         testSubtypesAreTheSameEachTime[WithUndetermined[Int]] ==> true
       }
 

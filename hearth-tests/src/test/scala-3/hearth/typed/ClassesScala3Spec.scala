@@ -516,6 +516,12 @@ final class ClassesScala3Spec extends MacroSuite {
           "hearth.examples.ExampleEnumWithTypeParam.ExampleEnumWithTypeParamValue.type: ExampleEnumWithTypeParamValue / hearth.examples.ExampleEnumWithTypeParam.ExampleEnumWithTypeParamValue.type: ExampleEnumWithTypeParamValue"
       }
 
+      test("fields with a union type mentioning a type parameter that the parent does not determine") {
+        import examples.classesedge.{HasUnionOfParam, InvariantBox}
+        def fields(input: HasUnionOfParam[Int]) = ClassesFixtures.testEnumMatchOnFieldsRuntime(input)
+        fields(HasUnionOfParam.Sub[String](InvariantBox("a"))) ==> "box=InvariantBox(a)"
+      }
+
       test("Enum.{matchOn and parMatchOn} for lowercase parameterless Scala 3 enum cases, evaluated at runtime") {
         def code(input: examples.LowerEnum1) = testEnumMatchOnRuntime(input)
         code(examples.LowerEnum1.team) <==>

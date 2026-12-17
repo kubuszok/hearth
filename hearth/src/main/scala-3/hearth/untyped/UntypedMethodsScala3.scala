@@ -129,6 +129,31 @@ trait UntypedMethodsScala3 extends UntypedMethods { this: MacroCommonsScala3 =>
 
   object UntypedParameters extends UntypedParametersModule {
 
+    /** The type of the constructor of `instanceTpe` with the type arguments of `instanceTpe` in place of its type
+      * params.
+      *
+      * A wildcard cannot be put everywhere where a type param can: the compiler rejects `Box[? <: X]` and `Box[X & Y]`
+      * with `?` for `X`. `X` of `instanceTpe` itself is used then, as in the types of its fields.
+      */
+    private[hearth] def applyClassTypeArgs(
+        instanceTpe: TypeRepr,
+        constructorTpe: TypeRepr,
+        typeArgs: List[TypeRepr]
+    ): TypeRepr =
+      try constructorTpe.appliedTo(typeArgs)
+      catch {
+        case error: AssertionError =>
+          constructorTpe match {
+            case PolyType(paramNames, _, _) if typeArgs.exists { case _: TypeBounds => true; case _ => false } =>
+              val cls = dealiasRecursive(instanceTpe)
+              constructorTpe.appliedTo(typeArgs.zip(paramNames).map {
+                case (_: TypeBounds, name) => cls.select(cls.typeSymbol.typeMember(name))
+                case (arg, _)              => arg
+              })
+            case _ => throw error
+          }
+      }
+
     override def toTyped[Instance: Type](untyped: UntypedParameters): Parameters =
       toTypedWith[Instance](
         untyped,
@@ -152,7 +177,7 @@ trait UntypedMethodsScala3 extends UntypedMethods { this: MacroCommonsScala3 =>
             instanceTpe,
             method.symbol
           )
-          else safeMemberType(instanceTpe, method.symbol).appliedTo(instanceTypeArgs)
+          else applyClassTypeArgs(instanceTpe, safeMemberType(instanceTpe, method.symbol), instanceTypeArgs)
         raw
       }
       def collectAllParamTypes(tpe: TypeRepr): Map[String, TypeRepr] = tpe match {
@@ -486,7 +511,11 @@ trait UntypedMethodsScala3 extends UntypedMethods { this: MacroCommonsScala3 =>
       }
       val rawMemberType = safeMemberType(instanceTpe, symbol).widenByName
       val memberType =
-        if isConstructor && classTypeArgs(instanceTpe).nonEmpty then rawMemberType.appliedTo(classTypeArgs(instanceTpe))
+        if isConstructor && classTypeArgs(instanceTpe).nonEmpty then UntypedParameters.applyClassTypeArgs(
+          instanceTpe,
+          rawMemberType,
+          classTypeArgs(instanceTpe)
+        )
         else rawMemberType
       def typePrint(t: TypeRepr): String = {
         val raw = t match {
