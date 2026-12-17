@@ -196,6 +196,11 @@ trait UntypedTypes { this: MacroCommons =>
     /** For a by-name parameter type (`=> A`), `A`; `None` for any other type. */
     private[hearth] def byNameUnderlying(paramTpe: UntypedType): Option[UntypedType]
 
+    /** Whether `tpe` mentions a type parameter of a class applied to a wildcard (`X` of `Box[?]` in the type of a field
+      * of `Box[X]`). Always `false` on Scala 2, where it is the parameter itself.
+      */
+    private[hearth] def mentionsTypeParamOfWildcard(tpe: UntypedType): Boolean = false
+
     /** While `unsafeNewSubtype` builds the body of an override of `method`, the types of the override's parameters,
       * when the platform hands the parameters out without types and some of them are referred to by later types of the
       * method (`(f: DepFn)(out: f.Out)`); `None` otherwise.

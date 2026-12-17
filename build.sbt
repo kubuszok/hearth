@@ -378,6 +378,10 @@ val mimaSettings = Seq(
     // `UntypedTypes#UntypedTypeModule`, `private[hearth]` and implemented ONLY by Hearth's own `UntypedType` object (in
     // UntypedTypesScala3), same reasoning as `annotated` above.
     exclude[ReversedMissingMethodProblem]("hearth.untyped.UntypedTypes#UntypedTypeModule.genericTupleElements"),
+    // `mentionsTypeParamOfWildcard` - the platform hook behind calling members of `Box[?]` in `Method.Result.build` -
+    // added to the NESTED trait `UntypedTypes#UntypedTypeModule`, `private[hearth]` and implemented ONLY by Hearth's own
+    // `UntypedType` object (in UntypedTypesScala3), same reasoning as `annotated` above.
+    exclude[ReversedMissingMethodProblem]("hearth.untyped.UntypedTypes#UntypedTypeModule.mentionsTypeParamOfWildcard"),
     // `lambdaOver` added to the NESTED trait `UntypedTypes#UntypedTypeModule`, implemented ONLY by Hearth's own
     // `UntypedType` object (in UntypedTypesScala2/UntypedTypesScala3), same reasoning as `annotated` above.
     exclude[ReversedMissingMethodProblem]("hearth.untyped.UntypedTypes#UntypedTypeModule.lambdaOver"),

@@ -106,6 +106,11 @@ final private class ClassesFixtures(val c: blackbox.Context) extends MacroCommon
 
   def testEnumMatchOnRuntimeImpl[A: c.WeakTypeTag](expr: c.Expr[A]): c.Expr[String] = testEnumMatchOnRuntime[A](expr)
 
+  def testEnumMatchOnFieldsRuntimeImpl[A: c.WeakTypeTag](expr: c.Expr[A]): c.Expr[String] =
+    testEnumMatchOnFieldsRuntime(expr)
+
+  def testSubtypesAreTheSameEachTimeImpl[A: c.WeakTypeTag]: c.Expr[Boolean] = testSubtypesAreTheSameEachTime[A]
+
   def testCaseClassDefaultValuesAtRuntimeImpl[A: c.WeakTypeTag]: c.Expr[String] = testCaseClassDefaultValuesAtRuntime[A]
 
   def testEnumChildrenSingletonsRoundTripImpl[A: c.WeakTypeTag]: c.Expr[String] = testEnumChildrenSingletonsRoundTrip[A]
@@ -302,4 +307,8 @@ object ClassesFixtures {
   def testJavaBeanConstructVisibility[A]: Data = macro ClassesFixtures.testJavaBeanConstructVisibilityImpl[A]
 
   def testJavaBeanSetterErrorAggregation[A]: Data = macro ClassesFixtures.testJavaBeanSetterErrorAggregationImpl[A]
+
+  def testEnumMatchOnFieldsRuntime[A](expr: A): String = macro ClassesFixtures.testEnumMatchOnFieldsRuntimeImpl[A]
+
+  def testSubtypesAreTheSameEachTime[A]: Boolean = macro ClassesFixtures.testSubtypesAreTheSameEachTimeImpl[A]
 }

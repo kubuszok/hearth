@@ -840,6 +840,39 @@ trait ClassesFixturesImpl { this: MacroCommons =>
   /** Every branch prints the child type it was generated for and the matched value, so the runtime result shows which
     * case caught the value.
     */
+  /** Names and values of the fields of the matched subtype, each assigned to a variable of the field's type. */
+  def testEnumMatchOnFieldsRuntime[A: Type](expr: Expr[A]): Expr[String] =
+    Enum.parse[A].toOption.fold(Expr("<no enum>")) { enumm =>
+      implicit val StringType: Type[String] = stringType
+      enumm
+        .matchOn[MIO, String](expr) { matched =>
+          import matched.{Underlying as Subtype, value as matchedExpr}
+          val fields = CaseClass.parse[Subtype].toOption.toList.flatMap(_.caseFieldValuesAt(matchedExpr).toList)
+          MIO.pure(
+            fields
+              .map { case (name, field) =>
+                import field.{Underlying as Field, value as fieldExpr}
+                Expr.quote {
+                  val value: Field = Expr.splice(fieldExpr)
+                  Expr.splice(Expr(name)) + "=" + value.toString
+                }
+              }
+              .reduceOption((a, b) => Expr.quote(Expr.splice(a) + ", " + Expr.splice(b)))
+              .getOrElse(Expr("<no fields>"))
+          )
+        }
+        .map(_.getOrElse(Expr("<no match>")))
+        .unsafe
+        .runSync
+        ._2
+        .fold(errors => Expr(s"<failed: ${errors.toList.map(_.getMessage).mkString(", ")}>"), identity)
+    }
+
+  def testSubtypesAreTheSameEachTime[A: Type]: Expr[Boolean] = {
+    def subtypes: List[??<:[A]] = Type.directChildrenList[A].toList.flatten.map(_._2)
+    Expr(subtypes.zip(subtypes).forall { case (first, second) => first.Underlying =:= second.Underlying })
+  }
+
   def testEnumMatchOnRuntime[A: Type](expr: Expr[A]): Expr[String] =
     Enum.parse[A].toOption.fold(Expr("<no enum>")) { enumm =>
       implicit val StringType: Type[String] = stringType

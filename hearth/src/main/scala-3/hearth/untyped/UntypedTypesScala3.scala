@@ -393,6 +393,19 @@ trait UntypedTypesScala3 extends UntypedTypes { this: MacroCommonsScala3 =>
       if result =:= instanceTpe then None else Some(result)
     }
 
+    override private[hearth] def mentionsTypeParamOfWildcard(tpe: UntypedType): Boolean = tpe match {
+      case AppliedType(constructor, args) => (constructor :: args).exists(mentionsTypeParamOfWildcard)
+      case TypeBounds(low, high)          => mentionsTypeParamOfWildcard(low) || mentionsTypeParamOfWildcard(high)
+      case AndType(left, right)           => mentionsTypeParamOfWildcard(left) || mentionsTypeParamOfWildcard(right)
+      case OrType(left, right)            => mentionsTypeParamOfWildcard(left) || mentionsTypeParamOfWildcard(right)
+      case ref: TypeRef                   =>
+        ref.typeSymbol.isTypeParam && (ref.qualifier match {
+          case AppliedType(_, args) => args.exists { case _: TypeBounds => true; case _ => false }
+          case _                    => false
+        })
+      case _ => false
+    }
+
     override private[hearth] def byNameUnderlying(paramTpe: UntypedType): Option[UntypedType] = paramTpe match {
       case ByNameType(underlying) => Some(underlying)
       case _                      => None

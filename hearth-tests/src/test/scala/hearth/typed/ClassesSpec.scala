@@ -871,6 +871,15 @@ final class ClassesSpec extends MacroSuite {
           "hearth.examples.classesedge.Animal.Fish: Fish(nemo) / hearth.examples.classesedge.Animal.Fish: Fish(nemo)"
       }
 
+      test("for subtypes whose type parameters are not determined by the parent, with fields using them") {
+        import ClassesFixtures.{testEnumMatchOnFieldsRuntime, testSubtypesAreTheSameEachTime}
+        import examples.classesedge.{InvariantBox, WithUndetermined}
+        def fields(input: WithUndetermined[Int]) = testEnumMatchOnFieldsRuntime(input)
+        fields(WithUndetermined.Boxed(InvariantBox("a"), "b", List("c"))) ==>
+          "box=InvariantBox(a), value=b, values=List(c)"
+        testSubtypesAreTheSameEachTime[WithUndetermined[Int]] ==> true
+      }
+
       test("for subtypes whose type parameters are not the type arguments of the parent") {
         import examples.classesedge.{Indexed, IndexedByMap}
         def ints(input: Indexed[List[Int]]) = testEnumMatchOnRuntime(input)

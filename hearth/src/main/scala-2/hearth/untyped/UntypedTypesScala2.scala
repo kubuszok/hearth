@@ -70,8 +70,10 @@ trait UntypedTypesScala2 extends UntypedTypes { this: MacroCommonsScala2 =>
 
       /** Applies type arguments from supertype to subtype if there are any */
       def subtypeTypeOf(instanceTpe: UntypedType, subtypeSymbol: TypeSymbol): UntypedType = {
-        val sEta = subtypeSymbol.toType.etaExpand
-        val typeParams = sEta.typeParams.toSet
+        // Applied to its own type params, which are the same each time: `etaExpand` would create new ones, so the types
+        // mentioning a param that stays undetermined could not be compared.
+        val typeParams = subtypeSymbol.typeParams.toSet
+        val subtype = appliedType(subtypeSymbol.toType.typeConstructor, subtypeSymbol.typeParams.map(_.asType.toType))
 
         // What the type params are when `inSubtype`, a type mentioning them, is `actual`, e.g. that `X` is `Int` when
         // `List[X]` is `List[Int]`.
@@ -95,7 +97,7 @@ trait UntypedTypesScala2 extends UntypedTypes { this: MacroCommonsScala2 =>
             found.updated(param.typeSymbol, actual)
           case _ => found
         }
-        val inferred = sEta
+        val inferred = subtype
           .baseType(instanceTpe.typeSymbol)
           .typeArgs
           // dealiased: an alias' type arguments need not line up with the parent's type parameters
@@ -107,7 +109,7 @@ trait UntypedTypesScala2 extends UntypedTypes { this: MacroCommonsScala2 =>
         throughModulePaths(
           throughInstancePrefix(
             instanceTpe,
-            sEta.finalResultType.substituteTypes(inferred.keys.toList, inferred.values.toList)
+            subtype.substituteTypes(inferred.keys.toList, inferred.values.toList)
           )
         )
       }

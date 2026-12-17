@@ -1138,6 +1138,12 @@ trait Methods { this: MacroCommons =>
           // an opaque type's representation, called outside the opaque scope.
           try Right(built.asTyped[Returned])
           catch {
+            // Called on a variable `box: Box[?]`, the compiler says that the result is `List[box.X]`, not the
+            // `List[Box[?]#X]` known before there was a variable.
+            case scala.util.control.NonFatal(_)
+                if UntypedType.mentionsTypeParamOfWildcard(UntypedType.fromTyped[Returned]) =>
+              def cast[B: Type](result: Expr[Any]): Expr[B] = Expr.quote(Expr.splice(result).asInstanceOf[B])
+              Right(cast[Returned](built.asTyped[Any](using Type.of[Any])))
             case scala.util.control.NonFatal(error) =>
               Left(
                 s"The call of ${asUntyped.name} does not have the expected type ${Type.prettyPrint[Returned]}: " +
