@@ -170,7 +170,7 @@ object WithUndetermined {
       value: X,
       values: List[X],
       bounded: InvariantBox[? <: X],
-      both: InvariantBox[X with Serializable]
+      both: InvariantBox[X & Serializable]
   ) extends WithUndetermined[Int]
 }
 
