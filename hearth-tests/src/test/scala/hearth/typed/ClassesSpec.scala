@@ -873,12 +873,21 @@ final class ClassesSpec extends MacroSuite {
 
       test("for subtypes whose type parameters are not determined by the parent, with fields using them") {
         import ClassesFixtures.{testEnumMatchOnFieldsRuntime, testSubtypesAreTheSameEachTime}
-        import examples.classesedge.{InvariantBox, WithUndetermined}
+        import examples.classesedge.{InvariantBox, PartlyDetermined, WithUndetermined}
         def fields(input: WithUndetermined[Int]) = testEnumMatchOnFieldsRuntime(input)
         fields(
-          WithUndetermined.Boxed[String](InvariantBox("a"), "b", List("c"), InvariantBox("d"), InvariantBox("e"))
+          WithUndetermined.Boxed[String](
+            InvariantBox("a"),
+            "b",
+            List("c"),
+            InvariantBox("d"),
+            InvariantBox("e")
+          )
         ) ==>
           "box=InvariantBox(a), value=b, values=List(c), bounded=InvariantBox(d), both=InvariantBox(e)"
+        def pair(input: PartlyDetermined[Int]) = testEnumMatchOnFieldsRuntime(input)
+        pair(PartlyDetermined.Pair[String, Int](InvariantBox("a"), InvariantBox(1))) ==>
+          "unknown=InvariantBox(a), known=InvariantBox(1)"
         testSubtypesAreTheSameEachTime[WithUndetermined[Int]] ==> true
       }
 

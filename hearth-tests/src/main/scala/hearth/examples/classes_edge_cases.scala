@@ -174,6 +174,11 @@ object WithUndetermined {
   ) extends WithUndetermined[Int]
 }
 
+sealed trait PartlyDetermined[A]
+object PartlyDetermined {
+  final case class Pair[X, A](unknown: InvariantBox[? <: X], known: InvariantBox[A]) extends PartlyDetermined[A]
+}
+
 sealed trait NestedUndetermined[A]
 object NestedUndetermined {
   final case class Direct[A](value: A) extends NestedUndetermined[A]
