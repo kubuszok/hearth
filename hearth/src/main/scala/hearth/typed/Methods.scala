@@ -1194,6 +1194,11 @@ trait Methods { this: MacroCommons =>
     *
     * Useful when we only want to enumerate members (e.g. all case fields) without filtering out the non-public ones.
     *
+    * Do not put the expressions built for such members into the generated code, e.g. the values that
+    * [[CaseClass.caseFieldValuesAt]] returns for a `private val` field: they get around the member's visibility
+    * (through a synthetic public accessor on Scala 2, by selecting the private member on Scala 3), so the generated code
+    * would read what handwritten code at the same place could not. It compiles today, but nothing guarantees it will.
+    *
     * @since 0.4.0
     */
   case object Anywhere extends Accessible
