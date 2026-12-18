@@ -884,10 +884,7 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
       */
     private[hearth] def withoutStackTrace(reason: String): String = {
       val lines = reason.linesIterator.map(_.trim).filter(_.nonEmpty).toList
-      val fromFailure = lines.dropWhile(line => !candidateMacroFailureMarkers.exists(line.contains)) match {
-        case Nil      => lines
-        case starting => starting
-      }
+      val fromFailure = lines.dropWhile(line => !candidateMacroFailureMarkers.exists(line.contains))
       val message = fromFailure.drop(1).takeWhile(line => !line.startsWith("at "))
       // A message can be long - e.g. one embedding the generated code - so only its beginning is kept.
       (fromFailure.take(1) ++ message.take(10)).mkString(" ")
