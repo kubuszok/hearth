@@ -13,6 +13,23 @@ final class DataValuesSpec extends MacroSuite {
 
   group("Data constructors and accessors") {
 
+    test("asFiniteDuration reads a string in the format of scala.concurrent.duration.Duration") {
+      import scala.concurrent.duration.*
+      Data("30s").asFiniteDuration ==> Some(30.seconds)
+      Data("500 millis").asFiniteDuration ==> Some(500.millis)
+      Data("1.5s").asFiniteDuration ==> Some(1500.millis)
+      Data("2 minutes").asFiniteDuration ==> Some(2.minutes)
+      // as `-Xmacro-settings:mylib.timeout=1m` arrives in `Environment.typedSettings`
+      Data.parseString("1m").toOption.flatMap(_.asFiniteDuration) ==> Some(1.minute)
+    }
+
+    test("asFiniteDuration is None for a number without a unit, an infinite duration and anything else") {
+      Data(30).asFiniteDuration ==> None
+      Data("30").asFiniteDuration ==> None
+      Data("Inf").asFiniteDuration ==> None
+      Data("soon").asFiniteDuration ==> None
+    }
+
     test("apply() should create a null Data whose only matching accessor is asNull") {
       val d = Data()
       d.asNull ==> Some(())

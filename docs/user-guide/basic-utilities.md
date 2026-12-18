@@ -5242,6 +5242,10 @@ Values are parsed like Scala literals: `42` is an `Int` (one too large for `Int`
 `1.5d` a `Double`, `1.5f` a `Float`, `true`/`false` a `Boolean` and `"text"` a `String` - anything else is kept as a
 `String`.
 
+A duration, e.g. `-Xmacro-settings:myMacro.timeout=30s`, is such a `String`: `asFiniteDuration` (since 0.4.7) reads it
+in the format of `scala.concurrent.duration.Duration` (`30s`, `500 millis`, `1.5s`, `2 minutes`, `1h`, ...). A number
+without a unit is an `Int`, so it has no duration: decide which unit it means, if you accept it at all.
+
 ### Reporting
 
 Report messages to the user during compilation:

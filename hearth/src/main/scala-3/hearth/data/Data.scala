@@ -76,6 +76,19 @@ object Data extends DataCommons { self =>
     def asMap: Option[Map[String, Data]] = fold(None, onInt = _ => None, onLong = _ => None, onFloat = _ => None, onDouble = _ => None, onBoolean = _ => None, onString = _ => None, onList = _ => None, onMap = Some(_))
     // format: on
 
+    /** The value as a duration, if it is a string in the format that `scala.concurrent.duration.Duration` parses
+      * (`"30s"`, `"500 millis"`, `"1.5s"`, `"2 minutes"`, `"1h"`, ...) and the duration is finite - e.g. a
+      * `-Xmacro-settings:mylib.timeout=30s` read from `Environment.typedSettings`. A number without a unit is `None`.
+      *
+      * @since 0.4.7
+      */
+    def asFiniteDuration: Option[scala.concurrent.duration.FiniteDuration] =
+      asString.flatMap { string =>
+        scala.util.Try(scala.concurrent.duration.Duration(string)).toOption.collect {
+          case finite: scala.concurrent.duration.FiniteDuration => finite
+        }
+      }
+
     // format: off
     def updateAsInt(f: Int => Int): Data = asInt.fold(data)(a => Data(f(a)))
     def updateAsLong(f: Long => Long): Data = asLong.fold(data)(a => Data(f(a)))
