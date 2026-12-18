@@ -21,6 +21,9 @@ Tests use the following naming structure:
     - `DestructuredExpr` utilities -> `hearth.typed.DestructuredExprsSpec` (cross-platform) and `hearth.typed.DestructuredExprsScala3Spec` (context functions)
     - `ExprCodec.derived` utilities -> `hearth.typed.ExprCodecSpec` (cross-platform round-trip tests)
     - Annotation type matching and destructuring -> `hearth.typed.MethodsSpec` (`testAnnotationDestructuring` fixture)
+    - `Annotations.parse` -> `hearth.typed.AnnotationsSpec` (cross-platform), `AnnotationsScala3Spec`, `AnnotationsScala2Spec`
+      and `AnnotationsScala2NextLtsSpec` (behaviors that differ by compiler, see
+      [Annotation trees by compiler version](annotation-trees-by-compiler-version.md))
 
  - `hearth.typed.MethodsSpec` has several fixture functions for different aspects of the Method API:
 

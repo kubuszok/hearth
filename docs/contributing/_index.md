@@ -55,6 +55,14 @@ unique names.
 
 [Scala 2 Synthetic Names Catalog](scala2-synthetic-names-catalog.md).
 
+### Annotation trees by compiler version
+
+How Scala 3, Scala 2.13.16 and Scala 2.13.17+ represent omitted, named and vararg arguments of annotations (and which
+of them they lose). Relevant for `Annotations.parse` and for tests of annotation arguments, which cannot assert the
+same thing on every compiler.
+
+[Annotation trees by compiler version](annotation-trees-by-compiler-version.md).
+
 
 ## Instructions for fixing bugs and compilation errors
 
