@@ -445,6 +445,22 @@ final class ExprsSpec extends MacroSuite {
           )
         }
 
+        test("should evaluate a constant val of a module compiled together with the macro expansion") {
+          testSemiEval(SemiEvalSameModule.pattern) <==> Data.map(
+            "status" -> Data("success"),
+            "value" -> Data("^(cat)[a-z]{3}$"),
+            "class" -> Data("java.lang.String")
+          )
+        }
+
+        test("should evaluate ValueOf of a constant val of a module compiled together with the macro expansion") {
+          testSemiEval(implicitly[ValueOf[SemiEvalSameModule.pattern.type]].value) <==> Data.map(
+            "status" -> Data("success"),
+            "value" -> Data("^(cat)[a-z]{3}$"),
+            "class" -> Data("java.lang.String")
+          )
+        }
+
         test("should refuse a lambda whose body it cannot evaluate when the function is applied") {
           testSemiEval((s: String) => s match { case "x" => "X"; case other => other }) <==> Data.map(
             "status" -> Data("failure"),
@@ -1473,4 +1489,5 @@ final class ExprsSpec extends MacroSuite {
 
 object SemiEvalSameModule {
   val answer: Int = 42
+  final val pattern = "^(cat)[a-z]{3}$"
 }

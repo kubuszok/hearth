@@ -1101,7 +1101,9 @@ It cannot handle:
 - **`var`s** — the value read at compile time is not the value the `var` would have at runtime
 - **Members of the module being compiled** — classes and objects compiled together with the code expanding the macro
   are refused, even when an earlier incremental compilation left their class files behind, so that a clean and an
-  incremental build give the same result
+  incremental build give the same result. The exception is a `final val` without a type ascription
+  (`final val pattern = "^[a-z]+$"`): its type is a literal type, so its value is taken from the type, both for
+  `Module.pattern` and for `ValueOf[Module.pattern.type]` (e.g. summoned by a type class instance for a literal type)
 
 When evaluation fails, it returns `Left` with all the reasons (a `NonEmptyVector[String]`).
 

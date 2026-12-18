@@ -437,6 +437,11 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
           }
         }
         term match {
+          // A `final val` without a type ascription has a constant type, so its value is known without loading its
+          // owner - which may be compiled together with the macro expansion. Scala 2 inlines such references as
+          // literals, Scala 3 keeps the reference.
+          case ref: Ref if constantOfStableReference(ref.tpe).isDefined =>
+            return Right(constantOfStableReference(ref.tpe).get)
           case ref: Ref =>
             refusalOf(ref.symbol) match {
               case Some(error) => return Left(NonEmptyVector.one(error))
@@ -796,8 +801,10 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
         tpe.baseType(valueOfSymbol) match {
           case AppliedType(_, List(arg)) =>
             arg.dealias match {
-              case ConstantType(constant) => Some(extractConstant(constant))
-              case dealiased              =>
+              case ConstantType(constant)                                      => Some(extractConstant(constant))
+              case dealiased if constantOfStableReference(dealiased).isDefined =>
+                constantOfStableReference(dealiased)
+              case dealiased =>
                 val termSym = dealiased.termSymbol
                 val moduleSym =
                   if !termSym.isNoSymbol && termSym.flags.is(Flags.Module) then termSym
@@ -811,6 +818,16 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
             }
           case _ => None
         }
+
+      /** The constant of `obj.finalVal.type` (a reference to a `final val` whose type is a literal type). */
+      private def constantOfStableReference(tpe: TypeRepr): Option[Any] = tpe match {
+        case ref: TermRef if !ref.termSymbol.flags.is(Flags.Mutable) =>
+          ref.widenTermRefByName match {
+            case ConstantType(constant) => Some(extractConstant(constant))
+            case _                      => None
+          }
+        case _ => None
+      }
 
       private object ValueOfExpr {
         def unapply(term: Term): Option[Any] = valueOfValue(term.tpe)
