@@ -425,6 +425,17 @@ final class EnclosuresSpec extends MacroSuite {
         ValueNest.valueType <==> "java.lang.String"
       }
 
+      test("works inside a transparent inline macro held by a value without a type ascription (compileErrors)") {
+        val errors = compileErrors("hearth.EnclosuresFixtures.testInnermostEnclosureAsError")
+        assert(errors.contains("innermost enclosure: value errors"), errors)
+      }
+
+      test("skips the owner of the statements of a class body") {
+        EnclosuresFixtures.testEnclosingScope <==> Data.list(
+          Data.map("kind" -> Data("class"), "name" -> Data("EnclosuresSpec"))
+        )
+      }
+
       test("works for a val, lazy val and def without a type ascription holding the macro call") {
         ValueNest.untypedValueChain <==> Data.list(
           Data.map("kind" -> Data("value"), "name" -> Data("untypedValueChain")),

@@ -724,8 +724,9 @@ trait Environments extends EnvironmentCrossQuotesSupport { env: MacroCommons =>
 
     /** An enclosing `val`/`var`/`lazy val`.
       *
-      * On Scala 2, for a value without a type ascription whose right-hand side contains the macro call, [[tpe]] is
-      * `Any`: its type is being inferred while the macro expands.
+      * For a value without a type ascription whose right-hand side contains the macro call, [[tpe]] is `Any` when its
+      * type is being inferred while the macro expands: on Scala 2 always, on Scala 3 for a transparent inline macro
+      * (e.g. munit's `compileErrors`).
       *
       * @since 0.4.0
       */

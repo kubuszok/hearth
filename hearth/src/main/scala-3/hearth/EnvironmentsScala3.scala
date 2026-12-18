@@ -90,8 +90,21 @@ trait EnvironmentsScala3 extends Environments { this: MacroCommonsScala3 =>
       // synthetic anonymous functions / by-name wrappers
       n.startsWith("$anonfun") || n.contains("$anon") ||
       // macro-expansion synthetic method wrappers (the `inline def` expansion glue)
-      (symbol.isDefDef && symbol.flags.is(Flags.Synthetic) && symbol.flags.is(Flags.Macro))
+      (symbol.isDefDef && symbol.flags.is(Flags.Synthetic) && symbol.flags.is(Flags.Macro)) ||
+      // the owner of the statements in a class body (`<local ClassName>`)
+      symbol.isLocalDummy
     }
+
+    // A transparent inline macro (e.g. munit's `compileErrors`) expands while the type of a value without a type
+    // ascription holding it is being inferred: reading that type is a cyclic reference, so the value gets `Any`, as on
+    // Scala 2. The compiler's exception is matched by name, its class is not on the macro's classpath.
+    // The type is computed only when it is used, so it is wrapped as an existential in the `try`.
+    def valueTypeOf(symbol: Symbol): ?? =
+      try UntypedType.as_??(symbol.termRef.widen)
+      catch {
+        case e: Throwable if e.getClass.getName == "dotty.tools.dotc.core.CyclicReference" =>
+          UntypedType.as_??(TypeRepr.of[Any])
+      }
 
     def toEnclosure(symbol: Symbol): Option[Enclosure] =
       if symbol.isNoSymbol || isHiddenOwner(symbol) then None
@@ -143,8 +156,7 @@ trait EnvironmentsScala3 extends Environments { this: MacroCommonsScala3 =>
           }
         }
       } else if symbol.isValDef then {
-        val tpe = symbol.termRef.widen
-        Some(Enclosure.Value(decodedName(symbol), Some(symbol.fullName), positionOf(symbol), UntypedType.as_??(tpe)))
+        Some(Enclosure.Value(decodedName(symbol), Some(symbol.fullName), positionOf(symbol), valueTypeOf(symbol)))
       } else if symbol.isDefDef then
       // Result type is intentionally None: a non-experimental, cross-platform-consistent way to read a def's result
       // type from an owner Symbol alone is not available on Scala 3 (`Symbol.info` is @experimental), so we keep the

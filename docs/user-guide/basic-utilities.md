@@ -5026,7 +5026,8 @@ The variants carry more information:
 
 `members` are the methods and values of the class/object (declared, inherited, and coming from a self-type
 `this: Other =>`) as [`Method`s](#method), and `thisRef` is the receiver to call them on: the `object` itself, or
-`this` of the class. Synthetic definitions (lambdas, macro-expansion wrappers, etc.) are skipped, so the chain is
+`this` of the class. Synthetic definitions (lambdas, macro-expansion wrappers, the owner of the statements of a class
+body, etc.) are skipped, so the chain is
 the same on Scala 2 and Scala 3, with some limitations:
 
  - only the **closest** enclosing class has a `thisRef` - a `this` of an outer class cannot be referred to
@@ -5036,7 +5037,9 @@ the same on Scala 2 and Scala 3, with some limitations:
    the macro inside it is being expanded, so the list is always empty there
  - on **Scala 2**, a `val`/`lazy val` without a type ascription whose right-hand side contains the macro call is being
    typed during the expansion, so its `Enclosure.Value.tpe` is `Any`, and it is not among the enclosing class's
-   `members` (see [members wired from each other](#members-wired-from-each-other-scala-2))
+   `members` (see [members wired from each other](#members-wired-from-each-other-scala-2)). On **Scala 3** the same
+   happens inside a transparent inline macro, e.g. munit's `compileErrors` in `val errors = compileErrors(...)`: the
+   `Enclosure.Value.tpe` of `errors` is `Any`
  - `Enclosure.Package`s are not listed the same way on Scala 2 and Scala 3 (e.g. how package segments are split
    into enclosures), so don't rely on them being identical between versions
 

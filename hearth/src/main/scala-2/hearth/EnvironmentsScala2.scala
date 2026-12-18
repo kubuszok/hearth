@@ -99,7 +99,9 @@ trait EnvironmentsScala2 extends Environments { this: MacroCommonsScala2 =>
       n == "<root>" || n == "<empty>" || n == "<none>" ||
       n.startsWith("$anonfun") || n.contains("$anon") ||
       // synthetic accessor/macro glue methods
-      (symbol.isMethod && symbol.isSynthetic)
+      (symbol.isMethod && symbol.isSynthetic) ||
+      // the owner of the statements in a class body (`<local ClassName>`)
+      symbol.asInstanceOf[scala.reflect.internal.Symbols#Symbol].isLocalDummy
     }
 
     def toEnclosure(symbol: Symbol): Option[Enclosure] =

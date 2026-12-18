@@ -267,4 +267,10 @@ trait EnclosuresFixturesImpl { this: MacroCommons =>
       case Left(errors)      => Environment.reportErrorAndAbort(errors.toString)
     }
   }
+
+  /** Fails with the innermost enclosure, to be read from `compileErrors`. */
+  def testInnermostEnclosureAsError: Expr[Data] = {
+    val innermost = enclosingScope.head
+    Environment.reportErrorAndAbort(s"innermost enclosure: ${innermost.kind} ${innermost.name}")
+  }
 }
