@@ -12,6 +12,10 @@ final private class SummoningFixtures(val c: blackbox.Context) extends MacroComm
 
   def testSummoningReasonTextImpl[A: c.WeakTypeTag]: c.Expr[String] = testSummoningReasonText[A]
 
+  def testCandidateMacroFailureImpl[A: c.WeakTypeTag]: c.Expr[String] = testCandidateMacroFailure[A]
+
+  def testCandidateMacroFailureOfImpl(reason: c.Expr[String]): c.Expr[String] = testCandidateMacroFailureOf(reason)
+
   def testSummonImplicitWith1Impl[A: c.WeakTypeTag, G1: c.WeakTypeTag]: c.Expr[Data] = testSummonImplicitWith1[A, G1]
 
   def testSummonImplicitWith2Impl[A: c.WeakTypeTag, G1: c.WeakTypeTag, G2: c.WeakTypeTag]: c.Expr[Data] =
@@ -54,6 +58,10 @@ object SummoningFixtures {
   def testSummoningReason[A]: Data = macro SummoningFixtures.testSummoningReasonImpl[A]
 
   def testSummoningReasonText[A]: String = macro SummoningFixtures.testSummoningReasonTextImpl[A]
+
+  def testCandidateMacroFailure[A]: String = macro SummoningFixtures.testCandidateMacroFailureImpl[A]
+
+  def testCandidateMacroFailureOf(reason: String): String = macro SummoningFixtures.testCandidateMacroFailureOfImpl
 
   def testSummonImplicitWith1[A, G1]: Data = macro SummoningFixtures.testSummonImplicitWith1Impl[A, G1]
 

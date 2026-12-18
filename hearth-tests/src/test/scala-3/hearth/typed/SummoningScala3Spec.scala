@@ -28,6 +28,15 @@ final class SummoningScala3Spec extends MacroSuite {
     }
   }
 
+  group("SummoningResult.candidateMacroFailure (Scala 3)") {
+    import SummoningFixtures.*
+
+    test("is the exception that the candidate's macro threw, with its message") {
+      testCandidateMacroFailure[Crashing[Int]] <==>
+        "Exception occurred while executing macro expansion. java.lang.IllegalStateException: the candidate's macro crashed"
+    }
+  }
+
   group("Expr.summonImplicitWith (Scala 3)") {
     import SummoningFixtures.*
 

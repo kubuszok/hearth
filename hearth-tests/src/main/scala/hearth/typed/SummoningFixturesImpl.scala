@@ -20,6 +20,13 @@ trait SummoningFixturesImpl { this: MacroCommons =>
   def testSummoningReasonText[A: Type]: Expr[String] =
     Expr(Expr.summonImplicit[A].reason.getOrElse("<none>"))
 
+  def testCandidateMacroFailure[A: Type]: Expr[String] =
+    Expr(Expr.summonImplicit[A].candidateMacroFailure.getOrElse("<none>"))
+
+  /** How the explanation `reason` of a search whose candidate's macro threw is shortened. */
+  def testCandidateMacroFailureOf(reason: Expr[String]): Expr[String] =
+    Expr(SummoningResult.withoutStackTrace(Expr.unapply(reason).getOrElse(Environment.reportErrorAndAbort("literal"))))
+
   def testSummonImplicitWith1[A: Type, G1: Type]: Expr[Data] =
     describe(Expr.summonImplicitWith[A](List(Type[G1].as_??)))
 

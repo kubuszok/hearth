@@ -34,6 +34,33 @@ final class SummoningSpec extends MacroSuite {
     }
   }
 
+  group("SummoningResult.candidateMacroFailure") {
+    import SummoningFixtures.*
+
+    test("is empty when the search did not fail because a candidate's macro threw") {
+      testCandidateMacroFailure[Encoder[Item]] <==> "<none>"
+      testCandidateMacroFailure[Encoder[Int]] <==> "<none>"
+    }
+
+    test("keeps the exception and its message, without the stack trace") {
+      testCandidateMacroFailureOf(
+        "Exception occurred while executing macro expansion.\njava.lang.IllegalStateException: boom\n\tat example.Macros$.impl(Macros.scala:14)\n\tat example.Macros$.inline$impl(Macros.scala:10)\n"
+      ) <==> "Exception occurred while executing macro expansion. java.lang.IllegalStateException: boom"
+    }
+
+    test("keeps a message of several lines") {
+      testCandidateMacroFailureOf(
+        "Exception occurred while executing macro expansion.\njava.lang.RuntimeException: first line\nsecond line\n\tat example.Macros$.impl(Macros.scala:1)\n"
+      ) <==> "Exception occurred while executing macro expansion. java.lang.RuntimeException: first line second line"
+    }
+
+    test("starts at the failure of a Scala 2 explanation, and skips what precedes it") {
+      testCandidateMacroFailureOf(
+        "Some context\nexception during macro expansion:\njava.lang.IllegalStateException: boom\n\tat example.Macros$.impl(Macros.scala:14)\n"
+      ) <==> "exception during macro expansion: java.lang.IllegalStateException: boom"
+    }
+  }
+
   group("Expr.summonImplicitWith") {
     import SummoningFixtures.*
 

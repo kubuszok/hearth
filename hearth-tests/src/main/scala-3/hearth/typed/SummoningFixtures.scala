@@ -17,6 +17,14 @@ object SummoningFixtures {
   private def testSummoningReasonTextImpl[A: Type](using q: Quotes): Expr[String] =
     new SummoningFixtures(q).testSummoningReasonText[A]
 
+  inline def testCandidateMacroFailure[A]: String = ${ testCandidateMacroFailureImpl[A] }
+  private def testCandidateMacroFailureImpl[A: Type](using q: Quotes): Expr[String] =
+    new SummoningFixtures(q).testCandidateMacroFailure[A]
+
+  inline def testCandidateMacroFailureOf(inline reason: String): String = ${ testCandidateMacroFailureOfImpl('reason) }
+  private def testCandidateMacroFailureOfImpl(reason: Expr[String])(using q: Quotes): Expr[String] =
+    new SummoningFixtures(q).testCandidateMacroFailureOf(reason)
+
   inline def testSummonImplicitWith1[A, G1]: Data = ${ testSummonImplicitWith1Impl[A, G1] }
   private def testSummonImplicitWith1Impl[A: Type, G1: Type](using q: Quotes): Expr[Data] =
     new SummoningFixtures(q).testSummonImplicitWith1[A, G1]

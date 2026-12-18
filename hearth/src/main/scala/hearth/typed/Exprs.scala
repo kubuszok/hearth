@@ -804,6 +804,15 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
       */
     final def isCandidateMacroFailure: Boolean = reason.exists(SummoningResult.isCandidateMacroFailure)
 
+    /** When [[isCandidateMacroFailure]]: the exception that the candidate's macro threw and its message, without the
+      * stack trace, e.g. `"Exception occurred while executing macro expansion. java.lang.IllegalStateException: boom"`
+      *   - short enough for an error message of the macro deriving `A`.
+      *
+      * @since 0.4.7
+      */
+    final def candidateMacroFailure: Option[String] =
+      reason.filter(SummoningResult.isCandidateMacroFailure).map(SummoningResult.withoutStackTrace)
+
     final def isDefined: Boolean = this match {
       case SummoningResult.Found(_) => true
       case _                        => false
@@ -870,6 +879,19 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
     )
     private[hearth] def isCandidateMacroFailure(reason: String): Boolean =
       candidateMacroFailureMarkers.exists(reason.contains)
+
+    /** The lines of `reason` from the one mentioning the macro's failure, up to the stack trace, joined into one line.
+      */
+    private[hearth] def withoutStackTrace(reason: String): String = {
+      val lines = reason.linesIterator.map(_.trim).filter(_.nonEmpty).toList
+      val fromFailure = lines.dropWhile(line => !candidateMacroFailureMarkers.exists(line.contains)) match {
+        case Nil      => lines
+        case starting => starting
+      }
+      val message = fromFailure.drop(1).takeWhile(line => !line.startsWith("at "))
+      // A message can be long - e.g. one embedding the generated code - so only its beginning is kept.
+      (fromFailure.take(1) ++ message.take(10)).mkString(" ")
+    }
   }
 
   /** An instance found by [[ExprModule.summonImplicitWith]]: which of the offered givens it uses, and how to build it
