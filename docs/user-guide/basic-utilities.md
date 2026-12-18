@@ -527,6 +527,7 @@ Return `Some(expr)` to override the printing for that type, or `None` to use the
 | `Type.isUnionType[MyType]`           | `Type[MyType].isUnionType`           | `true` for union types (`A \| B`, Scala 3 only; always `false` on 2)    |
 | `Type.isTuple[(Int, String)]`        | `Type[(Int, String)].isTuple`        | `true` for tuples (`TupleN`; on Scala 3 also `*:`-based ones)           |
 | `Type.isNamedTuple[MyType]`          | `Type[MyType].isNamedTuple`          | `true` for named tuples (Scala 3.7+ only; always `false` otherwise)     |
+| `Type.isProperType[A]`               | `Type[A].isProperType`               | `false` for type constructors (`List`, `F[_]`), wildcards (0.4.7+)      |
 | `Type.isFunction[MyType]`            | `Type[MyType].isFunction`            | `true` for `FunctionN` types, also classes extending them (since 0.4.4) |
 | `Type.isContextFunction[MyType]`     | `Type[MyType].isContextFunction`     | `true` for `A ?=> B` (Scala 3 only; always `false` on 2) (since 0.4.4)  |
 | `Type.isPolyFunction[MyType]`        | `Type[MyType].isPolyFunction`        | `true` for `[A] => A => B` (Scala 3 only; always `false` on 2) (0.4.6)  |
@@ -952,14 +953,15 @@ searching `Encoder[Page[Item]]` does not stop `Page.enc[A](implicit a: Encoder[A
 **Why a search failed** (since 0.4.6): `SummoningResult.reason: Option[String]` is the compiler's explanation of a
 failed search (`None` for `Found`), and `isCandidateMacroFailure` tells whether it failed because the macro of a
 candidate threw an exception during its expansion. A derivation should then fail with the `reason` instead of deriving
-the type some other way, which would silently change the result:
+the type some other way, which would silently change the result. `candidateMacroFailure` (since 0.4.7) is then the exception that macro threw and its
+message, without the stack trace that `reason` includes:
 
 !!! example "Failing on a crashed candidate instead of deriving the type"
 
     ```scala
     Expr.summonImplicit[Encoder[A]] match {
       case SummoningResult.Found(instance)              => instance
-      case failure if failure.isCandidateMacroFailure => Environment.reportErrorAndAbort(failure.reason.get)
+      case failure if failure.isCandidateMacroFailure => Environment.reportErrorAndAbort(failure.candidateMacroFailure.get)
       case _                                            => deriveEncoder[A]
     }
     ```
