@@ -370,6 +370,19 @@ trait ExprsFixturesImpl { this: MacroCommons =>
     Expr.quote(Data(Expr.splice(result)))
   }
 
+  /** A lambda reading `count` cached lazy vals: it captures their holder objects, and must stay serializable. */
+  def testLazyValHoldersInLambda(count: Int): Expr[() => Int] = {
+    implicit val intType: Type[Int] = IntType
+    implicit val fnType: Type[() => Int] = Type.of[() => Int]
+    var cache = ValDefsCache.empty
+    (0 until count).foreach { i =>
+      cache = ValDefBuilder.ofLazy[Int](s"lazy$i").buildCachedWith(cache, s"lazy$i")(_ => Expr(i))
+    }
+    val lazyVals = (0 until count).flatMap(i => cache.get0Ary[Int](s"lazy$i"))
+    val sum = lazyVals.foldLeft(Expr(0))((acc, lazyVal) => Expr.quote(Expr.splice(acc) + Expr.splice(lazyVal)))
+    cache.toValDefs.use(_ => Expr.quote(() => Expr.splice(sum)))
+  }
+
   /** `count` cached `lazy val`s - every 7th reads the previous one - read by one cached `def`. Over `count` of 254, the
     * `def` could not have been compiled, if the `lazy val`s were passed to it as parameters.
     */

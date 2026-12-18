@@ -1998,8 +1998,17 @@ trait ExprsScala2 extends Exprs { this: MacroCommonsScala2 =>
             }
           }
           val rewritten = segments.zip(holders).flatMap { case (segment, segmentHolders) =>
-            val holderDefs: List[Tree] = segmentHolders.map { case (holder, group) =>
-              q"object $holder { ..${group.map(valDef => replaceReferences.transform(valDef))} }"
+            // A final class and a lazy val with its instance, not an object: a local object's accessor is a method of
+            // the enclosing class, so a lambda reading it would capture that class's instance (which might not be
+            // serializable), while a lazy val is captured as a scala.runtime.LazyRef, as the moved lazy vals were.
+            // Serializable like those LazyRefs: a serializable lambda capturing the holder stays serializable.
+            val holderDefs: List[Tree] = segmentHolders.flatMap { case (holder, group) =>
+              val holderClass = TypeName(c.freshName(holder.decodedName.toString + "Class"))
+              val body = group.map(valDef => replaceReferences.transform(valDef))
+              List(
+                q"final class $holderClass extends _root_.java.io.Serializable { ..$body }",
+                q"lazy val $holder: $holderClass = new $holderClass"
+              )
             }
             // The holders go where the first moved `lazy val` of the segment was.
             val firstMoved = segment.indexWhere(isLazyVal)

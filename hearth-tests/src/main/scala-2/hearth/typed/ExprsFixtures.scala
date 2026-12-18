@@ -65,6 +65,7 @@ final private class ExprsFixtures(val c: blackbox.Context) extends MacroCommonsS
   def testLazyValHolders10Impl: c.Expr[Data] = testLazyValHolders(10)
   def testLazyValHolders40Impl: c.Expr[Data] = testLazyValHolders(40)
   def testLazyValHolders300Impl: c.Expr[Data] = testLazyValHolders(300)
+  def testLazyValHoldersInLambda40Impl: c.Expr[() => Int] = testLazyValHoldersInLambda(40)
   def testLambdaInsideValInsideQuotedLambdaImpl: c.Expr[Data] = testLambdaInsideValInsideQuotedLambda
   def testNestedValDefsInsideLambdaBuilderImpl: c.Expr[Data] = testNestedValDefsInsideLambdaBuilder
   def testValDefsInsideSpliceOfQuotedLambdaImpl: c.Expr[Data] = testValDefsInsideSpliceOfQuotedLambda
@@ -234,6 +235,7 @@ object ExprsFixtures {
   def testLazyValHolders10: Data = macro ExprsFixtures.testLazyValHolders10Impl
   def testLazyValHolders40: Data = macro ExprsFixtures.testLazyValHolders40Impl
   def testLazyValHolders300: Data = macro ExprsFixtures.testLazyValHolders300Impl
+  def testLazyValHoldersInLambda40: () => Int = macro ExprsFixtures.testLazyValHoldersInLambda40Impl
   def testLambdaInsideValInsideQuotedLambda: Data = macro ExprsFixtures.testLambdaInsideValInsideQuotedLambdaImpl
   def testNestedValDefsInsideLambdaBuilder: Data = macro ExprsFixtures.testNestedValDefsInsideLambdaBuilderImpl
   def testValDefsInsideSpliceOfQuotedLambda: Data = macro ExprsFixtures.testValDefsInsideSpliceOfQuotedLambdaImpl

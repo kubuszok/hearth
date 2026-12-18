@@ -197,6 +197,9 @@ object ExprsFixtures {
   private def testLazyValHolders40Impl(using q: Quotes): Expr[Data] = new ExprsFixtures(q).testLazyValHolders(40)
   inline def testLazyValHolders300: Data = ${ testLazyValHolders300Impl }
   private def testLazyValHolders300Impl(using q: Quotes): Expr[Data] = new ExprsFixtures(q).testLazyValHolders(300)
+  inline def testLazyValHoldersInLambda40: () => Int = ${ testLazyValHoldersInLambda40Impl }
+  private def testLazyValHoldersInLambda40Impl(using q: Quotes): Expr[() => Int] =
+    new ExprsFixtures(q).testLazyValHoldersInLambda(40)
   private def testValDefsCreateAndUseImpl(using q: Quotes): Expr[Data] = new ExprsFixtures(q).testValDefsCreateAndUse
 
   inline def testValDefsInsideQuotedLambda: Data = ${ testValDefsInsideQuotedLambdaImpl }

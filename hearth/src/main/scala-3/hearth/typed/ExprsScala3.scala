@@ -2176,7 +2176,8 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
         newModuleMethod.getParameterTypes()(4).getName == "scala.Function1"
 
       private def newModule(owner: Symbol, name: String, decls: Symbol => List[Symbol]): Symbol = {
-        val parents: List[TypeRepr] = List(TypeRepr.of[Object])
+        // Serializable like the scala.runtime.LazyRefs it replaces: a serializable lambda capturing it stays serializable.
+        val parents: List[TypeRepr] = List(TypeRepr.of[Object], TypeRepr.of[java.io.Serializable])
         val parentsFunction: scala.Function1[Symbol, List[TypeRepr]] = new scala.Function1[Symbol, List[TypeRepr]] {
           def apply(cls: Symbol): List[TypeRepr] = parents
         }
@@ -2188,7 +2189,7 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
 
       private def moduleDefs(module: Symbol, body: List[Statement]): List[Statement] = {
         val (valDef, classDef) = classDefModuleMethod
-          .invoke(quotes.reflect.ClassDef, module, List(TypeTree.of[Object]), body)
+          .invoke(quotes.reflect.ClassDef, module, List(TypeTree.of[Object], TypeTree.of[java.io.Serializable]), body)
           .asInstanceOf[(ValDef, ClassDef)]
         List(valDef, classDef)
       }
