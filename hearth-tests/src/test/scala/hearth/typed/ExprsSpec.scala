@@ -629,6 +629,72 @@ final class ExprsSpec extends MacroSuite {
       }
     }
 
+    group("lazy val holders: ValDefs.use moves the cached lazy vals of a scope to holder objects") {
+
+      // the sum of `count` cached lazy vals, as the fixture computes it: lazy_i = 2i, +1 on top of lazy_{i-1} for i = 7, 14, ...
+      def expected(count: Int, start: Int = 1000): Int = {
+        val lazyVals = (0 until count).foldLeft(Vector.empty[Int]) { (acc, i) =>
+          acc :+ (if (i % 7 == 0 && i > 0) acc(i - 1) + 1 else i * 2)
+        }
+        start + lazyVals.sum
+      }
+
+      test("below the threshold the lazy vals stay in the block") {
+        ExprsFixtures.testLazyValHolders10 ==> Data(expected(10))
+      }
+
+      test("above the threshold they work as before") {
+        ExprsFixtures.testLazyValHolders40 ==> Data(expected(40))
+      }
+
+      test("more than the 254 parameters of a JVM method, all of them read by one def") {
+        ExprsFixtures.testLazyValHolders300 ==> Data(expected(300))
+      }
+
+      test("strict vals between the lazy vals stay where they were, nothing is moved over them") {
+        def aroundStrictVals(count: Int): Int = {
+          val lazyVals = scala.collection.mutable.ArrayBuffer.empty[Int]
+          var latestStrict = Option.empty[Int]
+          (0 until count).foreach { i =>
+            if (i % 20 == 10) latestStrict = Some(lazyVals(i - 1) + 100)
+            lazyVals += (
+              if (i % 20 == 15 && latestStrict.isDefined) latestStrict.get + 1
+              else if (i % 7 == 0 && i > 0) lazyVals(i - 1) + 1
+              else i * 2
+            )
+          }
+          1000 + lazyVals.sum
+        }
+        ExprsFixtures.testLazyValHoldersAroundStrictVals40 ==> Data(aroundStrictVals(40))
+        ExprsFixtures.testLazyValHoldersAroundStrictVals300 ==> Data(aroundStrictVals(300))
+      }
+
+      test("a member of the enclosing class read by the moved lazy vals still refers to that class") {
+        class Owner {
+          val field = 7
+          def run: Data = ExprsFixtures.testLazyValHoldersReading40(this.field)
+          def runLocal: Data = ExprsFixtures.testLazyValHoldersReading40(field)
+        }
+        val expected = (0 until 40).map(_ + 7).sum
+        new Owner().run ==> Data(expected)
+        new Owner().runLocal ==> Data(expected)
+      }
+
+      test("the expansion works as a val, a def, a class member and an implicit def with a type parameter") {
+        val asVal = ExprsFixtures.testLazyValHolders300
+        def asDef = ExprsFixtures.testLazyValHolders40
+        object asObjectMember { val member: Data = ExprsFixtures.testLazyValHolders40 }
+        class AsClassMember { lazy val member: Data = ExprsFixtures.testLazyValHolders300 }
+        implicit def asImplicit[A]: Data = ExprsFixtures.testLazyValHolders40
+        asVal ==> Data(expected(300))
+        asDef ==> Data(expected(40))
+        asObjectMember.member ==> Data(expected(40))
+        new AsClassMember().member ==> Data(expected(300))
+        implicitly[Data] ==> Data(expected(40))
+        asImplicit[String] ==> Data(expected(40))
+      }
+    }
+
     group("type ValDefs") {
 
       test(

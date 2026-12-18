@@ -350,6 +350,79 @@ trait ExprsFixturesImpl { this: MacroCommons =>
     Expr.quote(Data(Expr.splice(result)))
   }
 
+  /** Every cached lazy val reads `member` (an expression which might refer to the enclosing class, like `this.field`),
+    * so moving the definitions to a holder object must not change what `member` means.
+    */
+  def testLazyValHoldersReading(count: Int, member: Expr[Int]): Expr[Data] = {
+    implicit val intType: Type[Int] = IntType
+    var cache = ValDefsCache.empty
+    (0 until count).foreach { i =>
+      cache = ValDefBuilder
+        .ofLazy[Int](s"lazy$i")
+        .buildCachedWith(cache, s"lazy$i")(_ => Expr.quote(Expr.splice(member) + Expr.splice(Expr(i))))
+    }
+    val lazyVals = (0 until count).flatMap(i => cache.get0Ary[Int](s"lazy$i"))
+    cache = ValDefBuilder.ofDef1[Int, Int]("sumAll", "k").buildCachedWith(cache, "sumAll") { case (_, k) =>
+      lazyVals.foldLeft(k)((sum, lazyVal) => Expr.quote(Expr.splice(sum) + Expr.splice(lazyVal)))
+    }
+    val sumAll = cache.get1Ary[Int, Int]("sumAll").get
+    val result = cache.toValDefs.use(_ => sumAll(Expr(0)))
+    Expr.quote(Data(Expr.splice(result)))
+  }
+
+  /** `count` cached `lazy val`s - every 7th reads the previous one - read by one cached `def`. Over `count` of 254, the
+    * `def` could not have been compiled, if the `lazy val`s were passed to it as parameters.
+    */
+  def testLazyValHolders(count: Int): Expr[Data] = {
+    implicit val intType: Type[Int] = IntType
+    var cache = ValDefsCache.empty
+    (0 until count).foreach { i =>
+      val previous = if (i % 7 == 0 && i > 0) cache.get0Ary[Int](s"lazy${i - 1}") else None
+      cache = ValDefBuilder
+        .ofLazy[Int](s"lazy$i")
+        .buildCachedWith(cache, s"lazy$i")(_ => previous.fold(Expr(i * 2))(p => Expr.quote(Expr.splice(p) + 1)))
+    }
+    val lazyVals = (0 until count).flatMap(i => cache.get0Ary[Int](s"lazy$i"))
+    cache = ValDefBuilder.ofDef1[Int, Int]("sumAll", "k").buildCachedWith(cache, "sumAll") { case (_, k) =>
+      lazyVals.foldLeft(k)((sum, lazyVal) => Expr.quote(Expr.splice(sum) + Expr.splice(lazyVal)))
+    }
+    val sumAll = cache.get1Ary[Int, Int]("sumAll").get
+    val result = cache.toValDefs.use(_ => sumAll(Expr(1000)))
+    Expr.quote(Data(Expr.splice(result)))
+  }
+
+  /** Like [[testLazyValHolders]], but with a strict `val` after every 20 `lazy val`s, which reads the previous one, and
+    * the 16th `lazy val` after it reads that `val` - the holders must not be moved over them.
+    */
+  def testLazyValHoldersAroundStrictVals(count: Int): Expr[Data] = {
+    implicit val intType: Type[Int] = IntType
+    var cache = ValDefsCache.empty
+    var latestStrict = Option.empty[Expr[Int]]
+    (0 until count).foreach { i =>
+      if (i % 20 == 10) {
+        val previous = cache.get0Ary[Int](s"lazy${i - 1}").get
+        cache = ValDefBuilder
+          .ofVal[Int](s"strict$i")
+          .buildCachedWith(cache, s"strict$i")(_ => Expr.quote(Expr.splice(previous) + 100))
+        latestStrict = cache.get0Ary[Int](s"strict$i")
+      }
+      val previous = if (i % 7 == 0 && i > 0) cache.get0Ary[Int](s"lazy${i - 1}") else None
+      cache = ValDefBuilder.ofLazy[Int](s"lazy$i").buildCachedWith(cache, s"lazy$i") { _ =>
+        if (i % 20 == 15 && latestStrict.isDefined) {
+          val strict = latestStrict.get
+          Expr.quote(Expr.splice(strict) + 1)
+        } else previous.fold(Expr(i * 2))(p => Expr.quote(Expr.splice(p) + 1))
+      }
+    }
+    val lazyVals = (0 until count).flatMap(i => cache.get0Ary[Int](s"lazy$i"))
+    cache = ValDefBuilder.ofDef1[Int, Int]("sumAll", "k").buildCachedWith(cache, "sumAll") { case (_, k) =>
+      lazyVals.foldLeft(k)((sum, lazyVal) => Expr.quote(Expr.splice(sum) + Expr.splice(lazyVal)))
+    }
+    val sumAll = cache.get1Ary[Int, Int]("sumAll").get
+    val result = cache.toValDefs.use(_ => sumAll(Expr(1000)))
+    Expr.quote(Data(Expr.splice(result)))
+  }
+
   def testValDefsCreateAndUse: Expr[Data] = {
     implicit val intType: Type[Int] = IntType
     val valValue = ValDefs.createVal(Expr(1), "a").use { (a: Expr[Int]) =>

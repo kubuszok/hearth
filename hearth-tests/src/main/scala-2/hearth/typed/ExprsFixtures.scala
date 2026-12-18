@@ -55,6 +55,16 @@ final private class ExprsFixtures(val c: blackbox.Context) extends MacroCommonsS
     testMatchCaseTraverse[A, B](expr)
 
   def testValDefsCreateAndUseImpl: c.Expr[Data] = testValDefsCreateAndUse
+  def testLazyValHoldersReading40Impl(member: c.Expr[Int]): c.Expr[Data] = testLazyValHoldersReading(40, member)
+  def testLazyValHoldersUntypedThis40Impl: c.Expr[Data] = testLazyValHoldersReading(
+    40,
+    c.Expr[Int](c.universe.Select(c.universe.This(c.universe.typeNames.EMPTY), c.universe.TermName("field")))
+  )
+  def testLazyValHoldersAroundStrictVals40Impl: c.Expr[Data] = testLazyValHoldersAroundStrictVals(40)
+  def testLazyValHoldersAroundStrictVals300Impl: c.Expr[Data] = testLazyValHoldersAroundStrictVals(300)
+  def testLazyValHolders10Impl: c.Expr[Data] = testLazyValHolders(10)
+  def testLazyValHolders40Impl: c.Expr[Data] = testLazyValHolders(40)
+  def testLazyValHolders300Impl: c.Expr[Data] = testLazyValHolders(300)
   def testLambdaInsideValInsideQuotedLambdaImpl: c.Expr[Data] = testLambdaInsideValInsideQuotedLambda
   def testNestedValDefsInsideLambdaBuilderImpl: c.Expr[Data] = testNestedValDefsInsideLambdaBuilder
   def testValDefsInsideSpliceOfQuotedLambdaImpl: c.Expr[Data] = testValDefsInsideSpliceOfQuotedLambda
@@ -217,6 +227,13 @@ object ExprsFixtures {
   def testMatchCaseTraverse[A, B](expr: A): B = macro ExprsFixtures.testMatchCaseTraverseImpl[A, B]
 
   def testValDefsCreateAndUse: Data = macro ExprsFixtures.testValDefsCreateAndUseImpl
+  def testLazyValHoldersReading40(member: Int): Data = macro ExprsFixtures.testLazyValHoldersReading40Impl
+  def testLazyValHoldersUntypedThis40: Data = macro ExprsFixtures.testLazyValHoldersUntypedThis40Impl
+  def testLazyValHoldersAroundStrictVals40: Data = macro ExprsFixtures.testLazyValHoldersAroundStrictVals40Impl
+  def testLazyValHoldersAroundStrictVals300: Data = macro ExprsFixtures.testLazyValHoldersAroundStrictVals300Impl
+  def testLazyValHolders10: Data = macro ExprsFixtures.testLazyValHolders10Impl
+  def testLazyValHolders40: Data = macro ExprsFixtures.testLazyValHolders40Impl
+  def testLazyValHolders300: Data = macro ExprsFixtures.testLazyValHolders300Impl
   def testLambdaInsideValInsideQuotedLambda: Data = macro ExprsFixtures.testLambdaInsideValInsideQuotedLambdaImpl
   def testNestedValDefsInsideLambdaBuilder: Data = macro ExprsFixtures.testNestedValDefsInsideLambdaBuilderImpl
   def testValDefsInsideSpliceOfQuotedLambda: Data = macro ExprsFixtures.testValDefsInsideSpliceOfQuotedLambdaImpl

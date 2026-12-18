@@ -1057,6 +1057,31 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
     implicit def stringToFreshName(prefix: String): FreshName = FromPrefix(prefix)
   }
 
+  /** How many `lazy val`s [[ValDefs.closeScope]] (so also [[ValDefs.use]]) leaves in the block of the expansion, before
+    * it moves all of them to holder objects: `-Xmacro-settings:hearth.lazyValHolderThreshold=N` (default 16, a negative
+    * number turns the holders off).
+    *
+    * Why: a local `lazy val` which another local definition reads is passed to it as an extra parameter (Scala 2 and 3
+    * lift local definitions to methods, each captured local becomes a `LazyRef` parameter), and JVM methods cannot have
+    * more than 254 of them: a derivation caching a `lazy val` per subtype of a sealed trait with a few hundred subtypes
+    * failed with "Platform restriction: a parameter list's length cannot exceed 254". Every call of such a method
+    * passes all of them as well, so it is also slower for the derivations below the limit. A holder `object` is one
+    * local whatever it contains: the definitions' references become selects from it, nothing else changes.
+    */
+  protected lazy val lazyValHolderThreshold: Int = hearthIntSetting("lazyValHolderThreshold", 16)
+
+  /** How many `lazy val`s one holder object has at most (the JVM's class limits are in the tens of thousands):
+    * `-Xmacro-settings:hearth.lazyValHolderSize=N` (default 2000).
+    */
+  protected lazy val lazyValHolderSize: Int = hearthIntSetting("lazyValHolderSize", 2000).max(1)
+
+  private def hearthIntSetting(key: String, default: Int): Int = (for {
+    data <- Environment.typedSettings.toOption
+    hearth <- data.get("hearth")
+    setting <- hearth.get(key)
+    value <- setting.asInt
+  } yield value).getOrElse(default)
+
   /** Stores one or more val/var/lazy val/def definitions, as well as the code that uses them.
     *
     * Allow us to use the val/var/lazy val/def to construct some expression, and then safely close the scope, make sure
