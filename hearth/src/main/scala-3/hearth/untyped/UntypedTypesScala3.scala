@@ -429,6 +429,13 @@ trait UntypedTypesScala3 extends UntypedTypes { this: MacroCommonsScala3 =>
       case _                      => None
     }
 
+    // Only a proper type is a subtype of `Any` (a type constructor is a subtype of `AnyKind` only), except for a
+    // wildcard, whose bounds can be.
+    override def isProperType(instanceTpe: UntypedType): Boolean = instanceTpe.dealias match {
+      case _: TypeBounds => false
+      case tpe           => tpe <:< TypeRepr.of[Any]
+    }
+
     override def isTuple(instanceTpe: UntypedType): Boolean = {
       val tupleBase = fromTyped[Tuple]
       val nonEmptyBase = fromTyped[NonEmptyTuple]

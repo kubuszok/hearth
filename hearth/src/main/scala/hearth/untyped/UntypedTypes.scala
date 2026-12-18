@@ -193,6 +193,13 @@ trait UntypedTypes { this: MacroCommons =>
     def opaqueUnderlyingType(instanceTpe: UntypedType): Option[UntypedType]
     def isTuple(instanceTpe: UntypedType): Boolean
 
+    /** Whether `instanceTpe` is a proper type: not a type constructor (`List`, `[X] =>> Either[String, X]`, an `F[_]`
+      * type parameter) nor a wildcard.
+      *
+      * @since 0.4.7
+      */
+    def isProperType(instanceTpe: UntypedType): Boolean
+
     /** For a by-name parameter type (`=> A`), `A`; `None` for any other type. */
     private[hearth] def byNameUnderlying(paramTpe: UntypedType): Option[UntypedType]
 
@@ -716,6 +723,7 @@ trait UntypedTypes { this: MacroCommons =>
     def isOpaqueType: Boolean = UntypedType.isOpaqueType(untyped)
     def opaqueUnderlyingType: Option[UntypedType] = UntypedType.opaqueUnderlyingType(untyped)
     def isTuple: Boolean = UntypedType.isTuple(untyped)
+    def isProperType: Boolean = UntypedType.isProperType(untyped)
     def isNamedTuple: Boolean = UntypedType.isNamedTuple(untyped)
     def isUnionType: Boolean = UntypedType.isUnionType(untyped)
     def isFunction: Boolean = UntypedType.isFunction(untyped)

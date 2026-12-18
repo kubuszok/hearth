@@ -932,6 +932,19 @@ final class TypesScala3Spec extends MacroSuite {
     }
   }
 
+  group("typed.Types: isProperType (Scala 3)") {
+    import TypesFixtures.testIsProperType
+    import examples.proper_types.*
+
+    test("is false for a wildcard and a type lambda") {
+      testIsProperType[List[?]] <==> Data.map("isProperType" -> Data(true), "typeArguments" -> Data.list(Data(false)))
+      testIsProperType[OfKind[[X] =>> Either[String, X]]] <==> Data.map(
+        "isProperType" -> Data(true),
+        "typeArguments" -> Data.list(Data(false))
+      )
+    }
+  }
+
   group("typed.Types: union type discrimination (Scala 3)") {
     import TypesFixtures.testUnionTypeTests
 

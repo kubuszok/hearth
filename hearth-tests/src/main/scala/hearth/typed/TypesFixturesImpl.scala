@@ -661,6 +661,13 @@ trait TypesFixturesImpl { this: MacroCommons =>
     )
   }
 
+  def testIsProperType[A: Type]: Expr[Data] = Expr(
+    Data.map(
+      "isProperType" -> Data(Type[A].isProperType),
+      "typeArguments" -> Data.list(Type.typeArguments[A].map(argument => Data(argument.Underlying.isProperType))*)
+    )
+  )
+
   def testTypeArguments[A: Type]: Expr[Data] = Expr(
     Data.map(
       "Type.typeArguments" -> Data.list(Type.typeArguments[A].map(arg => Data(arg.plainPrint))*)

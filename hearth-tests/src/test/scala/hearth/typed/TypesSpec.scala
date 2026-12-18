@@ -2015,6 +2015,20 @@ final class TypesSpec extends MacroSuite {
           testCtorK1FromDiscoveredParts
         }
 
+        test("isProperType tells proper types from type constructors and wildcards") {
+          import TypesFixtures.testIsProperType
+          import examples.proper_types.*
+          def properness(self: Boolean, arguments: Boolean*): Data =
+            Data.map("isProperType" -> Data(self), "typeArguments" -> Data.list(arguments.map(Data(_))*))
+          def inGenericMethod[F[_], A]: Data = testIsProperType[OfKinds[F, A]]
+
+          testIsProperType[Int] <==> properness(self = true)
+          testIsProperType[List[Int]] <==> properness(self = true, true)
+          testIsProperType[OfKind[List]] <==> properness(self = true, false)
+          testIsProperType[OfKind[aliases.StringOr]] <==> properness(self = true, false)
+          inGenericMethod[List, Int] <==> properness(self = true, false, true)
+        }
+
         test("typeArguments returns type arguments of applied types and Nil otherwise") {
           testTypeArguments[List[Int]] <==> Data.map(
             "Type.typeArguments" -> Data.list(Data("scala.Int"))

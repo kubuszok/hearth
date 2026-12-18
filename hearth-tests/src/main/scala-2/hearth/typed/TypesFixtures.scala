@@ -48,6 +48,8 @@ final private class TypesFixtures(val c: blackbox.Context) extends MacroCommonsS
 
   def testTypeArgumentsImpl[A: c.WeakTypeTag]: c.Expr[Data] = testTypeArguments[A]
 
+  def testIsProperTypeImpl[A: c.WeakTypeTag]: c.Expr[Data] = testIsProperType[A]
+
   def testDecompose1Impl[A: c.WeakTypeTag]: c.Expr[Data] = testDecompose1[A]
 
   def testDecompose2Impl[A: c.WeakTypeTag]: c.Expr[Data] = testDecompose2[A]
@@ -154,6 +156,8 @@ object TypesFixtures {
   def testOpaqueUnderlyingType[A]: Data = macro TypesFixtures.testOpaqueUnderlyingTypeImpl[A]
 
   def testTypeArguments[A]: Data = macro TypesFixtures.testTypeArgumentsImpl[A]
+
+  def testIsProperType[A]: Data = macro TypesFixtures.testIsProperTypeImpl[A]
 
   def testDecompose1[A]: Data = macro TypesFixtures.testDecompose1Impl[A]
 

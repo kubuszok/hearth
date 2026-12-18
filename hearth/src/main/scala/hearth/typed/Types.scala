@@ -402,6 +402,17 @@ trait Types extends TypeConstructors with TypesCrossQuotes with TypesCompat { th
     final def opaqueUnderlyingType[A: Type]: Option[??] =
       UntypedType.fromTyped[A].opaqueUnderlyingType.map(_.as_??)
     final def isTuple[A: Type]: Boolean = UntypedType.fromTyped[A].isTuple
+
+    /** Whether `A` is a proper type - the type of some value - rather than a type constructor (`List`,
+      * `[X] =>> Either[String, X]`, an `F[_]` type parameter) or a wildcard (the `?`/`_` of `Foo[?]`).
+      *
+      * A `Type[A]` can hold any of them when it comes from an existential, e.g. from `Type.typeArguments`, and only a
+      * proper type can have values and type class instances (`TC[A]`). (On Scala 2 `Type.typeArguments` gives the upper
+      * bound of a wildcard, e.g. `Any` for `List[?]`, which is a proper type.)
+      *
+      * @since 0.4.7
+      */
+    final def isProperType[A: Type]: Boolean = UntypedType.fromTyped[A].isProperType
     final def isNamedTuple[A: Type]: Boolean = UntypedType.fromTyped[A].isNamedTuple
     final def isUnionType[A: Type]: Boolean = UntypedType.fromTyped[A].isUnionType
 
@@ -1326,6 +1337,7 @@ trait Types extends TypeConstructors with TypesCrossQuotes with TypesCompat { th
     def isOpaqueType: Boolean = Type.isOpaqueType(using tpe)
     def opaqueUnderlyingType: Option[??] = Type.opaqueUnderlyingType(using tpe)
     def isTuple: Boolean = Type.isTuple(using tpe)
+    def isProperType: Boolean = Type.isProperType(using tpe)
     def isNamedTuple: Boolean = Type.isNamedTuple(using tpe)
     def isUnionType: Boolean = Type.isUnionType(using tpe)
     def isFunction: Boolean = Type.isFunction(using tpe)

@@ -361,6 +361,8 @@ trait UntypedTypesScala2 extends UntypedTypes { this: MacroCommonsScala2 =>
     override private[hearth] def generatedOverrideParameterTypes(method: UntypedMethod): Option[List[UntypedType]] =
       overrideParameterTypesInProgress.get(method.symbol)
 
+    override def isProperType(instanceTpe: UntypedType): Boolean = !instanceTpe.dealias.takesTypeArgs
+
     override def isTuple(instanceTpe: UntypedType): Boolean = {
       val A = instanceTpe.typeSymbol
       A != NoSymbol && {

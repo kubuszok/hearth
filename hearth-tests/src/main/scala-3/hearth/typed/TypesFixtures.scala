@@ -335,4 +335,7 @@ object TypesFixtures {
   inline def testUnionTypeTests[A, Member]: Data = ${ testUnionTypeTestsImpl[A, Member] }
   private def testUnionTypeTestsImpl[A: Type, Member: Type](using q: Quotes): Expr[Data] =
     new TypesFixtures(q).testUnionTypeTests[A, Member]
+
+  inline def testIsProperType[A]: Data = ${ testIsProperTypeImpl[A] }
+  private def testIsProperTypeImpl[A: Type](using q: Quotes): Expr[Data] = new TypesFixtures(q).testIsProperType[A]
 }
