@@ -3179,8 +3179,59 @@ val result: MIO[Either[String, Expr_??]] = method.foldF[MIO](
 
 `Type`, `Method` and `Parameter` expose their annotations as `annotations: List[Expr_??]`, and
 `annotationsOfType[Ann]`/`hasAnnotationOfType[Ann]` filter them by type (with `<:<`, so a base type selects a whole
-annotation hierarchy). An annotation is an expression `new Ann(args...)`, so to read its arguments without
-platform-specific code, the `Annotations` helper (since 0.4.0) uses [`DestructuredExpr`](#destructuredexpr):
+annotation hierarchy).
+
+`Annotations.parse(annotation)` (since 0.4.7) turns an annotation into its exact type and the arguments of **every**
+parameter of the constructor it calls, keyed by the parameter names, in declaration order. A parameter left to its
+default is still there: it has no written value, but it has its default. So the code reading an annotation does not
+depend on which arguments were written, in which order, or whether by name:
+
+```scala
+// given: final class fieldName(val name: String, val ignoreCase: Boolean = false) extends StaticAnnotation
+param.annotationsOfType[fieldName].headOption.map(Annotations.parse(_)) match {
+  case Some(Right(parsed)) =>
+    val name: Either[String, String] = parsed.argument[String]("name").flatMap(_.valueOrDefault)
+    val ignoreCase: Either[String, Boolean] = parsed.argument[Boolean]("ignoreCase").flatMap(_.valueOrDefault)
+    // ...
+  case Some(Left(error)) => // not a constructor call, e.g. a Java annotation
+  case None              => // no @fieldName on this parameter
+}
+```
+
+| Member of `Annotations.ParsedAnnotation` | Result type                                                  | Description                                                    |
+|------------------------------------------|--------------------------------------------------------------|----------------------------------------------------------------|
+| `tpe`                                    | `??`                                                         | the exact type of the annotation, with its type arguments      |
+| `isOfType[Ann]`                          | `Boolean`                                                    | whether the annotation is a subtype of `Ann`                   |
+| `arguments`                              | `ListMap[String, Existential[ParsedAnnotationArgument]]`     | an argument for every parameter, in declaration order          |
+| `argument[A](name)`                      | `Either[String, ParsedAnnotationArgument[A]]`                | `Left` if there is no such parameter or its type is not an `A` |
+| `constructor`                            | `Method`                                                     | the constructor the annotation calls                           |
+
+| Member of `Annotations.ParsedAnnotationArgument[A]` | Result type                 | Description                                                   |
+|-----------------------------------------------------|-----------------------------|---------------------------------------------------------------|
+| `valueExpr`                                         | `Option[Expr[A]]`           | the argument as written, `None` if it was left to its default |
+| `defaultExpr`                                       | `Option[Expr[A]]`           | the default value of the parameter, `None` if it has none     |
+| `valueOrDefaultExpr`                                | `Option[Expr[A]]`           | `valueExpr`, or `defaultExpr` if the argument was not written |
+| `value` / `default`                                 | `Either[String, Option[A]]` | `valueExpr` / `defaultExpr` evaluated with `semiEval`         |
+| `valueOrDefault`                                    | `Either[String, A]`         | `valueOrDefaultExpr` evaluated with `semiEval`                |
+| `parameter` / `name`                                | `Parameter` / `String`      | the constructor parameter the argument is passed to           |
+
+A vararg parameter is typed as `Seq[A]`, and its argument always has a `valueExpr` (an empty `Seq` if no element was
+passed). An annotation matched by its supertype (`annotationsOfType[BaseAnnotation]`) is parsed as the annotation it
+is, with the parameters of its own constructor. Evaluating an argument needs what it refers to on the macro's
+classpath, as [`semiEval`](#exprsemieval) does: the expressions themselves are always available.
+
+!!! warning "Scala 2 loses some annotation arguments"
+    The Scala 2 compiler itself drops some arguments of an annotation, and warns about every annotation it does it to:
+
+     - the arguments of the parameter lists after the first one,
+     - when an annotation has named arguments, its defaults and every named argument that is not a literal - they are
+       replaced with references to local values, which the annotation does not keep.
+
+    `Annotations.parse` sees such an argument as left to its default. Scala 3 keeps all arguments.
+
+The lower-level helpers (since 0.4.0) return the arguments as they appear in the annotation's tree, which on Scala 3
+includes calls to the default getters of the parameters that were not written. They use
+[`DestructuredExpr`](#destructuredexpr):
 
 | Method                                                | Result type                         | Description                                         |
 |-------------------------------------------------------|-------------------------------------|-----------------------------------------------------|
@@ -3191,16 +3242,6 @@ platform-specific code, the `Annotations` helper (since 0.4.0) uses [`Destructur
 Both accept `Expr_??` as well as `Expr[A]`, and return `None` if the expression is not a constructor call.
 `decodedConstructorArguments` returns a `Left` (with the reason) for each argument it cannot evaluate, e.g. a
 reference to something that is not on the macro's classpath.
-
-!!! example "Reading `@fieldName("first_name")` of a case class field"
-
-    ```scala
-    // given: final class fieldName(val name: String) extends scala.annotation.StaticAnnotation
-    val renamed: Option[String] = param.annotationsOfType[fieldName].headOption
-      .flatMap(ann => Annotations.decodedConstructorArguments(ann))
-      .flatMap(_.headOption.flatMap(_.toOption))
-      .collect { case name: String => name }
-    ```
 
 ## `DestructuredExpr`
 
@@ -3398,8 +3439,9 @@ DestructuredExpr.extractLambda(expr) match {
 ### Constructor Calls and Annotations
 
 Constructor calls (`new Foo(arg1, arg2)`) are destructured as `MethodCall` where the `method` is the primary
-constructor and constructor arguments appear as `AppliedValues`. This is particularly useful for extracting
-annotation values without platform-specific code:
+constructor and constructor arguments appear as `AppliedValues`. This lets you inspect the structure of annotation
+arguments without platform-specific code (to read their values, prefer
+[`Annotations.parse`](#reading-annotation-arguments), which also resolves defaults and named arguments):
 
 ```scala
 // Check annotation type and extract constructor args

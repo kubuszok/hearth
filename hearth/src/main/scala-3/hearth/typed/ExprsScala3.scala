@@ -293,6 +293,61 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
         bindingsBySymbol: Map[Any, DestructuredExpr.Binding]
     ): List[DestructuredExpr.Reference] = dstrFindReferences(tree, bindingsBySymbol)
 
+    override private[hearth] def annotationConstructorCall(
+        annotation: UntypedExpr,
+        annotationType: UntypedType
+    ): Option[(UntypedType, UntypedMethod, List[Annotations.RawArgument])] = {
+      @scala.annotation.tailrec
+      def constructorCall(term: Term, argumentLists: List[List[Term]]): Option[(Symbol, List[List[Term]])] =
+        term match {
+          case Apply(function, arguments) => constructorCall(function, arguments :: argumentLists)
+          case TypeApply(function, _)     => constructorCall(function, argumentLists)
+          case Inlined(_, Nil, inner)     => constructorCall(inner, argumentLists)
+          case Select(New(_), _) if term.symbol.isClassConstructor => Some(term.symbol -> argumentLists)
+          case _                                                   => None
+        }
+      // The compiler fills every argument left out of an annotation with a call to its default getter.
+      @scala.annotation.tailrec
+      def isDefaultGetterCall(term: Term): Boolean = term match {
+        case Apply(function, _)     => isDefaultGetterCall(function)
+        case TypeApply(function, _) => isDefaultGetterCall(function)
+        case _                      =>
+          val name = term.symbol.name
+          name.startsWith("$lessinit$greater$default$") || name.startsWith("<init>$default$")
+      }
+      def isRepeatedType(tpt: TypeTree): Boolean = tpt.tpe.typeSymbol == defn.RepeatedParamClass
+      // Named arguments that are not literals are stored in local values first, to be evaluated in the written order.
+      @scala.annotation.tailrec
+      def withoutLocals(term: Term, locals: Map[Symbol, Term]): (Term, Map[Symbol, Term]) = term match {
+        case Block(statements, expr) =>
+          val values = statements.flatMap {
+            case valDef @ ValDef(_, _, Some(rhs)) => List(valDef.symbol -> rhs)
+            case _                                => Nil
+          }
+          if values.sizeCompare(statements) == 0 then withoutLocals(expr, locals ++ values)
+          else (term, locals)
+        case Inlined(_, Nil, inner) => withoutLocals(inner, locals)
+        // An annotation matched by its supertype is upcast to it.
+        case Typed(inner, _) => withoutLocals(inner, locals)
+        case _               => (term, locals)
+      }
+      val (call, locals) = withoutLocals(annotation, Map.empty)
+      def rawArgument(argument: Term): Annotations.RawArgument = argument match {
+        case NamedArg(_, inner)                           => rawArgument(inner)
+        case Ident(_) if locals.contains(argument.symbol) => rawArgument(locals(argument.symbol))
+        case Typed(Repeated(elements, _), _)              => Annotations.RawArgument.Repeated(elements)
+        case Repeated(elements, _)                        => Annotations.RawArgument.Repeated(elements)
+        case Typed(sequence, tpt) if isRepeatedType(tpt)  => Annotations.RawArgument.Spread(sequence)
+        case _ if isDefaultGetterCall(argument)           => Annotations.RawArgument.Default
+        case _                                            => Annotations.RawArgument.Written(argument)
+      }
+      for {
+        (constructorSymbol, argumentLists) <- constructorCall(call, Nil)
+        exactType = call.tpe.widen
+        constructor <- UntypedMethod.constructors(exactType).find(_.symbol == constructorSymbol)
+      } yield (exactType, constructor, argumentLists.flatten.map(rawArgument))
+    }
+
     // `{ @Ann(arguments...) val fresh = expr; fresh }`: the annotation is built in annotation position via
     // `quotes.reflect`'s `New` (which, unlike source-level `new`, works for Java annotations like `@SuppressWarnings`)
     // and carried as an `AnnotatedType` on the fresh `val`'s type. `currentSpliceOwner`/`freshTerm` are the

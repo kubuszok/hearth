@@ -476,7 +476,11 @@ val mimaSettings = Seq(
     exclude[ReversedMissingMethodProblem]("hearth.untyped.UntypedTypes#UntypedTypeModule.UntypedAbstractTypeMember"),
     // `summonImplicitWith` added to the NESTED trait `Exprs#ExprModule`, implemented ONLY by Hearth's own `Expr` object
     // (in ExprsScala2/ExprsScala3), same reasoning as `annotated` above.
-    exclude[ReversedMissingMethodProblem]("hearth.typed.Exprs#ExprModule.summonImplicitWith")
+    exclude[ReversedMissingMethodProblem]("hearth.typed.Exprs#ExprModule.summonImplicitWith"),
+    // `annotationConstructorCall` - the platform hook behind `Annotations.parse` - added to the NESTED trait
+    // `Exprs#ExprModule`, `private[hearth]` and implemented ONLY by Hearth's own `Expr` object (in
+    // ExprsScala2/ExprsScala3), same reasoning as `annotated` above.
+    exclude[ReversedMissingMethodProblem]("hearth.typed.Exprs#ExprModule.annotationConstructorCall")
   )
 )
 

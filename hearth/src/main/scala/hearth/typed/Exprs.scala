@@ -4,6 +4,7 @@ package typed
 import hearth.fp.data.{NonEmptyList, NonEmptyVector}
 import hearth.fp.syntax.*
 
+import scala.collection.immutable.ListMap
 import scala.language.implicitConversions
 
 trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
@@ -270,6 +271,16 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
         tree: UntypedExpr,
         bindingsBySymbol: Map[Any, DestructuredExpr.Binding]
     ): List[DestructuredExpr.Reference]
+
+    /** Platform hook of `Annotations.parse`: the exact type an annotation expression constructs (`annotationType` is
+      * only a fallback, it may be a supertype), the constructor it calls, and its arguments in the positional order of
+      * the constructor's parameters (flattened across the parameter lists), or `None` if the expression is not a
+      * constructor call.
+      */
+    private[hearth] def annotationConstructorCall(
+        annotation: UntypedExpr,
+        annotationType: UntypedType
+    ): Option[(UntypedType, UntypedMethod, List[Annotations.RawArgument])]
 
     def singletonOf[A: Type]: Option[Expr[A]]
 
@@ -3083,5 +3094,220 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
       constructorArguments(annotation).map(_.map { arg =>
         (arg.value.semiEval: Either[NonEmptyVector[String], Any]).left.map(_.mkString(", "))
       })
+
+    /** An argument of an annotation's constructor call, as the platform-specific code finds it in the tree. */
+    sealed private[hearth] trait RawArgument
+    private[hearth] object RawArgument {
+
+      /** An argument written in the annotation (the name of a named argument is dropped). */
+      final case class Written(expr: UntypedExpr) extends RawArgument
+
+      /** The elements passed to a vararg parameter, on Scala 3. */
+      final case class Repeated(elements: List[UntypedExpr]) extends RawArgument
+
+      /** A sequence passed to a vararg parameter as `seq: _*` / `seq*`. */
+      final case class Spread(seq: UntypedExpr) extends RawArgument
+
+      /** An argument left to the parameter's default. */
+      case object Default extends RawArgument
+    }
+
+    /** `Seq[E]` of the `elements`, typed as `S` (= `Seq[E]`, the normalized type of a vararg parameter). */
+    private def sequenceOf[S: Type](elements: List[UntypedExpr]): Expr[S] = {
+      val element = Type.typeArguments[S].head
+      import element.Underlying as E
+      elements
+        .foldLeft(Expr.quote(scala.collection.immutable.Seq.empty[E])) { (sequence, untyped) =>
+          val next = untyped.asTyped[E]
+          Expr.quote(Expr.splice(sequence) :+ Expr.splice(next))
+        }
+        .asInstanceOf[Expr[S]]
+    }
+
+    /** An annotation split into its type and the arguments of all its constructor parameters, see `Annotations.parse`.
+      *
+      * @since 0.4.7
+      */
+    final class ParsedAnnotation private[Annotations] (
+        /** The annotation expression that was parsed. */
+        val annotation: Expr_??,
+        /** The constructor that the annotation calls. */
+        val constructor: Method,
+        /** Every value parameter of the [[constructor]], in declaration order across its parameter lists. */
+        val arguments: ListMap[String, Existential[ParsedAnnotationArgument]]
+    ) {
+
+      /** The exact type of the annotation, with its type arguments. */
+      def tpe: ?? = annotation.Underlying.as_??
+
+      /** Whether the annotation is a subtype of `Ann`. */
+      def isOfType[Ann: Type]: Boolean = annotation.Underlying <:< Type[Ann]
+
+      /** The argument of the parameter `name`, typed as `A`, which the parameter's type has to be a subtype of.
+        *
+        * Returns `Left` with an error message if there is no such parameter, or if its type is not a subtype of `A`.
+        */
+      def argument[A: Type](name: String): Either[String, ParsedAnnotationArgument[A]] = arguments.get(name) match {
+        case Some(argument) if argument.Underlying <:< Type[A] =>
+          import argument.Underlying as Arg
+          Right(argument.value.upcast[A])
+        case Some(argument) =>
+          Left(
+            s"Parameter `$name` of annotation ${tpe.plainPrint} has type ${argument.Underlying.plainPrint}, which is not a subtype of ${Type.plainPrint[A]}"
+          )
+        case None =>
+          Left(
+            s"Annotation ${tpe.plainPrint} has no parameter `$name`, its parameters are: ${arguments.keys.mkString(", ")}"
+          )
+      }
+
+      override def toString: String =
+        arguments.view
+          .map { case (name, argument) => s"$name = ${argument.value}" }
+          .mkString(s"ParsedAnnotation(${tpe.plainPrint}: ", ", ", ")")
+    }
+
+    /** The argument of one parameter of a [[ParsedAnnotation]].
+      *
+      * An argument that was not written in the annotation has no [[valueExpr]]; the expression of its default, if the
+      * parameter has one, is always available as [[defaultExpr]]. A vararg parameter is typed as `Seq[A]`, and its
+      * [[valueExpr]] is always present (empty `Seq` when no element was passed).
+      *
+      * @since 0.4.7
+      */
+    final class ParsedAnnotationArgument[A] private[Annotations] (
+        /** The constructor parameter this argument is passed to. */
+        val parameter: Parameter,
+        /** The argument as written in the annotation, `None` if it was left to its default. */
+        val valueExpr: Option[Expr[A]],
+        /** The default value of the parameter, `None` if it has no default. */
+        val defaultExpr: Option[Expr[A]]
+    ) {
+
+      /** The name of the parameter. */
+      def name: String = parameter.name
+
+      /** The argument as written in the annotation, or the default of its parameter if it was not written. */
+      def valueOrDefaultExpr: Option[Expr[A]] = valueExpr.orElse(defaultExpr)
+
+      /** [[valueExpr]] evaluated at macro time with `Expr.semiEval`: `Left` if it could not be evaluated. */
+      def value: Either[String, Option[A]] = valueExpr match {
+        case Some(expr) => ParsedAnnotationArgument.eval(name, expr).map(Some(_))
+        case None       => Right(None)
+      }
+
+      /** [[defaultExpr]] evaluated at macro time with `Expr.semiEval`: `Left` if it could not be evaluated. */
+      def default: Either[String, Option[A]] = defaultExpr match {
+        case Some(expr) => ParsedAnnotationArgument.eval(name, expr).map(Some(_))
+        case None       => Right(None)
+      }
+
+      /** [[valueOrDefaultExpr]] evaluated at macro time with `Expr.semiEval`: `Left` if there is neither a value nor a
+        * default, or if it could not be evaluated.
+        */
+      def valueOrDefault: Either[String, A] = valueOrDefaultExpr match {
+        case Some(expr) => ParsedAnnotationArgument.eval(name, expr)
+        case None       => Left(s"Parameter `$name` has neither an argument nor a default value")
+      }
+
+      private[Annotations] def upcast[B: Type](implicit A: Type[A]): ParsedAnnotationArgument[B] =
+        new ParsedAnnotationArgument[B](parameter, valueExpr.map(_.upcast[B]), defaultExpr.map(_.upcast[B]))
+
+      override def toString: String =
+        valueExpr.map(_.plainPrint).getOrElse(defaultExpr.fold("<missing>")(_.plainPrint + " (default)"))
+    }
+    object ParsedAnnotationArgument {
+
+      private def eval[A](name: String, expr: Expr[A]): Either[String, A] =
+        Expr
+          .semiEval(expr)
+          .left
+          .map(errors => s"Cannot evaluate the argument of parameter `$name`: ${errors.mkString(", ")}")
+    }
+
+    /** Parses an annotation expression (as returned by `Type.annotations`, `Method.annotations` and
+      * `Parameter.annotations`) into its exact type and the arguments of all its constructor parameters, keyed by the
+      * parameter names, in declaration order.
+      *
+      * A parameter left to its default gets no `valueExpr`, but its `defaultExpr`, so code reading an annotation does
+      * not have to know which arguments were written, nor in which order, nor whether by name:
+      *
+      * {{{
+      * // class fieldName(val name: String, val ignoreCase: Boolean = false) extends StaticAnnotation
+      * val ignoreCase: Either[String, Boolean] = param.annotationsOfType[fieldName].headOption match {
+      *   case Some(ann) => Annotations.parse(ann).flatMap(_.argument[Boolean]("ignoreCase")).flatMap(_.valueOrDefault)
+      *   case None      => Right(false)
+      * }
+      * }}}
+      *
+      * Returns `Left` if the expression is not a constructor call (e.g. a Java annotation).
+      *
+      * On Scala 2 the compiler itself loses some arguments, and warns about each annotation it does it to: the
+      * arguments of the parameter lists after the first one are dropped, and when an annotation has named arguments,
+      * the defaults and every named argument that is not a literal are replaced with references to local values that
+      * are not kept. Such arguments are parsed as left to their defaults.
+      *
+      * @since 0.4.7
+      */
+    def parse(annotation: Expr_??): Either[String, ParsedAnnotation] = {
+      import annotation.Underlying as Ann
+      parseOfType[Ann](annotation.value)
+    }
+
+    /** Parses an annotation expression into its type and the arguments of all its constructor parameters.
+      *
+      * Variant of the `Expr_??` overload for already-typed annotation expressions, e.g. those returned by
+      * `annotationsOfType` - the annotation's exact type is taken from the expression.
+      *
+      * @since 0.4.7
+      */
+    def parse[A](annotation: Expr[A]): Either[String, ParsedAnnotation] =
+      parseOfType[A](annotation)(annotation.tpe)
+
+    private def parseOfType[A: Type](annotation: Expr[A]): Either[String, ParsedAnnotation] =
+      Expr.annotationConstructorCall(UntypedExpr.fromTyped(annotation), UntypedType.fromTyped[A]) match {
+        case Some((instanceTpe, untypedConstructor, rawArguments)) =>
+          val exactAnnotation = UntypedExpr.as_??(UntypedExpr.fromTyped(annotation), instanceTpe)
+          import exactAnnotation.Underlying as Exact
+          val constructor = untypedConstructor.asTyped[Exact]
+          val parameters = constructor.totalParameters.flatMap(_.toList)
+          var resolved: UntypedArguments = Map.empty
+          var remaining = rawArguments
+          val arguments = parameters.map { case (name, parameter) =>
+            import parameter.tpe.Underlying as Param
+            val valueExpr: Option[Expr[Param]] =
+              if (parameter.isVararg) remaining match {
+                case RawArgument.Spread(seq) :: rest =>
+                  remaining = rest
+                  Some(seq.asTyped[Param])
+                case RawArgument.Repeated(elements) :: rest =>
+                  remaining = rest
+                  Some(sequenceOf[Param](elements))
+                case _ =>
+                  // Scala 2 passes the elements of a vararg as separate arguments, the last ones of the list.
+                  val (elements, rest) = remaining.span(_.isInstanceOf[RawArgument.Written])
+                  remaining = rest
+                  Some(sequenceOf[Param](elements.collect { case RawArgument.Written(expr) => expr }))
+              }
+              else
+                remaining match {
+                  case RawArgument.Written(expr) :: rest =>
+                    remaining = rest
+                    Some(expr.asTyped[Param])
+                  case _ :: rest =>
+                    remaining = rest
+                    None
+                  case Nil => None
+                }
+            val defaultExpr = parameter.asUntyped.defaultArgument(instanceTpe, None, resolved).map(_.asTyped[Param])
+            valueExpr.orElse(defaultExpr).foreach(expr => resolved += (name -> expr.asUntyped))
+            name -> Existential[ParsedAnnotationArgument, Param](
+              new ParsedAnnotationArgument[Param](parameter, valueExpr, defaultExpr)
+            )
+          }
+          Right(new ParsedAnnotation(exactAnnotation, constructor, ListMap.from(arguments)))
+        case None =>
+          Left(s"Annotation ${Type.plainPrint[A]} is not a constructor call: ${annotation.plainPrint}")
+      }
   }
 }

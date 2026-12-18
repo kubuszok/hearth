@@ -1,0 +1,98 @@
+package hearth
+package typed
+
+import hearth.data.Data
+
+trait AnnotationsFixturesImpl { this: MacroCommons =>
+
+  /** With `separatingWritten` the written argument and the default, otherwise only what the annotation's value is. */
+  private def renderParsed(annotation: Expr_??, separatingWritten: Boolean): Data = Annotations.parse(annotation) match {
+    case Right(parsed) =>
+      def render(evaluated: Either[String, Option[Any]]): Data = evaluated match {
+        case Right(Some(value)) => Data(value.toString)
+        case Right(None)        => Data("<none>")
+        case Left(error)        => Data(s"<error: $error>")
+      }
+      val arguments = parsed.arguments.toList.map { case (name, argument) =>
+        val evaluated =
+          if (separatingWritten) "value" -> render(argument.value.value)
+          else "valueOrDefault" -> render(argument.value.valueOrDefault.map(Some(_)))
+        name -> Data.map(
+          "type" -> Data(argument.Underlying.plainPrint),
+          evaluated,
+          "default" -> render(argument.value.default)
+        )
+      }
+      Data.map("type" -> Data(parsed.tpe.plainPrint), "arguments" -> Data.map(arguments*))
+    case Left(error) => Data(s"<error: $error>")
+  }
+
+  private def isExample(annotation: Expr_??): Boolean =
+    annotation.Underlying.plainPrint.startsWith("hearth.examples.parsed_annotations.")
+
+  /** Every annotation of `A` and of the parameters of its primary constructor, parsed: the written argument and the
+    * default of every parameter.
+    */
+  def testParsedAnnotations[A: Type]: Expr[Data] = parsedAnnotations[A](separatingWritten = true)
+
+  /** Every annotation of `A` and of the parameters of its primary constructor, parsed: the value (written or default)
+    * and the default of every parameter.
+    */
+  def testParsedAnnotationValues[A: Type]: Expr[Data] = parsedAnnotations[A](separatingWritten = false)
+
+  private def parsedAnnotations[A: Type](separatingWritten: Boolean): Expr[Data] = {
+    def parseAll(annotations: List[Expr_??]): Data =
+      Data.list(annotations.filter(isExample).map(renderParsed(_, separatingWritten))*)
+    val parameters = Type[A].primaryConstructor.toList.flatMap(_.totalParameters.flatten)
+    val entries = ("<type>" -> parseAll(Type[A].annotations)) :: parameters.map { case (name, parameter) =>
+      name -> parseAll(parameter.annotations)
+    }
+    Expr(Data.map(entries*))
+  }
+
+  /** Reads the arguments of `@withDefaults` on the parameter `name` of `A`, the way a derivation macro would. */
+  def testParsedAnnotationArgumentLookup[A: Type](nameExpr: Expr[String]): Expr[Data] = {
+    implicit val StringType: Type[String] = Type.of[String]
+    val name = nameExpr.value.get
+    implicit val AnyType: Type[Any] = Type.of[Any]
+    implicit val WithDefaultsType: Type[hearth.examples.parsed_annotations.withDefaults] =
+      Type.of[hearth.examples.parsed_annotations.withDefaults]
+    val parameter = Type[A].primaryConstructor.flatMap(_.totalParameters.flatten.toMap.get(name)).get
+    val parsed = parameter.annotationsOfType[hearth.examples.parsed_annotations.withDefaults] match {
+      case List(withDefaults) => Annotations.parse(withDefaults)
+      case other              => Left(s"Expected exactly one annotation, got ${other.size}")
+    }
+    def describe(result: Either[String, Any]): Data = result.fold(error => Data(s"<error: $error>"), v => Data(v.toString))
+    Expr(
+      Data.map(
+        "isOfType" -> Data(parsed.toOption.exists(_.isOfType[hearth.examples.parsed_annotations.withDefaults])),
+        "name" -> describe(parsed.flatMap(_.argument[String]("name")).flatMap(_.valueOrDefault)),
+        "weightAsAny" -> describe(parsed.flatMap(_.argument[Any]("weight")).flatMap(_.valueOrDefault)),
+        "weightAsString" -> describe(parsed.flatMap(_.argument[String]("weight"))),
+        "missing" -> describe(parsed.flatMap(_.argument[String]("missing")))
+      )
+    )
+  }
+
+  def testParsedNonConstructorCall: Expr[Data] = {
+    implicit val IntType: Type[Int] = Type.of[Int]
+    Expr(Data(Annotations.parse(Expr(42).as_??).fold(identity, _.toString)))
+  }
+
+  /** Parses the annotations of the first constructor parameter of `A` matched by their supertype `Ann`. */
+  def testParsedAnnotationsMatchedBySupertype[A: Type, Ann: Type]: Expr[Data] = {
+    val parameter = Type[A].primaryConstructor.flatMap(_.totalParameters.flatten.headOption).get._2
+    Expr(Data.list(parameter.annotationsOfType[Ann].map { annotation =>
+      Annotations.parse(annotation) match {
+        case Right(parsed) =>
+          Data.map(
+            "type" -> Data(parsed.tpe.plainPrint),
+            "arguments" -> Data.map(parsed.arguments.toList.map { case (name, argument) =>
+              name -> Data(argument.value.valueOrDefault.fold(identity, _.toString))
+            }*)
+          )
+        case Left(error) => Data(s"<error: $error>")
+      }
+    }*))
+  }
+}

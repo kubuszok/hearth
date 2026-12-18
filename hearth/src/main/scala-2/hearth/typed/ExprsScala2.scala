@@ -348,6 +348,83 @@ trait ExprsScala2 extends Exprs { this: MacroCommonsScala2 =>
         bindingsBySymbol: Map[Any, DestructuredExpr.Binding]
     ): List[DestructuredExpr.Reference] = dstrFindReferences(tree, bindingsBySymbol)
 
+    override private[hearth] def annotationConstructorCall(
+        annotation: UntypedExpr,
+        annotationType: UntypedType
+    ): Option[(UntypedType, UntypedMethod, List[Annotations.RawArgument])] = {
+      def hasSymbol(tree: Tree): Boolean = tree.symbol != null && tree.symbol != NoSymbol
+      @scala.annotation.tailrec
+      def constructorCall(
+          tree: Tree,
+          argumentLists: List[List[Tree]]
+      ): Option[(UntypedType, UntypedMethod, List[List[Tree]])] =
+        tree match {
+          case Apply(function, arguments) => constructorCall(function, arguments :: argumentLists)
+          case TypeApply(function, _)     => constructorCall(function, argumentLists)
+          // An annotation matched by its supertype is upcast to it.
+          case Typed(inner, _) if argumentLists.isEmpty => constructorCall(inner, Nil)
+          // An annotation's tree is untypechecked, only the type of what it constructs is kept.
+          case Select(New(tpt), termNames.CONSTRUCTOR) =>
+            val exactType = if (tpt.tpe != null && tpt.tpe != NoType) tpt.tpe else annotationType
+            val constructors = UntypedMethod.constructors(exactType)
+            val constructor =
+              if (hasSymbol(tree)) constructors.find(_.symbol == tree.symbol)
+              else
+                constructors.filter(acceptsArguments(_, argumentLists)) match {
+                  case List(only) => Some(only)
+                  case Nil        => None
+                  case _          => constructorOfTypechecked(constructors)
+                }
+            constructor.map((exactType, _, argumentLists))
+          case _ => None
+        }
+      // The compiler fills in every default, so (unless it is a vararg) each parameter has its argument.
+      def acceptsArguments(constructor: UntypedMethod, argumentLists: List[List[Tree]]): Boolean =
+        argumentLists.sizeCompare(constructor.parameters) <= 0 &&
+          argumentLists.zip(constructor.parameters).forall { case (arguments, parameters) =>
+            arguments.sizeCompare(parameters) == 0 ||
+            (parameters.values.lastOption.exists(_.isVararg) && arguments.sizeIs >= parameters.size - 1)
+          }
+      // Same-arity overloads can only be told apart by the argument types.
+      def constructorOfTypechecked(constructors: List[UntypedMethod]): Option[UntypedMethod] =
+        scala.util
+          .Try(c.typecheck(annotation.duplicate))
+          .toOption
+          .flatMap { typechecked =>
+            @scala.annotation.tailrec
+            def calledSymbol(tree: Tree): Symbol = tree match {
+              case Apply(function, _)     => calledSymbol(function)
+              case TypeApply(function, _) => calledSymbol(function)
+              case _                      => tree.symbol
+            }
+            val symbol = calledSymbol(typechecked)
+            constructors.find(_.symbol == symbol)
+          }
+      // The compiler fills every argument left out of an annotation with a call to its default getter...
+      @scala.annotation.tailrec
+      def isDefaultGetterCall(tree: Tree): Boolean = tree match {
+        case Apply(function, _)     => isDefaultGetterCall(function)
+        case TypeApply(function, _) => isDefaultGetterCall(function)
+        case _ => hasSymbol(tree) && tree.symbol.name.decodedName.toString.startsWith("<init>$default$")
+      }
+      // ...unless there are named arguments: then it refers to the defaults by the local values it stored them in,
+      // which the annotation does not keep.
+      def isLiftedArgument(tree: Tree): Boolean = tree match {
+        case Ident(_) if hasSymbol(tree) =>
+          tree.symbol.asInstanceOf[scala.reflect.internal.Symbols#Symbol].isArtifact
+        case _ => false
+      }
+      def rawArgument(argument: Tree): Annotations.RawArgument = argument match {
+        case NamedArg(_, inner)                              => rawArgument(inner)
+        case Typed(sequence, Ident(typeNames.WILDCARD_STAR)) => Annotations.RawArgument.Spread(sequence)
+        case _ if isDefaultGetterCall(argument) || isLiftedArgument(argument) => Annotations.RawArgument.Default
+        case _ => Annotations.RawArgument.Written(argument)
+      }
+      constructorCall(annotation, Nil).map { case (exactType, constructor, argumentLists) =>
+        (exactType, constructor, argumentLists.flatten.map(rawArgument))
+      }
+    }
+
     // The annotation is built in annotation position (`@Ann(...) val fresh = expr; fresh`) because, unlike an
     // expression-position `new`, it is accepted for Java annotations like `@SuppressWarnings`. Quasiquotes are not
     // typed, so the argument trees are `untypecheck`ed before splicing (mixing typed and untyped trees crashes the

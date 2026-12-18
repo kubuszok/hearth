@@ -120,6 +120,28 @@ trait UntypedMethods { this: MacroCommons =>
     def byNameUnderlying: Option[UntypedType]
 
     final def default(instanceTpe: UntypedType): Option[UntypedMethod] = UntypedMethod.defaultValue(instanceTpe)(this)
+
+    /** The expression computing this parameter's default value in a call on `instance`, where `arguments` holds the
+      * arguments of the earlier parameter lists: the default of a parameter in a later list takes all the earlier lists
+      * as its own parameters (`def f(a: Int)(b: Int = a)` has `def f$default$2(a: Int): Int`).
+      */
+    final private[hearth] def defaultArgument(
+        instanceTpe: UntypedType,
+        instance: Option[UntypedExpr],
+        arguments: UntypedArguments
+    ): Option[UntypedExpr] = default(instanceTpe).map { method =>
+      // Default value is called on the same instance as its method. The default of a constructor of a generic
+      // class is a generic method of the companion, taking the class's type parameters as its own.
+      val classTypeParams = method.typeParameters.flatten
+      val classTypeArgs = UntypedType.typeArguments(instanceTpe)
+      if (classTypeParams.nonEmpty && classTypeParams.sizeCompare(classTypeArgs) == 0)
+        method.unsafeApplyWithTypes(instanceTpe)(
+          classTypeParams.zip(classTypeArgs.map(_.as_??)).toMap,
+          instance,
+          arguments
+        )
+      else method.unsafeApply(instanceTpe)(instance, arguments)
+    }
   }
 
   /** Ordered map of [[UntypedParameter]]s by their name.
@@ -171,24 +193,12 @@ trait UntypedMethods { this: MacroCommons =>
         instance: Option[UntypedExpr],
         method: UntypedMethod
     ): List[List[UntypedExpr]] = {
-      // The default of a parameter in a later list takes all the earlier lists as its own parameters
-      // (`def f(a: Int)(b: Int = a)` has `def f$default$2(a: Int): Int`), so the lists are resolved in order.
+      // The default of a parameter in a later list takes all the earlier lists as its own parameters, so the lists
+      // are resolved in order.
       var resolved = arguments
       method.parameters.map { params =>
         val adapted = params.view.map { case (paramName, untyped) =>
-          def defaultValue = untyped.default(instanceTpe).map { method =>
-            // Default value is called on the same instance as its method. The default of a constructor of a generic
-            // class is a generic method of the companion, taking the class's type parameters as its own.
-            val classTypeParams = method.typeParameters.flatten
-            val classTypeArgs = UntypedType.typeArguments(instanceTpe)
-            if (classTypeParams.nonEmpty && classTypeParams.sizeCompare(classTypeArgs) == 0)
-              method.unsafeApplyWithTypes(instanceTpe)(
-                classTypeParams.zip(classTypeArgs.map(_.as_??)).toMap,
-                instance,
-                resolved
-              )
-            else method.unsafeApply(instanceTpe)(instance, resolved)
-          }
+          def defaultValue = untyped.defaultArgument(instanceTpe, instance, resolved)
           val provided = arguments.get(paramName).orElse(defaultValue).getOrElse {
             // $COVERAGE-OFF$
             hearthRequirementFailed(
