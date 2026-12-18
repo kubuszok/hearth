@@ -2148,8 +2148,148 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
 
     override def closeScope[A](scoped: ValDefs[Expr[A]]): Expr[A] =
       if scoped.definitions.isEmpty then scoped.value
-      else
-        Block(scoped.definitions.toList, scoped.value.asTerm).asExpr.asInstanceOf[Expr[A]]
+      else {
+        val (definitions, value) = LazyValHolders.rewrite(scoped.definitions.toList, scoped.value.asTerm)
+        Block(definitions, value).asExpr.asInstanceOf[Expr[A]]
+      }
+
+    /** Moves the `lazy val`s of a block to holder objects, when there are more than `lazyValHolderThreshold` of them.
+      *
+      * The definitions of a scope are local to the expansion, and a local definition reading another local `lazy val`
+      * gets it as a parameter once the compiler lifts it to a method: a hundred of them make every call pass a hundred
+      * arguments, and over 254 the JVM refuses the method. An object is a single local, whatever it contains, so every
+      * moved `lazy val` becomes a member of such an object, and its references become selects (`holder.name`).
+      */
+    private object LazyValHolders {
+
+      // Symbol.newModule, ClassDef.module (and Symbol.freshName, see `freshTerm`) are experimental on Scala 3.3 LTS, which
+      // we have to compile with, so they are called by reflection - like the rest of the experimental API we use.
+      private lazy val newModuleMethod: java.lang.reflect.Method = Symbol.getClass.getMethods
+        .find(m => m.getName == "newModule" && m.getParameterCount == 7)
+        .getOrElse(throw new NoSuchMethodException("Symbol.newModule with 7 params"))
+      private lazy val classDefModuleMethod: java.lang.reflect.Method = quotes.reflect.ClassDef.getClass.getMethods
+        .find(m => m.getName == "module" && m.getParameterCount == 3)
+        .getOrElse(throw new NoSuchMethodException("ClassDef.module with 3 params"))
+
+      // The parents are a `List[TypeRepr]` on Scala 3.3 LTS, and a `Symbol => List[TypeRepr]` on the newer compilers.
+      private lazy val newModuleTakesParentsFunction: Boolean =
+        newModuleMethod.getParameterTypes()(4).getName == "scala.Function1"
+
+      private def newModule(owner: Symbol, name: String, decls: Symbol => List[Symbol]): Symbol = {
+        val parents: List[TypeRepr] = List(TypeRepr.of[Object])
+        val parentsFunction: scala.Function1[Symbol, List[TypeRepr]] = new scala.Function1[Symbol, List[TypeRepr]] {
+          def apply(cls: Symbol): List[TypeRepr] = parents
+        }
+        val parentsArgument: AnyRef = if newModuleTakesParentsFunction then parentsFunction else parents
+        newModuleMethod
+          .invoke(Symbol, owner, name, Flags.Lazy, Flags.Final, parentsArgument, decls, Symbol.noSymbol)
+          .asInstanceOf[Symbol]
+      }
+
+      private def moduleDefs(module: Symbol, body: List[Statement]): List[Statement] = {
+        val (valDef, classDef) = classDefModuleMethod
+          .invoke(quotes.reflect.ClassDef, module, List(TypeTree.of[Object]), body)
+          .asInstanceOf[(ValDef, ClassDef)]
+        List(valDef, classDef)
+      }
+
+      private def isLazyVal(statement: Statement): Boolean = statement match {
+        case valDef: ValDef =>
+          valDef.symbol.flags.is(Flags.Lazy) && !valDef.symbol.flags.is(Flags.Module) && valDef.rhs.isDefined
+        case _ => false
+      }
+
+      /** Definitions that can be moved around, without breaking the rule of a block: a reference forward over a `val`
+        * (or any other statement evaluated in place) is an error. Everything else (a `val`, a `var`, an expression)
+        * separates the block into segments.
+        */
+      private def isMovable(statement: Statement): Boolean = statement match {
+        case _: DefDef | _: ClassDef => true
+        case valDef: ValDef          => valDef.symbol.flags.is(Flags.Lazy) || valDef.symbol.flags.is(Flags.Module)
+        case _                       => false
+      }
+
+      private type Holder = (Symbol, List[(ValDef, Symbol)])
+
+      // The experimental API we call by reflection can change or disappear in a future compiler: then the block simply keeps
+      // its old shape (no holders) instead of breaking every macro that caches more than the threshold of lazy vals.
+      private lazy val reflectionAvailable: Boolean =
+        scala.util
+          .Try(Seq(newModuleMethod, classDefModuleMethod).nonEmpty && (newModuleTakesParentsFunction || true))
+          .getOrElse(false)
+
+      def rewrite(definitions: List[Statement], value: Term): (List[Statement], Term) =
+        if !reflectionAvailable then (definitions, value)
+        else
+          try rewriteUnsafe(definitions, value)
+          catch { case scala.util.control.NonFatal(_) => (definitions, value) }
+
+      private def rewriteUnsafe(definitions: List[Statement], value: Term): (List[Statement], Term) = {
+        val allLazyVals = definitions.filter(isLazyVal)
+        if lazyValHolderThreshold < 0 || allLazyVals.size <= lazyValHolderThreshold then (definitions, value)
+        else {
+          val owner = allLazyVals.head.symbol.owner
+          // Each segment (the statements between two statements evaluated in place) gets holders of its own: this way
+          // no reference gets moved over a `val`, whatever was in the block.
+          val segments: List[List[Statement]] = {
+            val builder = List.newBuilder[List[Statement]]
+            var current = List.empty[Statement]
+            definitions.foreach { statement =>
+              if isMovable(statement) then current = statement :: current
+              else {
+                if current.nonEmpty then builder += current.reverse
+                current = Nil
+                builder += List(statement)
+              }
+            }
+            if current.nonEmpty then builder += current.reverse
+            builder.result()
+          }
+          val holders: List[List[Holder]] = segments.map { segment =>
+            segment.filter(isLazyVal).asInstanceOf[List[ValDef]].grouped(lazyValHolderSize).toList.map { group =>
+              var members = List.empty[Symbol]
+              val module = newModule(
+                owner,
+                Expr.platformSpecific.freshTerm("lazyValHolder"),
+                cls => {
+                  members = group.map { valDef =>
+                    Symbol.newVal(cls, valDef.symbol.name, valDef.tpt.tpe, Flags.Lazy, Symbol.noSymbol)
+                  }
+                  members
+                }
+              )
+              (module, group.zip(members))
+            }
+          }
+          val selects: Map[Symbol, Term] = holders.flatten.flatMap { case (module, members) =>
+            members.map { case (valDef, member) => valDef.symbol -> (Select(Ref(module), member): Term) }
+          }.toMap
+          val replaceReferences = new TreeMap {
+            override def transformTerm(tree: Term)(owner: Symbol): Term = tree match {
+              case ident: Ident if selects.contains(ident.symbol) => selects(ident.symbol)
+              case _                                              => super.transformTerm(tree)(owner)
+            }
+          }
+          val rewritten = segments.zip(holders).flatMap { case (segment, segmentHolders) =>
+            val holderDefs: List[Statement] = segmentHolders.flatMap { case (module, members) =>
+              moduleDefs(
+                module,
+                members.map { case (valDef, member) =>
+                  ValDef(member, Some(replaceReferences.transformTerm(valDef.rhs.get)(member).changeOwner(member)))
+                }
+              )
+            }
+            // The holders go where the first moved `lazy val` of the segment was.
+            val firstMoved = segment.indexWhere(isLazyVal)
+            segment.zipWithIndex.flatMap {
+              case (statement, index) if isLazyVal(statement) => if index == firstMoved then holderDefs else Nil
+              case (statement, _) => List(replaceReferences.transformStatement(statement)(owner))
+            }
+          }
+          (rewritten, replaceReferences.transformTerm(value)(owner))
+        }
+      }
+    }
 
     override val traverse: fp.ApplicativeTraverse[ValDefs] = new fp.ApplicativeTraverse[ValDefs] {
 

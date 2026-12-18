@@ -1898,11 +1898,120 @@ trait ExprsScala2 extends Exprs { this: MacroCommonsScala2 =>
     override def closeScope[A](scoped: ValDefs[Expr[A]]): Expr[A] =
       if (scoped.definitions.isEmpty) scoped.value
       else
-        // The block tree is quasiquote-built and therefore untyped, so a bare `c.Expr[A](block)` would materialize an
-        // UNRESOLVED `WeakTypeTag[A]` (literally the abstract type parameter `A`), corrupting every `Expr.typeOf` on the
-        // result. `closeScope` has no `Type[A]` bound (adding one would break binary compatibility), but `scoped.value`
-        // already carries the caller's real type - so we re-tag with it.
-        c.Expr[A](q"..${scoped.definitions}; ${scoped.value}")(Expr.typeOf(scoped.value))
+      // The block tree is quasiquote-built and therefore untyped, so a bare `c.Expr[A](block)` would materialize an
+      // UNRESOLVED `WeakTypeTag[A]` (literally the abstract type parameter `A`), corrupting every `Expr.typeOf` on the
+      // result. `closeScope` has no `Type[A]` bound (adding one would break binary compatibility), but `scoped.value`
+      // already carries the caller's real type - so we re-tag with it.
+      {
+        val (definitions, value) = LazyValHolders.rewrite(scoped.definitions.toList, scoped.value.tree)
+        c.Expr[A](q"..$definitions; $value")(Expr.typeOf(scoped.value))
+      }
+
+    /** Moves the `lazy val`s of a block to holder objects, when there are more than `lazyValHolderThreshold` of them.
+      *
+      * The definitions of a scope are local to the expansion, and a local definition reading another local `lazy val`
+      * gets it as a parameter once the compiler lifts it to a method: a hundred of them make every call pass a hundred
+      * arguments, and over 254 the JVM refuses the method. An object is a single local, whatever it contains, so every
+      * moved `lazy val` becomes a member of such an object, and its references become selects (`holder.name`).
+      */
+    private object LazyValHolders {
+
+      private def isLazyVal(tree: Tree): Boolean = tree match {
+        case ValDef(mods, _, _, rhs) => mods.hasFlag(Flag.LAZY) && rhs.nonEmpty
+        case _                       => false
+      }
+
+      /** Definitions that can be moved around, without breaking the rule of a block: a reference forward over a `val`
+        * (or any other statement evaluated in place) is an error. Everything else (a `val`, a `var`, an expression)
+        * separates the block into segments.
+        */
+      private def isMovable(tree: Tree): Boolean = tree match {
+        case _: DefDef | _: ClassDef | _: ModuleDef => true
+        case ValDef(mods, _, _, _)                  => mods.hasFlag(Flag.LAZY)
+        case _                                      => false
+      }
+
+      /** The references are replaced by name, on trees which might not be typed yet, so the rewrite is skipped (the
+        * block keeps its old shape) when it could change what a name or a `this` means:
+        *   - an untyped `this` (`This(tpnme.EMPTY)`) means "the innermost enclosing class", which inside of a holder
+        *     would be the holder itself,
+        *   - another binder with the name of a moved `lazy val` (names created by `freshTerm` are unique, so this only
+        *     happens for hand-picked names) could shadow it, or be shadowed.
+        */
+      private def safeToRewrite(lazyVals: List[Tree], definitions: List[Tree], value: Tree): Boolean = {
+        val moved: Set[Name] = lazyVals.collect { case ValDef(_, name, _, _) => name: Name }.toSet
+        val trees = value :: definitions
+        val untypedThis = trees.exists(_.exists {
+          case This(qual) => qual == typeNames.EMPTY
+          case _          => false
+        })
+        val binders = trees.flatMap(_.collect {
+          case ValDef(_, name, _, _)       => name
+          case DefDef(_, name, _, _, _, _) => name
+          case ModuleDef(_, name, _)       => name
+          case Bind(name, _)               => name
+        })
+        val shadowed =
+          binders.groupBy(identity).exists { case (name, occurrences) => moved(name) && occurrences.size > 1 }
+        !untypedThis && !shadowed
+      }
+
+      def rewrite(definitions: List[Tree], value: Tree): (List[Tree], Tree) = {
+        val allLazyVals = definitions.filter(isLazyVal)
+        if (
+          lazyValHolderThreshold < 0 || allLazyVals.size <= lazyValHolderThreshold || !safeToRewrite(
+            allLazyVals,
+            definitions,
+            value
+          )
+        )
+          (definitions, value)
+        else {
+          // Each segment (the statements between two statements evaluated in place) gets holders of its own: this way
+          // no reference gets moved over a `val`, whatever was in the block.
+          val segments: List[List[Tree]] = {
+            val builder = List.newBuilder[List[Tree]]
+            var current = List.empty[Tree]
+            definitions.foreach { statement =>
+              if (isMovable(statement)) current = statement :: current
+              else {
+                if (current.nonEmpty) builder += current.reverse
+                current = Nil
+                builder += List(statement)
+              }
+            }
+            if (current.nonEmpty) builder += current.reverse
+            builder.result()
+          }
+          val holders: List[List[(TermName, List[ValDef])]] = segments.map { segment =>
+            segment.filter(isLazyVal).asInstanceOf[List[ValDef]].grouped(lazyValHolderSize).toList.map { group =>
+              (Expr.platformSpecific.freshTerm("lazyValHolder"), group)
+            }
+          }
+          val selects: Map[TermName, Tree] = holders.flatten.flatMap { case (holder, group) =>
+            group.map(valDef => valDef.name -> (q"$holder.${valDef.name}": Tree))
+          }.toMap
+          val replaceReferences = new Transformer {
+            override def transform(tree: Tree): Tree = tree match {
+              case Ident(name: TermName) if selects.contains(name) => selects(name)
+              case _                                               => super.transform(tree)
+            }
+          }
+          val rewritten = segments.zip(holders).flatMap { case (segment, segmentHolders) =>
+            val holderDefs: List[Tree] = segmentHolders.map { case (holder, group) =>
+              q"object $holder { ..${group.map(valDef => replaceReferences.transform(valDef))} }"
+            }
+            // The holders go where the first moved `lazy val` of the segment was.
+            val firstMoved = segment.indexWhere(isLazyVal)
+            segment.zipWithIndex.flatMap {
+              case (statement, index) if isLazyVal(statement) => if (index == firstMoved) holderDefs else Nil
+              case (statement, _)                             => List(replaceReferences.transform(statement))
+            }
+          }
+          (rewritten, replaceReferences.transform(value))
+        }
+      }
+    }
 
     override val traverse: fp.ApplicativeTraverse[ValDefs] = new fp.ApplicativeTraverse[ValDefs] {
 

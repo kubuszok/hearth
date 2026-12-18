@@ -182,6 +182,21 @@ object ExprsFixtures {
     new ExprsFixtures(q).testLambdaInsideValInsideQuotedLambda
 
   inline def testValDefsCreateAndUse: Data = ${ testValDefsCreateAndUseImpl }
+  inline def testLazyValHoldersReading40(inline member: Int): Data = ${ testLazyValHoldersReading40Impl('member) }
+  private def testLazyValHoldersReading40Impl(member: Expr[Int])(using q: Quotes): Expr[Data] =
+    new ExprsFixtures(q).testLazyValHoldersReading(40, member)
+  inline def testLazyValHoldersAroundStrictVals40: Data = ${ testLazyValHoldersAroundStrictVals40Impl }
+  private def testLazyValHoldersAroundStrictVals40Impl(using q: Quotes): Expr[Data] =
+    new ExprsFixtures(q).testLazyValHoldersAroundStrictVals(40)
+  inline def testLazyValHoldersAroundStrictVals300: Data = ${ testLazyValHoldersAroundStrictVals300Impl }
+  private def testLazyValHoldersAroundStrictVals300Impl(using q: Quotes): Expr[Data] =
+    new ExprsFixtures(q).testLazyValHoldersAroundStrictVals(300)
+  inline def testLazyValHolders10: Data = ${ testLazyValHolders10Impl }
+  private def testLazyValHolders10Impl(using q: Quotes): Expr[Data] = new ExprsFixtures(q).testLazyValHolders(10)
+  inline def testLazyValHolders40: Data = ${ testLazyValHolders40Impl }
+  private def testLazyValHolders40Impl(using q: Quotes): Expr[Data] = new ExprsFixtures(q).testLazyValHolders(40)
+  inline def testLazyValHolders300: Data = ${ testLazyValHolders300Impl }
+  private def testLazyValHolders300Impl(using q: Quotes): Expr[Data] = new ExprsFixtures(q).testLazyValHolders(300)
   private def testValDefsCreateAndUseImpl(using q: Quotes): Expr[Data] = new ExprsFixtures(q).testValDefsCreateAndUse
 
   inline def testValDefsInsideQuotedLambda: Data = ${ testValDefsInsideQuotedLambdaImpl }
