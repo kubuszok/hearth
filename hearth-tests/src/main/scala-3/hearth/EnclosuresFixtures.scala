@@ -69,7 +69,7 @@ object EnclosuresFixtures {
   inline def testDeclaredMemberNames: Data = ${ testDeclaredMemberNamesImpl }
   private def testDeclaredMemberNamesImpl(using q: Quotes): Expr[Data] =
     new EnclosuresFixtures(q).testDeclaredMemberNames
-  inline def testInnermostEnclosureAsError: Data = ${ testInnermostEnclosureAsErrorImpl }
-  private def testInnermostEnclosureAsErrorImpl(using q: Quotes): Expr[Data] =
-    new EnclosuresFixtures(q).testInnermostEnclosureAsError
+  inline def testEnclosingScopeAsError: Data = ${ testEnclosingScopeAsErrorImpl }
+  private def testEnclosingScopeAsErrorImpl(using q: Quotes): Expr[Data] =
+    new EnclosuresFixtures(q).testEnclosingScopeAsError
 }

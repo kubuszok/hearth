@@ -23,7 +23,7 @@ final private class EnclosuresFixtures(val c: blackbox.Context) extends MacroCom
   def testUninferredMembersImpl: c.Expr[Data] = testUninferredMembers
   def testWireImpl[A: c.WeakTypeTag]: c.Expr[A] = testWire[A]
   def testDeclaredMemberNamesImpl: c.Expr[Data] = testDeclaredMemberNames
-  def testInnermostEnclosureAsErrorImpl: c.Expr[Data] = testInnermostEnclosureAsError
+  def testEnclosingScopeAsErrorImpl: c.Expr[Data] = testEnclosingScopeAsError
 }
 
 object EnclosuresFixtures {
@@ -44,5 +44,5 @@ object EnclosuresFixtures {
   def testUninferredMembers: Data = macro EnclosuresFixtures.testUninferredMembersImpl
   def testWire[A]: A = macro EnclosuresFixtures.testWireImpl[A]
   def testDeclaredMemberNames: Data = macro EnclosuresFixtures.testDeclaredMemberNamesImpl
-  def testInnermostEnclosureAsError: Data = macro EnclosuresFixtures.testInnermostEnclosureAsErrorImpl
+  def testEnclosingScopeAsError: Data = macro EnclosuresFixtures.testEnclosingScopeAsErrorImpl
 }

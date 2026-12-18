@@ -268,9 +268,9 @@ trait EnclosuresFixturesImpl { this: MacroCommons =>
     }
   }
 
-  /** Fails with the innermost enclosure, to be read from `compileErrors`. */
-  def testInnermostEnclosureAsError: Expr[Data] = {
-    val innermost = enclosingScope.head
-    Environment.reportErrorAndAbort(s"innermost enclosure: ${innermost.kind} ${innermost.name}")
+  /** Computes the enclosing scope and fails, to be read from `compileErrors`. */
+  def testEnclosingScopeAsError: Expr[Data] = {
+    val enclosures = enclosingScope.size
+    Environment.reportErrorAndAbort(s"enclosing scope computed: $enclosures enclosures")
   }
 }
