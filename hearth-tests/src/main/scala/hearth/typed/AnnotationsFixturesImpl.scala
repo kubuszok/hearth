@@ -6,26 +6,27 @@ import hearth.data.Data
 trait AnnotationsFixturesImpl { this: MacroCommons =>
 
   /** With `separatingWritten` the written argument and the default, otherwise only what the annotation's value is. */
-  private def renderParsed(annotation: Expr_??, separatingWritten: Boolean): Data = Annotations.parse(annotation) match {
-    case Right(parsed) =>
-      def render(evaluated: Either[String, Option[Any]]): Data = evaluated match {
-        case Right(Some(value)) => Data(value.toString)
-        case Right(None)        => Data("<none>")
-        case Left(error)        => Data(s"<error: $error>")
-      }
-      val arguments = parsed.arguments.toList.map { case (name, argument) =>
-        val evaluated =
-          if (separatingWritten) "value" -> render(argument.value.value)
-          else "valueOrDefault" -> render(argument.value.valueOrDefault.map(Some(_)))
-        name -> Data.map(
-          "type" -> Data(argument.Underlying.plainPrint),
-          evaluated,
-          "default" -> render(argument.value.default)
-        )
-      }
-      Data.map("type" -> Data(parsed.tpe.plainPrint), "arguments" -> Data.map(arguments*))
-    case Left(error) => Data(s"<error: $error>")
-  }
+  private def renderParsed(annotation: Expr_??, separatingWritten: Boolean): Data =
+    Annotations.parse(annotation) match {
+      case Right(parsed) =>
+        def render(evaluated: Either[String, Option[Any]]): Data = evaluated match {
+          case Right(Some(value)) => Data(value.toString)
+          case Right(None)        => Data("<none>")
+          case Left(error)        => Data(s"<error: $error>")
+        }
+        val arguments = parsed.arguments.toList.map { case (name, argument) =>
+          val evaluated =
+            if (separatingWritten) "value" -> render(argument.value.value)
+            else "valueOrDefault" -> render(argument.value.valueOrDefault.map(Some(_)))
+          name -> Data.map(
+            "type" -> Data(argument.Underlying.plainPrint),
+            evaluated,
+            "default" -> render(argument.value.default)
+          )
+        }
+        Data.map("type" -> Data(parsed.tpe.plainPrint), "arguments" -> Data.map(arguments*))
+      case Left(error) => Data(s"<error: $error>")
+    }
 
   private def isExample(annotation: Expr_??): Boolean =
     annotation.Underlying.plainPrint.startsWith("hearth.examples.parsed_annotations.")
@@ -62,7 +63,8 @@ trait AnnotationsFixturesImpl { this: MacroCommons =>
       case List(withDefaults) => Annotations.parse(withDefaults)
       case other              => Left(s"Expected exactly one annotation, got ${other.size}")
     }
-    def describe(result: Either[String, Any]): Data = result.fold(error => Data(s"<error: $error>"), v => Data(v.toString))
+    def describe(result: Either[String, Any]): Data =
+      result.fold(error => Data(s"<error: $error>"), v => Data(v.toString))
     Expr(
       Data.map(
         "isOfType" -> Data(parsed.toOption.exists(_.isOfType[hearth.examples.parsed_annotations.withDefaults])),
