@@ -368,4 +368,7 @@ object MethodsFixtures {
   inline def testHasMethodsNamed[A](inline names: String*): Data = ${ testHasMethodsNamedImpl[A]('names) }
   private def testHasMethodsNamedImpl[A: Type](names: Expr[Seq[String]])(using q: Quotes): Expr[Data] =
     new MethodsFixtures(q).testHasMethodsNamed[A](names)
+  inline def testAnnotationsReadFirst[A](inline name: String): Data = ${ testAnnotationsReadFirstImpl[A]('name) }
+  private def testAnnotationsReadFirstImpl[A: Type](name: Expr[String])(using q: Quotes): Expr[Data] =
+    new MethodsFixtures(q).testAnnotationsReadFirst[A](name)
 }

@@ -1768,4 +1768,14 @@ trait MethodsFixturesImpl { this: MacroCommons =>
     loop(method)
     Expr(Data.list(steps.toList*))
   }
+
+  /** The types of the annotations of the methods named `name` of `A`, read before anything else about them. */
+  def testAnnotationsReadFirst[A: Type](name: Expr[String]): Expr[Data] = {
+    val methodName = Expr.unapply(name).getOrElse(Environment.reportErrorAndAbort("name must be a literal"))
+    val untyped = UntypedMethod.unsortedMethods(UntypedType.fromTyped[A]).filter(_.name == methodName)
+    val untypedAnnotations = untyped.flatMap(_.annotationTypes).map(tpe => Data(UntypedType.plainPrint(tpe)))
+    val typed = Type[A].unsortedMethods.filter(_.name == methodName)
+    val typedAnnotations = typed.flatMap(_.annotations).map(ann => Data(ann.Underlying.plainPrint))
+    Expr(Data.map("untyped" -> Data.list(untypedAnnotations*), "typed" -> Data.list(typedAnnotations*)))
+  }
 }

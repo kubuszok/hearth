@@ -350,10 +350,16 @@ trait UntypedMethodsScala2 extends UntypedMethods { this: MacroCommonsScala2 =>
     override lazy val name: String = symbolName(symbol)
     override def position: Option[Position] = positionOf(symbol)
 
+    // The annotations of a member are entered when its signature is completed, which for a class type checked after the
+    // macro's file has not happened yet - unless it is being typed right now, when completing it would be cyclic.
+    private lazy val completedAnnotations: List[Annotation] = {
+      if (!isBeingTyped(symbol)) symbol.typeSignature: Unit
+      symbol.annotations
+    }
     override def annotations: List[UntypedExpr] =
-      symbol.annotations.map(ann => c.untypecheck(ann.tree))
+      completedAnnotations.map(ann => c.untypecheck(ann.tree))
     override def annotationTypes: List[UntypedType] =
-      symbol.annotations.map(_.tree.tpe)
+      completedAnnotations.map(_.tree.tpe)
 
     override def isConstructor: Boolean = symbol.isConstructor
 
