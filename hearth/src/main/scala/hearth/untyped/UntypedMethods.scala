@@ -534,7 +534,8 @@ trait UntypedMethods { this: MacroCommons =>
       *
       * @since 0.4.7
       */
-    final def visibility: String = renderVisibility(hearth.treeprinter.SyntaxHighlight.plain).getOrElse("public")
+    final def visibilityString: String =
+      renderVisibility(hearth.treeprinter.SyntaxHighlight.plain).getOrElse("public")
 
     private def renderVisibility(hl: hearth.treeprinter.SyntaxHighlight): Option[String] = {
       def modifier(keyword: String, within: Option[String]): String =

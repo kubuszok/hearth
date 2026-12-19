@@ -97,7 +97,7 @@ trait TypesFixturesImpl { this: MacroCommons =>
 
   def testMethodVisibilities[A: Type]: Expr[Data] = Expr(
     Data.map(Type[A].methods.collect {
-      case method if method.name.endsWith("Def") => method.name -> Data(method.visibility)
+      case method if method.name.endsWith("Def") => method.name -> Data(method.visibilityString)
     }*)
   )
 
@@ -105,7 +105,7 @@ trait TypesFixturesImpl { this: MacroCommons =>
   def testCaseFieldVisibilities[A: Type]: Expr[Data] = Expr(
     Data.list(CaseClass.parse[A].toOption.toList.flatMap(_.caseFields).map { field =>
       Data.map(
-        "visibility" -> Data(field.visibility),
+        "visibility" -> Data(field.visibilityString),
         "isPrivate" -> Data(field.isPrivate),
         "privateWithin" -> Data(field.privateWithin.getOrElse("<none>"))
       )

@@ -362,9 +362,11 @@ trait Methods { this: MacroCommons =>
       * A non-public case field reports its declared visibility on both platforms (on Scala 2 it is read through a
       * public synthetic accessor).
       *
+      * A `String`, until a `Visibility` ADT can be added without a binary-incompatible change.
+      *
       * @since 0.4.7
       */
-    final lazy val visibility: String = asUntyped.visibility
+    final lazy val visibilityString: String = asUntyped.visibilityString
 
     /** Whether this member is reachable under the given [[Accessible]] scope.
       *

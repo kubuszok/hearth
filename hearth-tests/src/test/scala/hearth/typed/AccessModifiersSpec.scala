@@ -32,7 +32,7 @@ final class AccessModifiersSpec extends MacroSuite {
 
   group("typed.Methods") {
 
-    group("method Method.visibility") {
+    group("method Method.visibilityString") {
       import TypesFixtures.{testCaseFieldVisibilities, testMethodVisibilities}
 
       test("is the visibility modifier as written in the source") {
