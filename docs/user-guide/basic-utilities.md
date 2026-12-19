@@ -950,6 +950,20 @@ searching `Encoder[Page[Item]]` does not stop `Page.enc[A](implicit a: Encoder[A
    `Implicits.search`). A self-excluding auto-derivation imported by the user can then be expanded again for a
    dependency (in the cases we tested that nesting ended, as the nested expansion's own search failed)
 
+**An implicit that only the macro uses is unused to `-Wunused`** (Scala 3): when a macro summons an implicit only to
+decide something - e.g. a marker allowing it to derive a type - and the found expression is not in the generated code,
+`-Wunused` reports the import, the local `given` or the private `given` that brings it into scope as unused. A
+`-Werror` build then fails, and a tool removing unused imports changes what the macro does. Reference the found
+expression from the generated code:
+
+```scala
+// marker: Expr[AllowDerivation] found by Expr.summonImplicit, result: Expr[A] - the generated code
+Expr.quote {
+  val _ = Expr.splice(marker)
+  Expr.splice(result)
+}
+```
+
 **Why a search failed** (since 0.4.6): `SummoningResult.reason: Option[String]` is the compiler's explanation of a
 failed search (`None` for `Found`), and `isCandidateMacroFailure` tells whether it failed because the macro of a
 candidate threw an exception during its expansion. A derivation should then fail with the `reason` instead of deriving
