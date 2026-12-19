@@ -95,6 +95,23 @@ trait TypesFixturesImpl { this: MacroCommons =>
     }*)
   )
 
+  def testMethodVisibilities[A: Type]: Expr[Data] = Expr(
+    Data.map(Type[A].methods.collect {
+      case method if method.name.endsWith("Def") => method.name -> Data(method.visibility)
+    }*)
+  )
+
+  /** The visibility of each case field of `A`, in order, also as `isPrivate`/`privateWithin`. */
+  def testCaseFieldVisibilities[A: Type]: Expr[Data] = Expr(
+    Data.list(CaseClass.parse[A].toOption.toList.flatMap(_.caseFields).map { field =>
+      Data.map(
+        "visibility" -> Data(field.visibility),
+        "isPrivate" -> Data(field.isPrivate),
+        "privateWithin" -> Data(field.privateWithin.getOrElse("<none>"))
+      )
+    }*)
+  )
+
   def testShortName[A: Type]: Expr[String] = Expr(Type[A].shortName)
 
   def testFlags[A: Type]: Expr[Data] = Expr(

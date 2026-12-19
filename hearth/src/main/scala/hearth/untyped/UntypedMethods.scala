@@ -527,6 +527,26 @@ trait UntypedMethods { this: MacroCommons =>
       * @param hl
       *   the syntax highlighter controlling coloring (`plain` for none, `ANSI` for color)
       */
+    /** The visibility modifier as written in the source: `private`, `protected`, `private[X]` or `protected[X]`, and
+      * `public` for a member without one. `private[this]` is `private` (Scala 3 does not tell them apart).
+      *
+      * E.g. for an error message saying where a member is accessible.
+      *
+      * @since 0.4.7
+      */
+    final def visibility: String = renderVisibility(hearth.treeprinter.SyntaxHighlight.plain).getOrElse("public")
+
+    private def renderVisibility(hl: hearth.treeprinter.SyntaxHighlight): Option[String] = {
+      def modifier(keyword: String, within: Option[String]): String =
+        hl.highlightKeyword(keyword) + within.fold("")(scope => "[" + hl.highlightTypeDef(scope) + "]")
+      if (isPrivate) Some(modifier("private", privateWithin))
+      else if (isProtected) Some(modifier("protected", protectedWithin))
+      else
+        privateWithin
+          .map(scope => modifier("private", Some(scope)))
+          .orElse(protectedWithin.map(scope => modifier("protected", Some(scope))))
+    }
+
     @scala.annotation.nowarn("msg=unused value|discarded non-Unit value")
     final def renderSignature(instanceTpe: UntypedType, hl: hearth.treeprinter.SyntaxHighlight): String = {
       val sb = new StringBuilder
@@ -540,22 +560,7 @@ trait UntypedMethods { this: MacroCommons =>
         sb.append(hl.highlightKeyword("new")).append(" ").append(typeName)
       } else {
         sb.append(typeName).append(": ")
-        if (isPrivate) {
-          sb.append(hl.highlightKeyword("private"))
-          privateWithin.foreach(s => sb.append("[").append(hl.highlightTypeDef(s)).append("]"))
-          sb.append(" ")
-        } else if (isProtected) {
-          sb.append(hl.highlightKeyword("protected"))
-          protectedWithin.foreach(s => sb.append("[").append(hl.highlightTypeDef(s)).append("]"))
-          sb.append(" ")
-        } else {
-          privateWithin.foreach(s =>
-            sb.append(hl.highlightKeyword("private")).append("[").append(hl.highlightTypeDef(s)).append("] ")
-          )
-          protectedWithin.foreach(s =>
-            sb.append(hl.highlightKeyword("protected")).append("[").append(hl.highlightTypeDef(s)).append("] ")
-          )
-        }
+        renderVisibility(hl).foreach(visibility => sb.append(visibility).append(" "))
         if (isImplicit) sb.append(hl.highlightKeyword("implicit")).append(" ")
         if (isFinal) sb.append(hl.highlightKeyword("final")).append(" ")
         if (isAbstract && isOverride) sb.append(hl.highlightKeyword("abstract")).append(" ")

@@ -141,6 +141,14 @@ object TypesFixtures {
   private def testMethodsAvailableAtCallSiteImpl[A: Type](using q: Quotes): Expr[Data] =
     new TypesFixtures(q).testMethodsAvailableAtCallSite[A]
 
+  inline def testMethodVisibilities[A]: Data = ${ testMethodVisibilitiesImpl[A] }
+  private def testMethodVisibilitiesImpl[A: Type](using q: Quotes): Expr[Data] =
+    new TypesFixtures(q).testMethodVisibilities[A]
+
+  inline def testCaseFieldVisibilities[A]: Data = ${ testCaseFieldVisibilitiesImpl[A] }
+  private def testCaseFieldVisibilitiesImpl[A: Type](using q: Quotes): Expr[Data] =
+    new TypesFixtures(q).testCaseFieldVisibilities[A]
+
   inline def testAvailability[A]: Data = ${ testAvailabilityImpl[A] }
   private def testAvailabilityImpl[A: Type](using q: Quotes): Expr[Data] = new TypesFixtures(q).testAvailability[A]
 

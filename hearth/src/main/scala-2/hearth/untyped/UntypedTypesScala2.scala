@@ -216,19 +216,24 @@ trait UntypedTypesScala2 extends UntypedTypes { this: MacroCommonsScala2 =>
 
       private val syntheticCaseAccessorName = "(.+)\\$access\\$\\d+".r
 
+      /** The symbol whose visibility is the declared one of `symbol0`.
+        *
+        * For a non-public case field `b`, Scala 2 marks the public synthetic accessor `b$access$1` as the case
+        * accessor, while the user-declared member keeps its declared visibility (Scala 3 has no such synthetic accessor
+        * and keeps the restricted `b` as the case accessor). To report visibility consistently between the platforms,
+        * we answer for the underlying user-declared member instead of the synthetic accessor.
+        */
+      def visibilitySymbol(symbol0: Symbol): Symbol = symbolName(symbol0) match {
+        case syntheticCaseAccessorName(fieldName) if symbol0.isMethod && symbol0.asMethod.isCaseAccessor =>
+          symbol0.owner.typeSignature.member(TermName(fieldName)) match {
+            case NoSymbol   => symbol0
+            case underlying => underlying
+          }
+        case _ => symbol0
+      }
+
       def symbolAvailable(symbol0: Symbol, scope: Accessible): Boolean = {
-        // For a non-public case field `b`, Scala 2 marks the public synthetic accessor `b$access$1` as the case
-        // accessor, while the user-declared member keeps its declared visibility (Scala 3 has no such synthetic
-        // accessor and keeps the restricted `b` as the case accessor). To keep visibility filtering consistent
-        // between the platforms, we answer for the underlying user-declared member instead of the synthetic accessor.
-        val symbol = symbolName(symbol0) match {
-          case syntheticCaseAccessorName(fieldName) if symbol0.isMethod && symbol0.asMethod.isCaseAccessor =>
-            symbol0.owner.typeSignature.member(TermName(fieldName)) match {
-              case NoSymbol   => symbol0
-              case underlying => underlying
-            }
-          case _ => symbol0
-        }
+        val symbol = visibilitySymbol(symbol0)
 
         val owner = symbol.owner
         val enclosing = c.internal.enclosingOwner

@@ -2542,10 +2542,15 @@ forwards to the constructor), but it is listed among the methods of the companio
 | `method.isProtected`             | `true` if strictly protected (not `protected[pkg]`)  |
 | `method.privateWithin`           | `Some("pkg")` for `private[pkg]`, `None` otherwise   |
 | `method.protectedWithin`         | `Some("pkg")` for `protected[pkg]`, `None` otherwise |
+| `method.visibility`              | `"private[pkg]"` etc. as written, or `"public"`      |
 | `method.isAvailable(Everywhere)` | `true` for public methods                            |
 | `method.isAvailable(AtCallSite)` | `true` if accessible from call site                  |
 
 `isAvailable(AtCallSite)` uses the same rules as `Type.isAvailable` (see "Visibility checks" of `Type`).
+
+`visibility` (since 0.4.7) is the modifier as written in the source - `private`, `protected`, `private[X]` or
+`protected[X]` - or `public`, e.g. for an error message saying where a member is accessible. A non-public case field
+reports its declared visibility on both platforms (on Scala 2 it is read through a public synthetic accessor).
 
 **Arity**:
 

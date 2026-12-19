@@ -356,6 +356,16 @@ trait Methods { this: MacroCommons =>
     final lazy val privateWithin: Option[String] = asUntyped.privateWithin
     final lazy val protectedWithin: Option[String] = asUntyped.protectedWithin
 
+    /** The visibility modifier as written in the source: `private`, `protected`, `private[X]` or `protected[X]`, and
+      * `public` for a member without one.
+      *
+      * A non-public case field reports its declared visibility on both platforms (on Scala 2 it is read through a
+      * public synthetic accessor).
+      *
+      * @since 0.4.7
+      */
+    final lazy val visibility: String = asUntyped.visibility
+
     /** Whether this member is reachable under the given [[Accessible]] scope.
       *
       * @since 0.1.0

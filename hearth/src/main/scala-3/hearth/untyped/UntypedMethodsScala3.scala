@@ -494,8 +494,9 @@ trait UntypedMethodsScala3 extends UntypedMethods { this: MacroCommonsScala3 =>
     override def isProtected: Boolean =
       symbol.flags.is(Flags.Protected) &&
         symbol.protectedWithin.isEmpty
-    override def privateWithin: Option[String] = symbol.privateWithin.map(_.typeSymbol.name)
-    override def protectedWithin: Option[String] = symbol.protectedWithin.map(_.typeSymbol.name)
+    // The qualifier of `private[SomeObject]` is the object's module class, named `SomeObject$`.
+    override def privateWithin: Option[String] = symbol.privateWithin.map(_.typeSymbol.name.stripSuffix("$"))
+    override def protectedWithin: Option[String] = symbol.protectedWithin.map(_.typeSymbol.name.stripSuffix("$"))
     override def isAvailable(scope: Accessible): Boolean = symbolAvailable(symbol, scope)
 
     private def paramTypePrintsImpl(

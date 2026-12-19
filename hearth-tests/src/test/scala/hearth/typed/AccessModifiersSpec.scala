@@ -32,6 +32,38 @@ final class AccessModifiersSpec extends MacroSuite {
 
   group("typed.Methods") {
 
+    group("method Method.visibility") {
+      import TypesFixtures.{testCaseFieldVisibilities, testMethodVisibilities}
+
+      test("is the visibility modifier as written in the source") {
+        testMethodVisibilities[AccessModifiers.Owner] <==> Data.map(
+          "publicDef" -> Data("public"),
+          "privateDef" -> Data("private"),
+          "protectedDef" -> Data("protected"),
+          "packagePrivateDef" -> Data("private[access]"),
+          "packageProtectedDef" -> Data("protected[access]"),
+          "enclosingObjectPrivateDef" -> Data("private[AccessModifiers]")
+        )
+      }
+
+      test("is the declared visibility of a non-public case field, also where it is read by a synthetic accessor") {
+        def field(visibility: String, isPrivate: Boolean, privateWithin: String = "<none>") =
+          Data.map(
+            "visibility" -> Data(visibility),
+            "isPrivate" -> Data(isPrivate),
+            "privateWithin" -> Data(privateWithin)
+          )
+        testCaseFieldVisibilities[examples.classes.ExampleCaseClassWithClassPrivateField] <==> Data.list(
+          field("public", isPrivate = false),
+          field("private", isPrivate = true)
+        )
+        testCaseFieldVisibilities[examples.classes.ExampleCaseClassWithPrivateField] <==> Data.list(
+          field("public", isPrivate = false),
+          field("private[hearth]", isPrivate = false, privateWithin = "hearth")
+        )
+      }
+    }
+
     group("method Method.isAvailable(AtCallSite) of members of every access kind") {
 
       test("is true for all of them inside their owner class") {

@@ -7,7 +7,7 @@ trait UntypedMethodsScala2 extends UntypedMethods { this: MacroCommonsScala2 =>
 
   import c.universe.*
 
-  import UntypedType.platformSpecific.{isBeingTyped, positionOf, symbolAvailable, symbolName}
+  import UntypedType.platformSpecific.{isBeingTyped, positionOf, symbolAvailable, symbolName, visibilitySymbol}
 
   final class UntypedParameter private (val method: UntypedMethod, val symbol: TermSymbol, val index: Int)
       extends UntypedParameterMethods {
@@ -375,20 +375,22 @@ trait UntypedMethodsScala2 extends UntypedMethods { this: MacroCommonsScala2 =>
       (symbol: Symbol).isAbstract || symbol.asInstanceOf[scala.reflect.internal.Symbols#Symbol].isAbstractOverride
     override def isOverride: Boolean = if (symbol.isMethod) symbol.asMethod.overrides.nonEmpty else false
 
+    // The declared visibility, also of a non-public case field read through its public synthetic accessor.
+    private lazy val declared: Symbol = visibilitySymbol(symbol)
     override def isPrivate: Boolean =
-      (symbol.isPrivate || symbol.isPrivateThis) &&
-        Option(symbol.privateWithin).forall(_ == NoSymbol)
+      (declared.isPrivate || declared.isPrivateThis) &&
+        Option(declared.privateWithin).forall(_ == NoSymbol)
     override def isProtected: Boolean =
-      (symbol.isProtected || symbol.isProtectedThis) &&
-        Option(symbol.privateWithin).forall(_ == NoSymbol)
+      (declared.isProtected || declared.isProtectedThis) &&
+        Option(declared.privateWithin).forall(_ == NoSymbol)
     override def privateWithin: Option[String] = {
-      val pw = Option(symbol.privateWithin).filterNot(_ == NoSymbol)
+      val pw = Option(declared.privateWithin).filterNot(_ == NoSymbol)
       // `private[pkg]` sets only `privateWithin`, without the PRIVATE flag that a plain `private` has.
-      pw.filter(_ => !symbol.isProtected).map(_.name.toString)
+      pw.filter(_ => !declared.isProtected).map(_.name.toString)
     }
     override def protectedWithin: Option[String] = {
-      val pw = Option(symbol.privateWithin).filterNot(_ == NoSymbol)
-      pw.filter(_ => symbol.isProtected).map(_.name.toString)
+      val pw = Option(declared.privateWithin).filterNot(_ == NoSymbol)
+      pw.filter(_ => declared.isProtected).map(_.name.toString)
     }
     override def isAvailable(scope: Accessible): Boolean = symbolAvailable(symbol, scope)
 
