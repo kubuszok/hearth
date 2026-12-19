@@ -950,11 +950,12 @@ searching `Encoder[Page[Item]]` does not stop `Page.enc[A](implicit a: Encoder[A
    `Implicits.search`). A self-excluding auto-derivation imported by the user can then be expanded again for a
    dependency (in the cases we tested that nesting ended, as the nested expansion's own search failed)
 
-**An implicit that only the macro uses is unused to `-Wunused`** (Scala 3): when a macro summons an implicit only to
-decide something - e.g. a marker allowing it to derive a type - and the found expression is not in the generated code,
-`-Wunused` reports the import, the local `given` or the private `given` that brings it into scope as unused. A
-`-Werror` build then fails, and a tool removing unused imports changes what the macro does. Reference the found
-expression from the generated code:
+**An implicit that only the macro uses is unused to `-Wunused`**: when a macro summons an implicit only to decide
+something - e.g. a marker allowing it to derive a type - and the found expression is not in the generated code,
+`-Wunused` reports the definition that brings it into scope as unused: a local or private `implicit val`/`given` on
+both Scala 2 and Scala 3, and on Scala 3 also an import (Scala 2 counts the macro's implicit search as a use of an
+import). A `-Werror` build then fails, and a tool removing unused definitions changes what the macro does. Reference the
+found expression from the generated code:
 
 ```scala
 // marker: Expr[AllowDerivation] found by Expr.summonImplicit, result: Expr[A] - the generated code
