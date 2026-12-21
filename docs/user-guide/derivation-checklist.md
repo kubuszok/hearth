@@ -109,6 +109,7 @@ Methods over 8000 bytes of bytecode are never JIT-compiled by HotSpot (`DontComp
 - [ ] An `Expr` spliced more than once (e.g. once per field) is copied at every use - bind it to a `val` with `ValDefs.createVal` first, or one expansion over a wide inline argument fails with "Method too large" (64 KB)
 - [ ] No `try`, `if` or `match` inside argument lists (e.g. a constructor call with one per field) — the operand-stack spills and `StackMapTable` frames grow quadratically; bind each to a `val` first
 - [ ] No nesting per field (a closure, `flatMap` or `match` inside the previous field's)
+- [ ] Collections with one element per field are built with one call (`List(Expr.splice(VarArgs.from(exprs))*)`), not by folding with `::` / `+:` / `:+` — such code is nested once per element, and ~100 of them exceed the recursion limit of Scala 3.10 (`Recursion limit exceeded`)
 - [ ] Branch in the macro on statically known configuration instead of emitting a runtime `if` per field; for runtime configuration, compute the decision once per call, not per field
 - [ ] No local `lazy val`s in code that runs per call — each one allocates a holder and goes through a synchronized initializer
 - [ ] Cache summoned instances and helpers once per type class instance, not once per call

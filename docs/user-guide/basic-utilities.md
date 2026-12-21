@@ -1429,6 +1429,12 @@ Expr.quote {
 }
 ```
 
+!!! tip "This is how to build a collection from a `List[Expr[A]]`"
+
+    `VarArgs.from(exprs)` works with any variadic factory (`List`, `Vector`, `Set`, `Json.obj`, ...). Prefer it to folding
+    the expressions with `::`, which nests the generated code once per element and makes wide types fail to compile - see
+    [the warning in Cross Quotes](cross-quotes.md#limitations).
+
 ### `FreshName`
 
 `FreshName` describes a strategy for generating fresh variable names to avoid clashes, used, e.g., by [`MatchCase`](#matchcase)es,
