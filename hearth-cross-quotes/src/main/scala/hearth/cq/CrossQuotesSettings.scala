@@ -17,6 +17,13 @@ object CrossQuotesSettings {
   /** Cross-quotes name should have been checked by the compiler, it's already trimmed. */
   def parseLoggingSettingsForScala3(settings: List[String]): (Option[JFile], Int, Int) => Boolean = parse(settings)
 
+  /** Name of the setting that switches Scala 3 to the symbol-aware rewriting after the typer (`typed=true`). */
+  val typedSettingName = "typed"
+
+  /** Whether `-P:hearth.cross-quotes:typed=true` was passed (Scala 3 only, defaults to `false`). */
+  def parseTypedSettingForScala3(settings: List[String]): Boolean =
+    settings.exists(setting => setting.trim == typedSettingName || setting.trim == typedSettingName + "=true")
+
   /** Name of the logging setting. */
   val loggingSettingName = "logging"
 
