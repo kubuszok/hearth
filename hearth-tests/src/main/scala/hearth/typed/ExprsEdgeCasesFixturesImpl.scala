@@ -115,6 +115,54 @@ trait ExprsEdgeCasesFixturesImpl { this: MacroCommons =>
     )
   }
 
+  private val DescribedIntTypeEE: Type[hearth.examples.summoning.Described[Int]] =
+    Type.of[hearth.examples.summoning.Described[Int]]
+  private val DescribedWrappedIntTypeEE
+      : Type[hearth.examples.summoning.Described[hearth.examples.summoning.Wrapped[Int]]] =
+    Type.of[hearth.examples.summoning.Described[hearth.examples.summoning.Wrapped[Int]]]
+
+  /** Every summoned instance comes with definitions of its own (directly or in the instance it is built from), which
+    * the generated lambda, `lazy val`s and `def`s (with parameters they do not use) move into their bodies.
+    */
+  def testSummonedDefinitionsMovedIntoBodies: Expr[Data] = {
+    implicit val intType: Type[Int] = IntTypeEE
+    implicit val stringType: Type[String] = StringTypeEE
+    implicit val describedType: Type[hearth.examples.summoning.Described[Int]] = DescribedIntTypeEE
+    implicit val describedWrappedType
+        : Type[hearth.examples.summoning.Described[hearth.examples.summoning.Wrapped[Int]]] =
+      DescribedWrappedIntTypeEE
+    def describe(): Expr[String] = {
+      val described = Expr.summonImplicit[hearth.examples.summoning.Described[Int]].toOption.get
+      val describedWrapped =
+        Expr.summonImplicit[hearth.examples.summoning.Described[hearth.examples.summoning.Wrapped[Int]]].toOption.get
+      Expr.quote(Expr.splice(described).describe + ", " + Expr.splice(describedWrapped).describe)
+    }
+
+    var cache = ValDefsCache.empty
+    cache = ValDefBuilder.ofLazy[String]("cachedLazy").buildCachedWith(cache, "lazy")(_ => describe())
+    cache = ValDefBuilder.ofDef0[String]("cachedDef").buildCachedWith(cache, "def")(_ => describe())
+    cache = ValDefBuilder.ofDef1[Int, String]("cachedDef1", "unused").buildCachedWith(cache, "def1")(_ => describe())
+    val cachedLazy = cache.get0Ary[String]("lazy").get
+    val cachedDef = cache.get0Ary[String]("def").get
+    val cachedDef1 = cache.get1Ary[Int, String]("def1").get
+    val lambda = LambdaBuilder.of1[Int]("unused").map(_ => describe()).build[String]
+    val lazyVal = ValDefs.createLazy(describe(), "lazyVal").use(identity)
+    val defn = ValDefs.createDef(describe(), "defn").use(identity)
+
+    cache.toValDefs.use { _ =>
+      Expr.quote {
+        Data.map(
+          "cached lazy val" -> Data(Expr.splice(cachedLazy)),
+          "cached def" -> Data(Expr.splice(cachedDef)),
+          "cached def with a parameter" -> Data(Expr.splice(cachedDef1(Expr(1)))),
+          "lambda" -> Data(Expr.splice(lambda).apply(1)),
+          "lazy val" -> Data(Expr.splice(lazyVal)),
+          "def" -> Data(Expr.splice(defn))
+        )
+      }
+    }
+  }
+
   // Expr.value / Expr.unapply
 
   def testExprValueInt(expr: Expr[Int]): Expr[Data] =

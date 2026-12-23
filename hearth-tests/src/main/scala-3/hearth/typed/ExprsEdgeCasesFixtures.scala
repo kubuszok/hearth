@@ -40,6 +40,10 @@ object ExprsEdgeCasesFixtures {
   private def testSummoningOutcomeImpl[A: Type](using q: Quotes): Expr[Data] =
     new ExprsEdgeCasesFixtures(q).testSummoningOutcome[A]
 
+  inline def testSummonedDefinitionsMovedIntoBodies: Data = ${ testSummonedDefinitionsMovedIntoBodiesImpl }
+  private def testSummonedDefinitionsMovedIntoBodiesImpl(using q: Quotes): Expr[Data] =
+    new ExprsEdgeCasesFixtures(q).testSummonedDefinitionsMovedIntoBodies
+
   inline def testExprValueInt(inline expr: Int): Data = ${ testExprValueIntImpl('expr) }
   private def testExprValueIntImpl(expr: Expr[Int])(using q: Quotes): Expr[Data] =
     new ExprsEdgeCasesFixtures(q).testExprValueInt(expr)

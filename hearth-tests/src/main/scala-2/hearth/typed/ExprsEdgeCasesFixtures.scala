@@ -16,6 +16,8 @@ final private class ExprsEdgeCasesFixtures(val c: blackbox.Context)
 
   def testSummoningOutcomeImpl[A: c.WeakTypeTag]: c.Expr[Data] = testSummoningOutcome[A]
 
+  def testSummonedDefinitionsMovedIntoBodiesImpl: c.Expr[Data] = testSummonedDefinitionsMovedIntoBodies
+
   def testExprValueIntImpl(expr: c.Expr[Int]): c.Expr[Data] = testExprValueInt(expr)
 
   def testExprValueStringImpl(expr: c.Expr[String]): c.Expr[Data] = testExprValueString(expr)
@@ -82,6 +84,9 @@ object ExprsEdgeCasesFixtures {
   def testExistentialExpr[A](expr: A): Data = macro ExprsEdgeCasesFixtures.testExistentialExprImpl[A]
 
   def testSummoningOutcome[A]: Data = macro ExprsEdgeCasesFixtures.testSummoningOutcomeImpl[A]
+
+  def testSummonedDefinitionsMovedIntoBodies: Data =
+    macro ExprsEdgeCasesFixtures.testSummonedDefinitionsMovedIntoBodiesImpl
 
   def testExprValueInt(expr: Int): Data = macro ExprsEdgeCasesFixtures.testExprValueIntImpl
 

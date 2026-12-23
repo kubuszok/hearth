@@ -65,6 +65,17 @@ final class ExprsEdgeCasesSpec extends MacroSuite {
         testSummoningOutcome[List[Int]] <==> notProduced("notFound")
       }
 
+      test("a summoned instance with definitions of its own can be moved into generated lambdas, lazy vals and defs") {
+        ExprsEdgeCasesFixtures.testSummonedDefinitionsMovedIntoBodies <==> Data.map(
+          "cached lazy val" -> Data("described 1!, wrapped described 1!"),
+          "cached def" -> Data("described 1!, wrapped described 1!"),
+          "cached def with a parameter" -> Data("described 1!, wrapped described 1!"),
+          "lambda" -> Data("described 1!, wrapped described 1!"),
+          "lazy val" -> Data("described 1!, wrapped described 1!"),
+          "def" -> Data("described 1!, wrapped described 1!")
+        )
+      }
+
       test("methods Expr.unapply and expr.value return None for expressions that are not compile-time constants") {
         val runtimeInt = List(1).head
         val runtimeString = List("a").head
