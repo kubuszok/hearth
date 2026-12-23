@@ -28,7 +28,9 @@ final class UserCtorMistakesScala2Spec extends MacroSuite {
           def of = implicitly[Type.Ctor.Of[Misordered[hearth.examples.kinds.HigherKinded1, Int]]]
         }
         """
-      ).check("(Int) is not a type constructor, while by convention the constructor is the last type argument of a Type.Ctor")
+      ).check(
+        "(Int) is not a type constructor, while by convention the constructor is the last type argument of a Type.Ctor"
+      )
     }
 
     test("a type parameter of an enclosing method without an evidence of it") {
