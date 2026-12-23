@@ -25,8 +25,8 @@ import scala.reflect.macros.whitebox
   * `Type.Ctor1`/`Type.Ctor2`/.../`Type.CtorK1` for a higher-kinded one). The generated code is type-checked when the
   * macro library is compiled, so a wrong method name, arity or type is a compile error there, not at the call site.
   *
-  * On Scala 2 it is a macro annotation, so the module that defines the macros (not the modules that use them) needs
-  * the `-Ymacro-annotations` compiler option. On Scala 3 the same annotation is handled by the `hearth-cross-quotes`
+  * On Scala 2 it is a macro annotation, so the module that defines the macros (not the modules that use them) needs the
+  * `-Ymacro-annotations` compiler option. On Scala 3 the same annotation is handled by the `hearth-cross-quotes`
   * compiler plugin.
   *
   * @see
@@ -92,7 +92,7 @@ final private[hearth] class MacroAdaptersMacros(val c: whitebox.Context) {
   }
   private def withoutByName(tpt: Tree): Tree = tpt match {
     case AppliedTypeTree(Select(_, name), List(arg)) if name == definitions.ByNameParamClass.name => arg
-    case other                                                                                     => other
+    case other                                                                                    => other
   }
 
   // A macro implementation cannot take a `WeakTypeTag` of an unapplied type constructor, so a higher-kinded type
@@ -106,16 +106,21 @@ final private[hearth] class MacroAdaptersMacros(val c: whitebox.Context) {
     else {
       val lambda = TypeName("L")
       val params = hole.tparams.zipWithIndex.map { case (param, i) =>
-        TypeDef(Modifiers(Flag.PARAM), TypeName(s"x$i"), param.tparams.map(_.duplicate), TypeBoundsTree(EmptyTree, EmptyTree))
+        TypeDef(
+          Modifiers(Flag.PARAM),
+          TypeName(s"x$i"),
+          param.tparams.map(_.duplicate),
+          TypeBoundsTree(EmptyTree, EmptyTree)
+        )
       }
       tq"({ type $lambda[..$params] = _root_.scala.Any })#$lambda"
     }
 
   private def ctorName(tparam: TypeDef, method: TermName): Option[TypeName] = tparam.tparams match {
-    case Nil                                            => None
-    case holes if holes.forall(_.tparams.isEmpty)       => Some(TypeName(s"Ctor${holes.size}"))
+    case Nil                                      => None
+    case holes if holes.forall(_.tparams.isEmpty) => Some(TypeName(s"Ctor${holes.size}"))
     case List(hole) if hole.tparams.forall(_.tparams.isEmpty) && hole.tparams.size == 1 => Some(TypeName("CtorK1"))
-    case _ =>
+    case _                                                                              =>
       fail(
         tparam.pos,
         s"the kind of type parameter ${tparam.name} of $method is not supported (only A, F[_], F[_, _], ... and Alg[_[_]])"
@@ -135,7 +140,8 @@ final private[hearth] class MacroAdaptersMacros(val c: whitebox.Context) {
     val DefDef(mods, name, tparams, paramss, tpt, Forward(bundle, methodTree)) = dd: @unchecked
     val method = methodTree match {
       case Literal(Constant(method: String)) => TermName(method)
-      case _ => fail(methodTree.pos, s"the method name passed to MacroAdapters.forward in $name has to be a string literal")
+      case _                                 =>
+        fail(methodTree.pos, s"the method name passed to MacroAdapters.forward in $name has to be a string literal")
     }
     if (tpt.isEmpty) fail(dd.pos, s"$name needs an explicit result type")
     if (mods.hasFlag(Flag.MACRO)) fail(dd.pos, s"$name is already a macro")
@@ -161,7 +167,12 @@ final private[hearth] class MacroAdaptersMacros(val c: whitebox.Context) {
       ValDef(Modifiers(Flag.PARAM), param.name, tq"$ctxRef.Tree", EmptyTree)
     })
     val tags = tparams.map { tparam =>
-      ValDef(Modifiers(Flag.PARAM | Flag.IMPLICIT), tagName(tparam), tq"$ctxRef.WeakTypeTag[${appliedToAny(tparam)}]", EmptyTree)
+      ValDef(
+        Modifiers(Flag.PARAM | Flag.IMPLICIT),
+        tagName(tparam),
+        tq"$ctxRef.WeakTypeTag[${appliedToAny(tparam)}]",
+        EmptyTree
+      )
     }
     // The bundle's `c` is a different path than the glue's `c` (Scala 2 does not see that both are the same value
     // even with a refinement), so the trees and tags are cast between them; the call itself is type-checked against
@@ -223,9 +234,9 @@ final private[hearth] class MacroAdaptersMacros(val c: whitebox.Context) {
 
   def transform(annottees: Tree*): Tree = {
     val (holder, companion) = annottees.toList match {
-      case (module: ModuleDef) :: Nil                        => (module, None)
-      case (cls: ClassDef) :: Nil                            => (cls, None)
-      case (cls: ClassDef) :: (module: ModuleDef) :: Nil     => (cls, Some(module))
+      case (module: ModuleDef) :: Nil                    => (module, None)
+      case (cls: ClassDef) :: Nil                        => (cls, None)
+      case (cls: ClassDef) :: (module: ModuleDef) :: Nil => (cls, Some(module))
       case _ => fail(c.enclosingPosition, "it can only annotate an object, a class or a trait")
     }
     val (holderName, body) = holder match {
@@ -265,7 +276,12 @@ final private[hearth] class MacroAdaptersMacros(val c: whitebox.Context) {
             module,
             module.mods,
             module.name,
-            treeCopy.Template(module.impl, module.impl.parents, module.impl.self, withEntryPoints(module.impl.body) :+ glue)
+            treeCopy.Template(
+              module.impl,
+              module.impl.parents,
+              module.impl.self,
+              withEntryPoints(module.impl.body) :+ glue
+            )
           )
         )
       case cls: ClassDef =>
