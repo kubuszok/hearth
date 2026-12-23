@@ -180,6 +180,11 @@ final private class CrossQuotesTypedTreeMap(
   extension (sym: Symbol) private def isOwnedByMacroCommons(using Context): Boolean =
     sym.owner.isClass && stubs.macroCommons.derivesFrom(sym.owner)
 
+  // `AnyK1`/`AnyK2` stand for constructors found while the macro runs (`Type.decompose1`), so inside a quote they are
+  // healed with their `Type.CtorN` like abstract types, instead of being references to the macro's own classes.
+  extension (sym: Symbol) private def isConstructorLabel(using Context): Boolean =
+    sym.isClass && sym.isOwnedByMacroCommons && (sym.name == typeName("AnyK1") || sym.name == typeName("AnyK2"))
+
   override def transform(tree: Tree)(using Context): Tree = tree match {
     case Apply(TypeApply(fn, _), List(body)) if fn.symbol == stubs.exprQuote =>
       logged(tree, "Expr.quote")(rewriteQuote(tree, fn, body))
@@ -517,7 +522,10 @@ final private class CrossQuotesTypedTreeMap(
       def traverse(tp: Type): Unit = tp match {
         case ref: TypeRef =>
           val sym = ref.symbol
-          if sym.isClass || sym == defn.QuotedType_splice then traverseChildren(ref)
+          if sym.isConstructorLabel then {
+            if !found.exists(_ =:= ref) && !enclosingTagged.exists(_ =:= ref) then found += ref
+            traverseChildren(ref)
+          } else if sym.isClass || sym == defn.QuotedType_splice then traverseChildren(ref)
           else
             ref.info match {
               case TypeAlias(alias) => traverse(alias)

@@ -28,10 +28,8 @@ trait EnvironmentCrossQuotesSupport { this: Environments =>
       * Swap[A, B] = Either[B, A]`, `[a] =>> (a, a)`, `Either[String, _]`) - then [[unifyTypeArguments]] has to be used.
       *
       * Takes a `TypeRepr` of the current context.
-      *
-      * @since 0.4.8
       */
-    final def needsUnification(hkt: Any): Boolean = {
+    final private[hearth] def needsUnification(hkt: Any): Boolean = {
       given q: scala.quoted.Quotes = currentCtx
       val unification = new CtorUnification(using q)
       unification.needsUnification(hkt.asInstanceOf[unification.q.reflect.TypeRepr])
@@ -41,16 +39,210 @@ trait EnvironmentCrossQuotesSupport { this: Environments =>
       * parameters), or `None` if there are none, or `hkt` ignores some of its parameters so they cannot be recovered.
       *
       * Takes `TypeRepr`s of the current context and returns them.
-      *
-      * @since 0.4.8
       */
-    final def unifyTypeArguments(hkt: Any, tpe: Any): Option[List[Any]] = {
+    final private[hearth] def unifyTypeArguments(hkt: Any, tpe: Any): Option[List[Any]] = {
       given q: scala.quoted.Quotes = currentCtx
       val unification = new CtorUnification(using q)
       unification.unify(
         hkt.asInstanceOf[unification.q.reflect.TypeRepr],
         tpe.asInstanceOf[unification.q.reflect.TypeRepr]
       )
+    }
+
+    /** The number of type parameters of the type constructor `hkt` (a `TypeRepr` of the current context). */
+    final private[hearth] def typeConstructorArity(hkt: Any): Int = {
+      given q: scala.quoted.Quotes = currentCtx
+      import q.reflect.*
+      hkt.asInstanceOf[TypeRepr] match {
+        case lambda: TypeLambda => lambda.paramNames.size
+        case other              =>
+          other.dealias match {
+            case lambda: TypeLambda => lambda.paramNames.size
+            case dealiased          => dealiased.typeSymbol.declaredTypes.count(_.isTypeParam)
+          }
+      }
+    }
+
+    /** A type lambda taking all parameters of `hkt` (of `arity` proper types) but the one at `position`, which is fixed
+      * to `fixed` (`TypeRepr`s of the current context).
+      */
+    final private[hearth] def typeConstructorWithFixedArgument(hkt: Any, arity: Int, position: Int, fixed: Any): Any = {
+      given q: scala.quoted.Quotes = currentCtx
+      import q.reflect.*
+      TypeLambda(
+        List.tabulate(arity - 1)(i => s"_$$${i + 1}"),
+        _ => List.fill(arity - 1)(TypeBounds(TypeRepr.of[Nothing], TypeRepr.of[Any])),
+        lambda => {
+          val remaining = List.tabulate(arity - 1)(lambda.param)
+          hkt.asInstanceOf[TypeRepr].appliedTo(remaining.patch(position, List(fixed.asInstanceOf[TypeRepr]), 0))
+        }
+      )
+    }
+
+    /** The implementation shared by every type constructor (`Type.Ctor1`..`Type.Ctor22`, `Type.CtorK1` and the ones
+      * defined by users): applying it to type arguments, and reading the type arguments back from a type.
+      *
+      * `hkt` is the constructor's `TypeRepr` (computed again when needed, so that it is read in the current context),
+      * `bounds` the `TypeRepr`s of the lower and upper bound of each parameter (empty if they are not checked) and
+      * `quoteMatch` a fallback matching a `scala.quoted.Type` against the constructor with a quote pattern (it returns
+      * the arguments as `scala.quoted.Type`s). Without one, the arguments are read structurally.
+      */
+    final private[hearth] class CtorEngine(
+        arity: Int,
+        hkt: () => Any,
+        bounds: () => List[(Any, Any)],
+        quoteMatch: Option[Any => Option[List[Any]]]
+    ) {
+
+      private def hktRepr(using q: scala.quoted.Quotes): q.reflect.TypeRepr = hkt().asInstanceOf[q.reflect.TypeRepr]
+
+      private lazy val hktNeedsUnification: Boolean = needsUnification(hkt())
+
+      // Symbol identity is stable across the nested splices of one expansion, so the head symbol can be cached.
+      private lazy val fastPathHktSymbol: AnyRef = {
+        given q: scala.quoted.Quotes = currentCtx
+        val symbol = hktRepr.typeSymbol
+        if symbol.isNoSymbol then null else symbol
+      }
+
+      // Only for a class or trait head is `HKT` among the base classes of `A` a necessary condition of
+      // `A <:< HKT[args]`, which allows the cheap negative arm of the fast path (opaque/abstract heads skip it).
+      private lazy val fastPathHktIsClass: Boolean = {
+        given q: scala.quoted.Quotes = currentCtx
+        fastPathHktSymbol != null && fastPathHktSymbol.asInstanceOf[q.reflect.Symbol].isClassDef
+      }
+
+      // `defn` classes, not `TypeRepr.of[Nothing]`: the latter unpickles a quoted type literal on every expansion.
+      private lazy val fastPathBottomSymbols: (AnyRef, AnyRef) = {
+        given q: scala.quoted.Quotes = currentCtx
+        (q.reflect.defn.NothingClass, q.reflect.defn.NullClass)
+      }
+
+      // The prefix of a constructor that is a member of a class (`first.Inner` for `object first extends Outer`): the
+      // head symbol is shared by every prefix, so `second.Inner[Int]` would pass the fast path. A member of an object
+      // or a package is static and is often reached through an alias with another prefix, so it is not compared.
+      private lazy val fastPathHktClassMemberPrefix: AnyRef = {
+        given q: scala.quoted.Quotes = currentCtx
+        import q.reflect.*
+        val owner = hktRepr.typeSymbol.owner
+        val isClassMember =
+          !owner.isNoSymbol && owner.isClassDef && !owner.flags.is(Flags.Module) && !owner.flags.is(Flags.Package)
+        hktRepr match {
+          case TypeRef(prefix, _) if isClassMember => prefix.asInstanceOf[AnyRef]
+          // A constructor passed as `first.Inner` arrives eta-expanded: `[A] =>> first.Inner[A]`.
+          case TypeLambda(_, _, AppliedType(TypeRef(prefix, _), _)) if isClassMember => prefix.asInstanceOf[AnyRef]
+          case _                                                                     => null
+        }
+      }
+
+      // A quote pattern `'[IArray[a]]` does not match `IArray[A]`.
+      private lazy val isIArray: Boolean = arity == 1 && quoteMatch.isDefined && {
+        given q: scala.quoted.Quotes = currentCtx
+        hktRepr =:= q.reflect.TypeRepr.of[IArray]
+      }
+
+      /** `hkt` applied to `args` (`TypeRepr`s of the current context). */
+      def applyUntyped(args: List[Any]): Any = {
+        given q: scala.quoted.Quotes = currentCtx
+        hktRepr.appliedTo(args.asInstanceOf[List[q.reflect.TypeRepr]])
+      }
+
+      /** `hkt` applied to `args` (`scala.quoted.Type`s), as a `scala.quoted.Type`. */
+      def applyTypes(args: List[Any]): Any = {
+        given q: scala.quoted.Quotes = currentCtx
+        import q.reflect.*
+        val reprs = args.map(arg => TypeRepr.of(using arg.asInstanceOf[scala.quoted.Type[Any]]))
+        hktRepr.appliedTo(reprs).asType
+      }
+
+      /** The arguments (`TypeRepr`s) that applied to `hkt` give a supertype of `tpe` (a `TypeRepr`). */
+      def unapplyUntyped(tpe: Any): Option[List[Any]] = {
+        given q: scala.quoted.Quotes = currentCtx
+        import q.reflect.*
+        unapplyIgnoringBounds(tpe.asInstanceOf[TypeRepr]).filter { args =>
+          args.asInstanceOf[List[TypeRepr]].zip(bounds().asInstanceOf[List[(TypeRepr, TypeRepr)]]).forall {
+            case (_: TypeBounds, _)    => true
+            case (arg, (lower, upper)) => lower <:< arg && arg <:< upper
+          }
+        }
+      }
+
+      /** The arguments (`scala.quoted.Type`s) that applied to `hkt` give a supertype of `tpe` (a `scala.quoted.Type`).
+        */
+      def unapplyTypes(tpe: Any): Option[List[Any]] = {
+        given q: scala.quoted.Quotes = currentCtx
+        import q.reflect.*
+        unapplyUntyped(TypeRepr.of(using tpe.asInstanceOf[scala.quoted.Type[Any]]))
+          .map(_.map(arg => arg.asInstanceOf[TypeRepr].asType))
+      }
+
+      private def unapplyIgnoringBounds(using q: scala.quoted.Quotes)(raw: q.reflect.TypeRepr): Option[List[Any]] = {
+        import q.reflect.*
+        // The fast path and the quote pattern read the arguments of an alias or lambda that reorders, repeats, fixes or
+        // ignores its parameters as if it were its body's constructor (a quote pattern also solves an ignored one to
+        // `Nothing`).
+        if hktNeedsUnification then return unifyTypeArguments(hktRepr, raw)
+        def isWildcard(t: TypeRepr): Boolean = t match {
+          case TypeBounds(_, _) => true
+          case _                => false
+        }
+        def readable(args: List[TypeRepr]): Boolean = args.size == arity && !args.exists(isWildcard)
+        if fastPathHktSymbol != null then {
+          // Singleton types (`x.type` where `val x: HKT[...]`) are widened first: otherwise they skip both arms below
+          // and the quote pattern solves contravariant parameters to `Nothing`.
+          val aRepr = {
+            val dealiased = raw.dealias
+            if dealiased.isSingleton then dealiased.widen.dealias else dealiased
+          }
+          val aSym = aRepr.typeSymbol
+          // `Nothing` and `Null` conform to every `HKT[...]`, but they are not applications of the constructor.
+          if aSym == fastPathBottomSymbols._1 || aSym == fastPathBottomSymbols._2 then return None
+          if aSym == fastPathHktSymbol then aRepr match {
+            case AppliedType(TypeRef(prefix, _), _)
+                if fastPathHktClassMemberPrefix != null &&
+                  !(prefix =:= fastPathHktClassMemberPrefix.asInstanceOf[TypeRepr]) =>
+              return None
+            case AppliedType(_, args) if readable(args) => return Some(args)
+            case _                                      => ()
+          }
+          else if fastPathHktIsClass && aSym.isClassDef then {
+            // For a class-headed scrutinee `A <:< HKT[args]` requires `HKT` among `A`'s base classes.
+            val hktSymbol = fastPathHktSymbol.asInstanceOf[Symbol]
+            if !aRepr.baseClasses.contains(hktSymbol) then return None
+            // The quote pattern below SOLVES `A <:< HKT[a, ...]` instead of reading `HKT`'s arguments off `A`'s base
+            // type, instantiating a contravariant parameter to its lower bound (e.g. `Nothing` for
+            // `class P extends (Int => Boolean)` against `Function1`).
+            aRepr.baseType(hktSymbol) match {
+              case AppliedType(_, args) if readable(args) => return Some(args)
+              case _                                      => ()
+            }
+          }
+        }
+        if isIArray then raw match {
+          case AppliedType(ctor, List(a)) if ctor =:= TypeRepr.of[IArray] => Some(List(a))
+          case _                                                          => None
+        }
+        else
+          quoteMatch match {
+            case Some(matcher) =>
+              matcher(raw.asType).map(_.map(arg => TypeRepr.of(using arg.asInstanceOf[scala.quoted.Type[Any]])))
+            case None =>
+              def structural(aRepr: TypeRepr): Option[List[Any]] = aRepr match {
+                case AppliedType(ctor, args) if args.size == arity && ctor =:= hktRepr => Some(args)
+                case _                                                                 =>
+                  aRepr.baseType(hktRepr.typeSymbol) match {
+                    case AppliedType(_, args) if args.size == arity => Some(args)
+                    case _                                          => None
+                  }
+              }
+              // An ordinary alias (`type X = HKT[...]`) has no outer `AppliedType` shape - retry on the dealiased type
+              // (opaque types are kept by `dealias`, so opaque boundaries are preserved).
+              structural(raw).orElse {
+                val dealiased = raw.dealias
+                if dealiased == raw then None else structural(dealiased)
+              }
+          }
+      }
     }
 
     private class CtorUnification(using val q: scala.quoted.Quotes) {

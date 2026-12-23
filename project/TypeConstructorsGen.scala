@@ -116,68 +116,24 @@ object TypeConstructorsGen {
         |      def fromUntyped[HKT[_[_]]](untyped: UntypedType): CtorK1[HKT] = new FromUntypedImpl(untyped)
         |
         |      class FromUntypedImpl[HKT[_[_]]](hktRepr: UntypedType) extends CtorK1[HKT] {
+        |        private lazy val engine = new CrossQuotes.CtorEngine(1, () => hktRepr, () => Nil, None)
         |        def asUntyped: UntypedType = hktRepr
-        |        def apply[G[_]](using GCtor: Type.Ctor1[G]): Type[HKT[G]] = {
-        |          given quotes: scala.quoted.Quotes = CrossQuotes.ctx
-        |          import quotes.reflect.*
-        |          val gRepr = GCtor.asUntyped.asInstanceOf[TypeRepr]
-        |          hktRepr.asInstanceOf[TypeRepr].appliedTo(List(gRepr)).asType.asInstanceOf[Type[HKT[G]]]
-        |        }
-        |        def unapply[A](A: Type[A]): Option[UntypedType] = {
-        |          given quotes: scala.quoted.Quotes = CrossQuotes.ctx
-        |          import quotes.reflect.*
-        |          val rawRepr = TypeRepr.of[A](using A.asInstanceOf[scala.quoted.Type[A]])
-        |          def matchRepr(aRepr: TypeRepr): Option[UntypedType] = aRepr match {
-        |            case AppliedType(ctor, List(g)) if ctor =:= hktRepr.asInstanceOf[TypeRepr] =>
-        |              Some(g.asInstanceOf[UntypedType])
-        |            case _ =>
-        |              aRepr.baseType(hktRepr.asInstanceOf[TypeRepr].typeSymbol) match {
-        |                case AppliedType(_, List(g)) =>
-        |                  Some(g.asInstanceOf[UntypedType])
-        |                case _ => None
-        |              }
-        |          }
-        |          // An ordinary alias (`type X = HKT[...]`) has no outer `AppliedType` shape - retry on the
-        |          // dealiased type (opaque types are kept by `dealias`, so opaque boundaries are preserved).
-        |          matchRepr(rawRepr).orElse {
-        |            val dealiased = rawRepr.dealias
-        |            if (dealiased == rawRepr) None else matchRepr(dealiased)
-        |          }
-        |        }
+        |        def apply[G[_]](using GCtor: Type.Ctor1[G]): Type[HKT[G]] =
+        |          UntypedType.toTyped[HKT[G]](engine.applyUntyped(List(GCtor.asUntyped)).asInstanceOf[UntypedType])
+        |        def unapply[A](A: Type[A]): Option[UntypedType] =
+        |          engine.unapplyUntyped(UntypedType.fromTyped(using A)).map(_.head.asInstanceOf[UntypedType])
         |      }
         |
         |      class Impl[HKT[_[_]]: scala.quoted.Type] extends CtorK1[HKT] {
+        |        private lazy val engine = new CrossQuotes.CtorEngine(1, () => asUntyped, () => Nil, None)
         |        def asUntyped: UntypedType = {
         |          given quotes: scala.quoted.Quotes = CrossQuotes.ctx
         |          quotes.reflect.TypeRepr.of[HKT].asInstanceOf[UntypedType]
         |        }
-        |        @scala.annotation.nowarn
-        |        def apply[G[_]](using GCtor: Type.Ctor1[G]): Type[HKT[G]] = {
-        |          given quotes: scala.quoted.Quotes = CrossQuotes.ctx
-        |          given scala.quoted.Type[G] = CrossQuotes.untypedToQuotedType(GCtor.asUntyped).asInstanceOf[scala.quoted.Type[G]]
-        |          scala.quoted.Type.of[HKT[G]].asInstanceOf[Type[HKT[G]]]
-        |        }
-        |        def unapply[A](A: Type[A]): Option[UntypedType] = {
-        |          given quotes: scala.quoted.Quotes = CrossQuotes.ctx
-        |          import quotes.reflect.*
-        |          val rawRepr = TypeRepr.of[A](using A.asInstanceOf[scala.quoted.Type[A]])
-        |          val hktRepr = TypeRepr.of[HKT]
-        |          def matchRepr(aRepr: TypeRepr): Option[UntypedType] = aRepr match {
-        |            case AppliedType(ctor, List(g)) if ctor =:= hktRepr =>
-        |              Some(g.asInstanceOf[UntypedType])
-        |            case _ =>
-        |              aRepr.baseType(hktRepr.typeSymbol) match {
-        |                case AppliedType(_, List(g)) =>
-        |                  Some(g.asInstanceOf[UntypedType])
-        |                case _ => None
-        |              }
-        |          }
-        |          // An ordinary alias has no outer `AppliedType` shape - retry on the dealiased type.
-        |          matchRepr(rawRepr).orElse {
-        |            val dealiased = rawRepr.dealias
-        |            if (dealiased == rawRepr) None else matchRepr(dealiased)
-        |          }
-        |        }
+        |        def apply[G[_]](using GCtor: Type.Ctor1[G]): Type[HKT[G]] =
+        |          UntypedType.toTyped[HKT[G]](engine.applyUntyped(List(GCtor.asUntyped)).asInstanceOf[UntypedType])
+        |        def unapply[A](A: Type[A]): Option[UntypedType] =
+        |          engine.unapplyUntyped(UntypedType.fromTyped(using A)).map(_.head.asInstanceOf[UntypedType])
         |      }
         |
         |      type Apply[HKT[_[_]], G[_]] = HKT[G]
@@ -329,105 +285,39 @@ object TypeConstructorsGen {
         s"ctor.unapply(In).collect {\n            case ($allLVars) if $checkVar.Underlying =:= Type[$fixedParam] => (${keptLVars.mkString(", ")})\n          }"
       }
 
-      // asUntyped body
-      val numRemaining = m
-      val tlParamNames = (0 until numRemaining).map(i => s""""_$$${i + 1}"""").mkString(", ")
-      val tlBounds = Seq.fill(numRemaining)("TypeBounds(TypeRepr.of[Nothing], TypeRepr.of[Any])").mkString(", ")
-
-      // Build appliedTo list: for the fixed param use TypeRepr.of[X], for others use tl.param(idx)
-      val appliedToArgs = {
-        var tlIdx = 0
-        (0 until n).map { i =>
-          if (i == pos) {
-            s"TypeRepr.of[$fixedParam]"
-          } else {
-            val r = s"tl.param($tlIdx)"
-            tlIdx += 1
-            r
-          }
-        }.mkString(", ")
-      }
-
       val sb = new StringBuilder
       sb ++= s"        final def set$fixedParam[$fixedParam >: ${ArityGen.lower(fixedIdx)} <: ${ArityGen.upper(fixedIdx)}: Type]: $fullType = new $fullType {\n"
       sb ++= s"          def apply[$applyPs]: Type[HKT[${allParams(n)}]] = ctor.apply[${allParams(n)}]\n"
       sb ++= s"          def unapply[In](In: Type[In]): Option[$unapplyReturn] = $unapplyBody\n"
-      sb ++= s"          def asUntyped: UntypedType = {\n"
-      sb ++= s"            given quotes: scala.quoted.Quotes = CrossQuotes.ctx\n"
-      sb ++= s"            import quotes.reflect.*\n"
-      sb ++= s"            given scala.quoted.Type[$fixedParam] = Type[$fixedParam].asInstanceOf[scala.quoted.Type[$fixedParam]]\n"
-      sb ++= s"            val hktRepr = ctor.asUntyped.asInstanceOf[TypeRepr]\n"
-      sb ++= s"            TypeLambda(\n"
-      sb ++= s"              List($tlParamNames),\n"
-      sb ++= s"              _ => List($tlBounds),\n"
-      sb ++= s"              tl => hktRepr.appliedTo(List($appliedToArgs))\n"
-      sb ++= s"            ).asInstanceOf[UntypedType]\n"
-      sb ++= s"          }\n"
+      sb ++= s"          def asUntyped: UntypedType =\n"
+      sb ++= s"            CrossQuotes.typeConstructorWithFixedArgument(ctor.asUntyped, $n, $pos, UntypedType.fromTyped[$fixedParam]).asInstanceOf[UntypedType]\n"
       sb ++= s"        }\n"
 
       sb.toString
     }
   }
 
-  /** The `Some(...)` of an unapply result built from `args: List[Any]` of `TypeRepr`s (from `unifyTypeArguments`). */
-  private def unifiedSome3(n: Int): String = {
+  /** The tuple of an unapply result built from `args: List[Any]` of `Type`s (from the `CtorEngine`). */
+  private def tupleFromArgs(n: Int): String = {
     val items = (0 until n).map { i =>
       val idx = i + 1
-      s"args($i).asInstanceOf[TypeRepr].asType.asInstanceOf[Type[${ArityGen.lower(idx)}]].as_<:??<:[${ArityGen.lower(idx)}, ${ArityGen.upper(idx)}]"
+      s"args($i).asInstanceOf[Type[${ArityGen.upper(idx)}]].as_<:??<:[${ArityGen.lower(idx)}, ${ArityGen.upper(idx)}]"
     }
     if (n == 1) items.head else items.mkString("(", ", ", ")")
   }
 
+  private def typesList(n: Int): String = (0 until n).map(i => s"Type[${p(i)}]").mkString("List(", ", ", ")")
+
   private def fromUntypedImpl3(n: Int): String = {
     val sb = new StringBuilder
     sb ++= s"        class FromUntypedImpl[${ArityGen.boundsPairs(n)}, HKT[${ArityGen.hktSlots(n)}]](hktRepr: UntypedType) extends Bounded[${boundsAndHkt(n)}] {\n"
+    sb ++= s"          private lazy val engine = new CrossQuotes.CtorEngine($n, () => hktRepr, () => Nil, None)\n"
     sb ++= s"          def asUntyped: UntypedType = hktRepr\n"
-
-    sb ++= s"          def apply[${ArityGen.applyParams(n)}]: Type[HKT[${allParams(n)}]] = {\n"
-    sb ++= s"            given quotes: scala.quoted.Quotes = CrossQuotes.ctx\n"
-    sb ++= s"            import quotes.reflect.*\n"
-    for (i <- 0 until n) {
-      val name = p(i)
-      sb ++= s"            val ${lp(i)}Repr = TypeRepr.of[$name](using Type[$name].asInstanceOf[scala.quoted.Type[$name]])\n"
-    }
-    val reprList = (0 until n).map(i => s"${lp(i)}Repr").mkString(", ")
-    sb ++= s"            hktRepr.asInstanceOf[TypeRepr].appliedTo(List($reprList)).asType.asInstanceOf[Type[HKT[${allParams(n)}]]]\n"
-    sb ++= s"          }\n"
-
-    sb ++= s"          def unapply[A](A: Type[A]): Option[${boundsTuple(n)}] = {\n"
-    sb ++= s"            given quotes: scala.quoted.Quotes = CrossQuotes.ctx\n"
-    sb ++= s"            import quotes.reflect.*\n"
-    sb ++= s"            val rawRepr = TypeRepr.of[A](using A.asInstanceOf[scala.quoted.Type[A]])\n"
-    // An alias or lambda that does not apply its parameters in order (`[a, b] =>> F[b, a]`) shares its head symbol with
-    // its body, so neither `=:=` on the head nor `baseType` below would read the arguments in the right order.
-    sb ++= s"            if (CrossQuotes.needsUnification(hktRepr))\n"
-    sb ++= s"              return CrossQuotes.unifyTypeArguments(hktRepr, rawRepr).map(args => ${unifiedSome3(n)})\n"
-    val matchVars = (0 until n).map(lp).mkString(", ")
-    val someArgs = (0 until n).map { i =>
-      val idx = i + 1
-      s"${lp(i)}.asType.asInstanceOf[Type[${ArityGen.lower(idx)}]].as_<:??<:[${ArityGen.lower(idx)}, ${ArityGen.upper(idx)}]"
-    }.mkString(", ")
-    sb ++= s"            def matchRepr(aRepr: TypeRepr): Option[${boundsTuple(n)}] = aRepr match {\n"
-    sb ++= s"              case AppliedType(ctor, List($matchVars)) if ctor =:= hktRepr.asInstanceOf[TypeRepr] =>\n"
-    val someWrapped = if (n == 1) s"Some($someArgs)" else s"Some(($someArgs))"
-    sb ++= s"                $someWrapped\n"
-    sb ++= s"              case _ =>\n"
-    sb ++= s"                aRepr.baseType(hktRepr.asInstanceOf[TypeRepr].typeSymbol) match {\n"
-    sb ++= s"                  case AppliedType(_, List($matchVars)) =>\n"
-    sb ++= s"                    $someWrapped\n"
-    sb ++= s"                  case _ => None\n"
-    sb ++= s"                }\n"
-    sb ++= s"            }\n"
-    // An ordinary alias (`type X = HKT[...]`, e.g. Iron's `type AtLeastTwo = List[Int] :| MinLength[2]`)
-    // has no outer `AppliedType` shape and its `baseType` does not recover an opaque application - retry on the
-    // dealiased type. `dealias` keeps opaque types, so opaque boundaries are preserved.
-    sb ++= s"            matchRepr(rawRepr).orElse {\n"
-    sb ++= s"              val dealiased = rawRepr.dealias\n"
-    sb ++= s"              if (dealiased == rawRepr) None else matchRepr(dealiased)\n"
-    sb ++= s"            }\n"
-    sb ++= s"          }\n"
+    sb ++= s"          def apply[${ArityGen.applyParams(n)}]: Type[HKT[${allParams(n)}]] =\n"
+    sb ++= s"            engine.applyTypes(${typesList(n)}).asInstanceOf[Type[HKT[${allParams(n)}]]]\n"
+    sb ++= s"          def unapply[A](A: Type[A]): Option[${boundsTuple(n)}] =\n"
+    sb ++= s"            engine.unapplyTypes(A).map(args => ${tupleFromArgs(n)})\n"
     sb ++= s"        }\n"
-
     sb.toString
   }
 
@@ -441,197 +331,32 @@ object TypeConstructorsGen {
       Seq(s"${ArityGen.lower(i)}: scala.quoted.Type", s"${ArityGen.upper(i)} >: ${ArityGen.lower(i)}: scala.quoted.Type")
     }.mkString(", ")
     sb ++= s"        class Impl[$implParams, HKT[${ArityGen.hktSlots(n)}]: scala.quoted.Type] extends Bounded[${boundsAndHkt(n)}] {\n"
-
-    if (n == 1) {
-      // isIArray field (Ctor1 only)
-      sb ++= s"          private lazy val isIArray = {\n"
-      sb ++= s"            given quotes: scala.quoted.Quotes = CrossQuotes.ctx\n"
-      sb ++= s"            quotes.reflect.TypeRepr.of[HKT] =:= quotes.reflect.TypeRepr.of[IArray]\n"
-      sb ++= s"          }\n"
-    }
-
-    sb ++= s"          private lazy val needsUnification: Boolean = {\n"
-    sb ++= s"            given quotes: scala.quoted.Quotes = CrossQuotes.ctx\n"
-    sb ++= s"            CrossQuotes.needsUnification(quotes.reflect.TypeRepr.of[HKT])\n"
-    sb ++= s"          }\n"
-    // Cached head symbol for the unapply fast path (Symbol identity is stable across nested splices of one expansion).
-    sb ++= s"          private lazy val fastPathHktSymbol: AnyRef = {\n"
-    sb ++= s"            given quotes: scala.quoted.Quotes = CrossQuotes.ctx\n"
-    sb ++= s"            val symbol = quotes.reflect.TypeRepr.of[HKT].typeSymbol\n"
-    sb ++= s"            if (symbol.isNoSymbol) null else symbol\n"
-    sb ++= s"          }\n"
-    // Whether HKT's head is a proper class/trait: only then is `HKT in baseClasses(A)` a NECESSARY condition of
-    // `A <:< HKT[args]`, enabling the cheap negative arm of the fast path (opaque/abstract heads skip it).
-    sb ++= s"          private lazy val fastPathHktIsClass: Boolean = {\n"
-    sb ++= s"            given quotes: scala.quoted.Quotes = CrossQuotes.ctx\n"
-    sb ++= s"            fastPathHktSymbol != null && fastPathHktSymbol.asInstanceOf[quotes.reflect.Symbol].isClassDef\n"
-    sb ++= s"          }\n"
-    // Bottom types conform to everything, so the base-classes negative must never fire for them.
-    // `defn` classes, NOT `TypeRepr.of[Nothing]`: the latter unpickles a quoted type literal (measurable per
-    // Ctor instance per expansion), the former is a free reference to a preloaded symbol.
-    sb ++= s"          private lazy val fastPathBottomSymbols: (AnyRef, AnyRef) = {\n"
-    sb ++= s"            given quotes: scala.quoted.Quotes = CrossQuotes.ctx\n"
-    sb ++= s"            (quotes.reflect.defn.NothingClass, quotes.reflect.defn.NullClass)\n"
-    sb ++= s"          }\n"
-
-    // The prefix of a constructor that is a member of a class (`first.Inner` for `object first extends Outer`): the
-    // head symbol is shared by every prefix, so `second.Inner[Int]` would pass the fast path below. A member of an
-    // object or a package is static and is often reached through an alias with another prefix, so it is not compared.
-    sb ++= s"          private lazy val fastPathHktClassMemberPrefix: AnyRef = {\n"
-    sb ++= s"            given quotes: scala.quoted.Quotes = CrossQuotes.ctx\n"
-    sb ++= s"            import quotes.reflect.*\n"
-    sb ++= s"            val owner = TypeRepr.of[HKT].typeSymbol.owner\n"
-    sb ++= s"            val isClassMember =\n"
-    sb ++= s"              !owner.isNoSymbol && owner.isClassDef && !owner.flags.is(Flags.Module) && !owner.flags.is(Flags.Package)\n"
-    sb ++= s"            TypeRepr.of[HKT] match {\n"
-    sb ++= s"              case TypeRef(prefix, _) if isClassMember => prefix.asInstanceOf[AnyRef]\n"
-    // A constructor passed as `first.Inner` arrives eta-expanded: `[A] =>> first.Inner[A]`.
-    sb ++= s"              case TypeLambda(_, _, AppliedType(TypeRef(prefix, _), _)) if isClassMember => prefix.asInstanceOf[AnyRef]\n"
-    sb ++= s"              case _ => null\n"
-    sb ++= s"            }\n"
-    sb ++= s"          }\n"
-
+    val boundReprs = (1 to n)
+      .map(i => s"(TypeRepr.of[${ArityGen.lower(i)}], TypeRepr.of[${ArityGen.upper(i)}])")
+      .mkString(", ")
+    sb ++= s"          private lazy val engine = new CrossQuotes.CtorEngine(\n"
+    sb ++= s"            $n,\n"
+    sb ++= s"            () => asUntyped,\n"
+    sb ++= s"            () => { given quotes: scala.quoted.Quotes = CrossQuotes.ctx; import quotes.reflect.*; List($boundReprs) },\n"
+    sb ++= s"            Some(quoteMatch)\n"
+    sb ++= s"          )\n"
     sb ++= s"          def asUntyped: UntypedType = {\n"
     sb ++= s"            given quotes: scala.quoted.Quotes = CrossQuotes.ctx\n"
     sb ++= s"            quotes.reflect.TypeRepr.of[HKT].asInstanceOf[UntypedType]\n"
     sb ++= s"          }\n"
-
-    sb ++= s"          @scala.annotation.nowarn\n"
-    sb ++= s"          def apply[${ArityGen.applyParams(n)}]: Type[HKT[${allParams(n)}]] = {\n"
-    sb ++= s"            given quotes: scala.quoted.Quotes = CrossQuotes.ctx\n"
-    for (i <- 0 until n) {
-      val name = p(i)
-      sb ++= s"            given scala.quoted.Type[$name] = Type[$name].asInstanceOf[scala.quoted.Type[$name]]\n"
-    }
-    // Fast path (perf): for a class/trait-headed constructor, `TypeRepr.of[HKT].appliedTo(args)` builds the exact
-    // same type as the quoted literal below without unpickling a pickled quote on every call (the tag reads are
-    // free). Alias/lambda heads keep the quote so the literal's surface form (e.g. the alias name) is preserved.
-    val applyFastArgs = (0 until n).map(i => s"quotes.reflect.TypeRepr.of[${p(i)}]").mkString(", ")
-    sb ++= s"            if (fastPathHktIsClass) {\n"
-    sb ++= s"              return quotes.reflect.TypeRepr\n"
-    sb ++= s"                .of[HKT]\n"
-    sb ++= s"                .appliedTo(List($applyFastArgs))\n"
-    sb ++= s"                .asType\n"
-    sb ++= s"                .asInstanceOf[Type[HKT[${allParams(n)}]]]\n"
-    sb ++= s"            }\n"
-    sb ++= s"            scala.quoted.Type.of[HKT[${allParams(n)}]].asInstanceOf[Type[HKT[${allParams(n)}]]]\n"
-    sb ++= s"          }\n"
-
-    // Filters by the bounds: the extraction below finds the constructor by its symbol and does not look at them.
-    val boundReprs = (1 to n)
-      .map(i => s"(TypeRepr.of[${ArityGen.lower(i)}], TypeRepr.of[${ArityGen.upper(i)}])")
-      .mkString(", ")
-    val resultArgs = if (n == 1) "List(result)" else "result.asInstanceOf[Product].productIterator.toList"
+    sb ++= s"          def apply[${ArityGen.applyParams(n)}]: Type[HKT[${allParams(n)}]] =\n"
+    sb ++= s"            engine.applyTypes(${typesList(n)}).asInstanceOf[Type[HKT[${allParams(n)}]]]\n"
     sb ++= s"          def unapply[A](A: Type[A]): Option[${boundsTuple(n)}] =\n"
-    sb ++= s"            unapplyIgnoringBounds(A).filter(result => withinBounds($resultArgs))\n"
-    sb ++= s"          private def withinBounds(args: List[Any]): Boolean = {\n"
+    sb ++= s"            engine.unapplyTypes(A).map(args => ${tupleFromArgs(n)})\n"
+    // The source of truth for matching against an abstract or opaque constructor, which the engine's fast paths skip.
+    val matchVars = (0 until n).map(lp).mkString(", ")
+    val matchTypes = (0 until n).map(i => s"scala.quoted.Type.of[${lp(i)}]").mkString(", ")
+    sb ++= s"          private def quoteMatch(tpe: Any): Option[List[Any]] = {\n"
     sb ++= s"            given quotes: scala.quoted.Quotes = CrossQuotes.ctx\n"
-    sb ++= s"            import quotes.reflect.*\n"
-    sb ++= s"            val argReprs = args.map(arg => TypeRepr.of[Any](using arg.asInstanceOf[??].value.asInstanceOf[scala.quoted.Type[Any]]))\n"
-    sb ++= s"            argReprs.zip(List($boundReprs)).forall {\n"
-    sb ++= s"              case (_: TypeBounds, _) => true\n"
-    sb ++= s"              case (arg, (lower, upper)) => lower <:< arg && arg <:< upper\n"
+    sb ++= s"            tpe.asInstanceOf[scala.quoted.Type[Any]] match {\n"
+    sb ++= s"              case '[HKT[$matchVars]] => Some(List($matchTypes))\n"
+    sb ++= s"              case _ => None\n"
     sb ++= s"            }\n"
-    sb ++= s"          }\n"
-    sb ++= s"          private def unapplyIgnoringBounds[A](A: Type[A]): Option[${boundsTuple(n)}] = {\n"
-    sb ++= s"            given quotes: scala.quoted.Quotes = CrossQuotes.ctx\n"
-
-    // Fast path (perf): when the scrutinee's dealiased head symbol IS the constructor's, the type is HKT applied to
-    // the dealiased type's own arguments - extract them directly instead of running the (much costlier) QuoteMatcher.
-    // Wildcard arguments (TypeBounds) and everything else falls through to the full quote-pattern match,
-    // which stays the source of truth for subtype-conformance matching (e.g. Vector[Int] against Seq).
-    val fastPathArgs = (0 until n).map(i => s"arg$i").mkString(", ")
-    val fastPathGuard = (0 until n).map(i => s"!fastPathIsWildcard(arg$i)").mkString(" && ")
-    val fastPathSome = (0 until n)
-      .map { i =>
-        val idx = i + 1
-        s"arg$i.asType.asInstanceOf[Type[${ArityGen.lower(idx)}]].as_<:??<:[${ArityGen.lower(idx)}, ${ArityGen.upper(idx)}]"
-      }
-      .mkString(", ")
-    // The fast path and the quote pattern read the arguments of an alias or lambda that reorders, repeats, fixes or
-    // ignores its parameters as if it were its body's constructor (a quote pattern also solves an ignored one to `Nothing`).
-    sb ++= s"            if (needsUnification) {\n"
-    sb ++= s"              import quotes.reflect.*\n"
-    sb ++= s"              return CrossQuotes\n"
-    sb ++= s"                .unifyTypeArguments(TypeRepr.of[HKT], TypeRepr.of[A](using A.asInstanceOf[scala.quoted.Type[A]]))\n"
-    sb ++= s"                .map(args => ${unifiedSome3(n)})\n"
-    sb ++= s"            }\n"
-    sb ++= s"            {\n"
-    sb ++= s"              import quotes.reflect.*\n"
-    sb ++= s"              def fastPathIsWildcard(t: TypeRepr): Boolean = t match {\n"
-    sb ++= s"                case TypeBounds(_, _) => true\n"
-    sb ++= s"                case _ => false\n"
-    sb ++= s"              }\n"
-    sb ++= s"              if (fastPathHktSymbol != null) {\n"
-    // Singleton types (`x.type` where `val x: HKT[...]`) are widened first: otherwise they skip both arms below and
-    // the QuoteMatcher solves contravariant parameters to `Nothing`.
-    sb ++= s"                val aRepr = {\n"
-    sb ++= s"                  val raw = TypeRepr.of[A](using A.asInstanceOf[scala.quoted.Type[A]]).dealias\n"
-    sb ++= s"                  if (raw.isSingleton) raw.widen.dealias else raw\n"
-    sb ++= s"                }\n"
-    // `Nothing` and `Null` conform to every `HKT[...]`, so the quote pattern below would match them with `Nothing` as
-    // every argument - but they are not applications of the constructor.
-    sb ++= s"                if (aRepr.typeSymbol == fastPathBottomSymbols._1 || aRepr.typeSymbol == fastPathBottomSymbols._2)\n"
-    sb ++= s"                  return None\n"
-    sb ++= s"                if (aRepr.typeSymbol == fastPathHktSymbol) aRepr match {\n"
-    sb ++= s"                  case AppliedType(TypeRef(prefix, _), _)\n"
-    sb ++= s"                      if fastPathHktClassMemberPrefix != null && !(prefix =:= fastPathHktClassMemberPrefix.asInstanceOf[TypeRepr]) =>\n"
-    sb ++= s"                    return None\n"
-    sb ++= s"                  case AppliedType(_, List($fastPathArgs)) if $fastPathGuard =>\n"
-    sb ++= s"                    return Some(($fastPathSome))\n"
-    sb ++= s"                  case _ => ()\n"
-    sb ++= s"                }\n"
-    sb ++= s"                else if (fastPathHktIsClass) {\n"
-    sb ++= s"                  // Cheap negative: for a class-headed, non-bottom scrutinee, A <:< HKT[args] requires HKT among\n"
-    sb ++= s"                  // A's base classes - skip the QuoteMatcher. Abstract/intersection/bottom heads keep the full match.\n"
-    sb ++= s"                  val aSym = aRepr.typeSymbol\n"
-    sb ++= s"                  if (aSym.isClassDef && aSym != fastPathBottomSymbols._1 && aSym != fastPathBottomSymbols._2) {\n"
-    sb ++= s"                    if (!UntypedType.baseClasses(aRepr.asInstanceOf[UntypedType]).exists(bc => bc.asInstanceOf[TypeRepr].typeSymbol == fastPathHktSymbol))\n"
-    sb ++= s"                      return None\n"
-    sb ++= s"                    // Positive: read HKT's arguments off A's base type. The QuoteMatcher below SOLVES `A <:< HKT[a, ...]`\n"
-    sb ++= s"                    // instead, instantiating a contravariant parameter to its lower bound (e.g. `Nothing` for\n"
-    sb ++= s"                    // `class P extends (Int => Boolean)` against Function1).\n"
-    sb ++= s"                    aRepr.baseType(fastPathHktSymbol.asInstanceOf[Symbol]) match {\n"
-    sb ++= s"                      case AppliedType(_, List($fastPathArgs)) if $fastPathGuard =>\n"
-    sb ++= s"                        return Some(($fastPathSome))\n"
-    sb ++= s"                      case _ => ()\n"
-    sb ++= s"                    }\n"
-    sb ++= s"                  }\n"
-    sb ++= s"                }\n"
-    sb ++= s"              }\n"
-    sb ++= s"            }\n"
-
-    if (n == 1) {
-      // Ctor1: IArray workaround
-      sb ++= s"            if (isIArray) {\n"
-      sb ++= s"              // Workaround since:\n"
-      sb ++= s"              //   case '[IArray[A]] =>\n"
-      sb ++= s"              // is NOT matching the type `IArray[A]`!!!\n"
-      sb ++= s"              import quotes.reflect.*\n"
-      sb ++= s"              TypeRepr.of[A](using A.asInstanceOf[scala.quoted.Type[A]]) match {\n"
-      sb ++= s"                case AppliedType(ctor, List(a)) if ctor =:= TypeRepr.of[IArray] =>\n"
-      sb ++= s"                  Some((a.asType.asInstanceOf[Type[L1]].as_<:??<:[L1, U1]))\n"
-      sb ++= s"                case _ => None\n"
-      sb ++= s"              }\n"
-      sb ++= s"            } else {\n"
-      sb ++= s"              A.asInstanceOf[scala.quoted.Type[A]] match {\n"
-      sb ++= s"                case '[HKT[a]] => Some((scala.quoted.Type.of[a].asInstanceOf[Type[a]].as_<:??<:[L1, U1]))\n"
-      sb ++= s"                case _ => None\n"
-      sb ++= s"              }\n"
-      sb ++= s"            }\n"
-    } else {
-      // Ctor2+: simple pattern match
-      val matchVars = (0 until n).map(lp).mkString(", ")
-      val someArgs = (0 until n).map { i =>
-        val idx = i + 1
-        s"scala.quoted.Type.of[${lp(i)}].asInstanceOf[Type[${lp(i)}]].as_<:??<:[${ArityGen.lower(idx)}, ${ArityGen.upper(idx)}]"
-      }.mkString(", ")
-      sb ++= s"            A.asInstanceOf[scala.quoted.Type[A]] match {\n"
-      sb ++= s"              case '[HKT[$matchVars]] => Some(($someArgs))\n"
-      sb ++= s"              case _ => None\n"
-      sb ++= s"            }\n"
-    }
-
     sb ++= s"          }\n"
     sb ++= s"        }\n"
 
@@ -726,7 +451,17 @@ object TypeConstructorsGen {
         |        */
         |      def of[HKT[_[_]]]: CtorK1[HKT] = macro CrossQuotesMacros.typeCtorK1Impl[HKT]
         |
-        |      def fromUntyped[HKT[_[_]]](untyped: UntypedType): CtorK1[HKT] = macro CrossQuotesMacros.typeCtorK1FromUntypedImpl[HKT]
+        |      def fromUntyped[HKT[_[_]]](untyped: UntypedType): CtorK1[HKT] = new Impl[HKT](untyped)
+        |
+        |      // What `of` and `fromUntyped` create: the macro only provides the constructor.
+        |      class Impl[HKT[_[_]]](hkt: Any) extends CtorK1[HKT] {
+        |        private lazy val engine = new CrossQuotes.CtorEngine(1, hkt, () => Nil)
+        |        override def asUntyped: UntypedType = hkt.asInstanceOf[UntypedType]
+        |        def apply[G[_]](implicit GCtor: Type.Ctor1[G]): Type[HKT[G]] =
+        |          UntypedType.toTyped[HKT[G]](engine.applyUntyped(List(GCtor.asUntyped)).asInstanceOf[UntypedType])
+        |        def unapply[A](A: Type[A]): Option[UntypedType] =
+        |          engine.unapplyUntyped(UntypedType.fromTyped(A)).map(_.head.asInstanceOf[UntypedType])
+        |      }
         |
         |      private[Ctors] def reflectiveAsUntyped(ctorK1: AnyRef): UntypedType = {
         |        val field = ctorK1.getClass.getDeclaredField("HKT")
@@ -774,7 +509,7 @@ object TypeConstructorsGen {
     sb ++= s"      def of[HKT[${ArityGen.simpleHktSlots(n)}]]: $cn[HKT] = macro CrossQuotesMacros.typeCtor${n}Impl[${ArityGen.nothingAnyPairs(n)}, HKT]\n"
     sb ++= s"\n"
 
-    sb ++= s"      def fromUntyped[HKT[${ArityGen.simpleHktSlots(n)}]](untyped: UntypedType): $cn[HKT] = macro CrossQuotesMacros.typeCtor${n}FromUntypedImpl[${ArityGen.nothingAnyPairs(n)}, HKT]\n"
+    sb ++= s"      def fromUntyped[HKT[${ArityGen.simpleHktSlots(n)}]](untyped: UntypedType): $cn[HKT] = new Bounded.Impl[${ArityGen.nothingAnyPairs(n)}, HKT](untyped, () => Nil)\n"
     sb ++= s"\n"
 
     sb ++= s"      /** Allow applying and extracting some types `${boundsDoc(n)}` */\n"
@@ -834,6 +569,8 @@ object TypeConstructorsGen {
     sb ++= s"          * @since 0.4.0\n"
     sb ++= s"          */\n"
     sb ++= s"        def of[${ArityGen.boundsPairs(n)}, HKT[${ArityGen.hktSlots(n)}]]: Bounded[${boundsAndHkt(n)}] = macro CrossQuotesMacros.typeCtor${n}Impl[${allBoundsExplicit(n)}, HKT]\n"
+    sb ++= s"\n"
+    sb ++= impl2(n)
     sb ++= s"      }\n"
     sb ++= s"\n"
 
@@ -893,40 +630,30 @@ object TypeConstructorsGen {
         s"ctor.unapply(In).collect {\n            case ($allLVars) if $checkVar.Underlying =:= Type[$fixedParam] => (${keptLVars.mkString(", ")})\n          }"
       }
 
-      // asUntyped body (Scala 2 reflection)
-      val fixedParamLower = fixedParam.toLowerCase
-      val remainingExpr = if (pos == 0) "typeParams.tail"
-        else if (pos == n - 1) "typeParams.init"
-        else s"typeParams.patch($pos, Nil, 1)"
-      val substituteExpr = if (pos == 0) "List(typeParams.head)"
-        else if (pos == n - 1) "List(typeParams.last)"
-        else s"List(typeParams($pos))"
-
       val sb = new StringBuilder
       sb ++= s"        final def set$fixedParam[$fixedParam >: ${ArityGen.lower(fixedIdx)} <: ${ArityGen.upper(fixedIdx)}: Type]: $fullType = new $fullType {\n"
       sb ++= s"          def apply[$applyPs]: Type[HKT[${allParams(n)}]] = ctor.apply[${allParams(n)}]\n"
       sb ++= s"          def unapply[In](In: Type[In]): Option[$unapplyReturn] = $unapplyBody\n"
-      sb ++= s"          override def asUntyped: UntypedType = {\n"
-      sb ++= s"            val ctx0 = CrossQuotes.ctx[scala.reflect.macros.blackbox.Context]\n"
-      sb ++= s"            import ctx0.universe._\n"
-      sb ++= s"            val ${fixedParamLower}Type = Type[$fixedParam].asInstanceOf[ctx0.WeakTypeTag[$fixedParam]].tpe\n"
-      sb ++= s"            val hktType = ctor.asUntyped.asInstanceOf[ctx0.Type]\n"
-      sb ++= s"            val typeParams = hktType.typeParams\n"
-      if (pos != 0 && pos != n - 1) {
-        sb ++= s"            val remaining = $remainingExpr\n"
-        sb ++= s"            internal.polyType(\n"
-        sb ++= s"              remaining,\n"
-      } else {
-        sb ++= s"            internal.polyType(\n"
-        sb ++= s"              $remainingExpr,\n"
-      }
-      sb ++= s"              hktType.typeConstructor.resultType.substituteTypes($substituteExpr, List(${fixedParamLower}Type))\n"
-      sb ++= s"            ).asInstanceOf[UntypedType]\n"
-      sb ++= s"          }\n"
+      sb ++= s"          override def asUntyped: UntypedType =\n"
+      sb ++= s"            CrossQuotes.typeConstructorWithFixedArgument(ctor.asUntyped, $pos, UntypedType.fromTyped[$fixedParam]).asInstanceOf[UntypedType]\n"
       sb ++= s"        }\n"
 
       sb.toString
     }
+  }
+
+  private def impl2(n: Int): String = {
+    val sb = new StringBuilder
+    sb ++= s"        // What `of` and `fromUntyped` create: the macro only provides the constructor and the bounds.\n"
+    sb ++= s"        class Impl[${ArityGen.boundsPairs(n)}, HKT[${ArityGen.hktSlots(n)}]](hkt: Any, bounds: () => List[(Any, Any)]) extends Bounded[${boundsAndHkt(n)}] {\n"
+    sb ++= s"          private lazy val engine = new CrossQuotes.CtorEngine($n, hkt, bounds)\n"
+    sb ++= s"          override def asUntyped: UntypedType = hkt.asInstanceOf[UntypedType]\n"
+    sb ++= s"          def apply[${ArityGen.applyParams(n)}]: Type[HKT[${allParams(n)}]] =\n"
+    sb ++= s"            engine.applyTypes(${typesList(n)}).asInstanceOf[Type[HKT[${allParams(n)}]]]\n"
+    sb ++= s"          def unapply[In](In: Type[In]): Option[${boundsTuple(n)}] =\n"
+    sb ++= s"            engine.unapplyTypes(In).map(args => ${tupleFromArgs(n)})\n"
+    sb ++= s"        }\n"
+    sb.toString
   }
 
   private def upperBounded2(n: Int): String = {

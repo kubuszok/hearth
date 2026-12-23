@@ -105,10 +105,8 @@ trait EnvironmentCrossQuotesSupport { this: Environments =>
       * [[unifyTypeArguments]] has to be used.
       *
       * Takes a `Type` of the current macro context ([[ctx]]).
-      *
-      * @since 0.4.8
       */
-    def needsUnification(hkt: Any): Boolean = {
+    private[hearth] def needsUnification(hkt: Any): Boolean = {
       val c = ctx[scala.reflect.macros.blackbox.Context]
       new CtorUnification[c.type](c).needsUnification(hkt.asInstanceOf[c.Type])
     }
@@ -117,12 +115,124 @@ trait EnvironmentCrossQuotesSupport { this: Environments =>
       * parameters), or `None` if there are none, or `hkt` ignores some of its parameters so they cannot be recovered.
       *
       * Takes `Type`s of the current macro context ([[ctx]]) and returns them.
-      *
-      * @since 0.4.8
       */
-    def unifyTypeArguments(hkt: Any, tpe: Any): Option[List[Any]] = {
+    private[hearth] def unifyTypeArguments(hkt: Any, tpe: Any): Option[List[Any]] = {
       val c = ctx[scala.reflect.macros.blackbox.Context]
       new CtorUnification[c.type](c).unify(hkt.asInstanceOf[c.Type], tpe.asInstanceOf[c.Type])
+    }
+
+    /** The number of type parameters of the type constructor `hkt` (a `Type` of the current macro context). */
+    private[hearth] def typeConstructorArity(hkt: Any): Int = {
+      val c = ctx[scala.reflect.macros.blackbox.Context]
+      hkt.asInstanceOf[c.Type].typeParams.size
+    }
+
+    /** A type lambda taking all parameters of `hkt` but the one at `position`, which is fixed to `fixed` (`Type`s of
+      * the current macro context).
+      */
+    private[hearth] def typeConstructorWithFixedArgument(hkt: Any, position: Int, fixed: Any): Any = {
+      val c = ctx[scala.reflect.macros.blackbox.Context]
+      val hktType = hkt.asInstanceOf[c.Type]
+      val typeParams = hktType.typeParams
+      c.universe.internal.polyType(
+        typeParams.patch(position, Nil, 1),
+        hktType.typeConstructor.resultType.substituteTypes(List(typeParams(position)), List(fixed.asInstanceOf[c.Type]))
+      )
+    }
+
+    /** The implementation shared by every type constructor (`Type.Ctor1`..`Type.Ctor22`, `Type.CtorK1` and the ones
+      * defined by users): applying it to type arguments, and reading the type arguments back from a type.
+      *
+      * `hkt` is the constructor's `Type` and `bounds` the `Type`s of the lower and upper bound of each parameter (empty
+      * if they are not checked) - of the current macro context ([[ctx]]).
+      */
+    final private[hearth] class CtorEngine(arity: Int, hkt: Any, bounds: () => List[(Any, Any)]) {
+
+      private lazy val hktNeedsUnification: Boolean = needsUnification(hkt)
+
+      /** `hkt` applied to `args` (`Type`s of the current macro context). */
+      def applyUntyped(args: List[Any]): Any = {
+        val c = ctx[scala.reflect.macros.blackbox.Context]
+        c.universe.appliedType(hkt.asInstanceOf[c.Type], args.asInstanceOf[List[c.Type]]).dealias
+      }
+
+      /** `hkt` applied to `args` (`WeakTypeTag`s of the current macro context), as a `WeakTypeTag`. */
+      def applyTypes(args: List[Any]): Any = {
+        val c = ctx[scala.reflect.macros.blackbox.Context]
+        c.WeakTypeTag(applyUntyped(args.map(_.asInstanceOf[c.WeakTypeTag[?]].tpe)).asInstanceOf[c.Type])
+      }
+
+      /** The arguments (`Type`s) that applied to `hkt` give a supertype of `tpe` (a `Type`). */
+      def unapplyUntyped(tpe: Any): Option[List[Any]] = {
+        val c = ctx[scala.reflect.macros.blackbox.Context]
+        import c.universe.*
+        val hktType = hkt.asInstanceOf[Type]
+        val scrutinee = tpe.asInstanceOf[Type]
+        // `baseType` finds the constructor by its symbol alone, so `first.Inner[Int]` would match a constructor of
+        // `second.Inner` - the prefix has to be compared when the constructor is a member of a class. A member of an
+        // object or a package is static, and is often reached through an alias with another prefix (`scala.Seq`).
+        // `baseType` uses the dealiased symbol, so the owner is checked on it: an alias declared in a trait may stand
+        // for a static type.
+        def prefixMatches(pre: Type): Boolean = {
+          val sym = hktType.typeSymbol
+          if (sym.owner.isClass && !sym.owner.isModuleClass && !sym.owner.isPackageClass)
+            hktType.typeConstructor match {
+              case TypeRef(hktPre, hktSym, _) if hktSym == sym => pre =:= hktPre
+              case _                                           => true
+            }
+          else true
+        }
+        val found: Option[List[Type]] =
+          if (hktNeedsUnification) unifyTypeArguments(hktType, scrutinee).map(_.asInstanceOf[List[Type]])
+          else
+            scrutinee.dealias.widen.baseType(hktType.typeSymbol) match {
+              case TypeRef(pre, _, args) if args.size == arity && prefixMatches(pre) => Some(args)
+              // A wildcard argument (`HKT[?]`) makes `baseType` return a packed `ExistentialType(_, TypeRef(...))`.
+              case ExistentialType(_, TypeRef(pre, _, args)) if args.size == arity && prefixMatches(pre) => Some(args)
+              case _                                                                                     =>
+                if (scrutinee.typeConstructor == hktType && scrutinee.typeArgs.size == arity) Some(scrutinee.typeArgs)
+                else None
+            }
+        // A bound which is an abstract type (a type parameter of the code creating the constructor, without a `Type`
+        // in scope) is not known when the constructor is used, so it does not restrict the match. A wildcard argument
+        // (`HKT[?]`) has no type to compare.
+        def withinBounds(tp: Type, lower: Type, upper: Type): Boolean = {
+          def isKnown(bound: Type): Boolean = {
+            val sym = bound.typeSymbol
+            !(sym.isParameter || (sym.isType && sym.asType.isAbstract && !sym.isClass))
+          }
+          (tp.typeSymbol.isType && tp.typeSymbol.asType.isExistential) ||
+          ((!isKnown(upper) || tp <:< upper) && (!isKnown(lower) || lower <:< tp))
+        }
+        // An argument which is a type constructor is read as written (`scala.List`), so an alias that only renames its
+        // class is replaced by the class, as the other platform does.
+        def dealiasConstructor(arg: Type): Type = {
+          val params = arg.typeParams
+          if (params.isEmpty) arg
+          else {
+            val body = appliedType(arg, params.map(_.asType.toType)).dealias
+            if (body.typeArgs.map(_.typeSymbol) == params) body.typeConstructor else arg
+          }
+        }
+        found
+          .filter { args =>
+            args.zip(bounds().asInstanceOf[List[(Type, Type)]]).forall { case (arg, (lower, upper)) =>
+              withinBounds(arg, lower, upper)
+            }
+          }
+          .map(_.map(dealiasConstructor))
+      }
+
+      /** The arguments (`WeakTypeTag`s) that applied to `hkt` give a supertype of `tpe` (a `WeakTypeTag`).
+        *
+        * They are dealiased but not widened: widening decays a literal type (`"fieldName"`) or a singleton type
+        * (`x.type`) and an extractor must hand back the argument as written.
+        */
+      def unapplyTypes(tpe: Any): Option[List[Any]] = {
+        val c = ctx[scala.reflect.macros.blackbox.Context]
+        unapplyUntyped(tpe.asInstanceOf[c.WeakTypeTag[?]].tpe)
+          .map(_.map(arg => c.WeakTypeTag(arg.asInstanceOf[c.Type].dealias)))
+      }
     }
 
     /** A type tree of the constructor `hkt`, which can be applied to type arguments in generated code.
@@ -279,11 +389,24 @@ trait EnvironmentCrossQuotesSupport { this: Environments =>
         // A type declared in an object has it as a `ThisType` prefix, but the code is generated outside of the object.
         case ThisType(sym) if sym.isModuleClass && sym.isStatic =>
           ctx.universe.internal.gen.mkAttributedRef(sym.asClass.module)
-        case ThisType(sym)                  => This(sym.name.toTypeName)
-        case ConstantType(const)            => Literal(const)
-        case AnnotatedType(_, underlying)   => typeToTree(underlying)
-        case ExistentialType(_, underlying) => typeToTree(underlying)
-        case other                          => TypeTree(other)
+        case ThisType(sym)                => This(sym.name.toTypeName)
+        case ConstantType(const)          => Literal(const)
+        case AnnotatedType(_, underlying) => typeToTree(underlying)
+        // `Either[A, ?]` - without its quantifier the wildcard would be an unknown type.
+        case ExistentialType(quantified, underlying) =>
+          def boundTree(bound: Type, trivial: Type): Tree = if (bound =:= trivial) EmptyTree else typeToTree(bound)
+          ExistentialTypeTree(
+            typeToTree(underlying),
+            quantified.map { sym =>
+              val bounds = sym.typeSignature match {
+                case TypeBounds(lower, upper) =>
+                  TypeBoundsTree(boundTree(lower, definitions.NothingTpe), boundTree(upper, definitions.AnyTpe))
+                case _ => TypeBoundsTree(EmptyTree, EmptyTree)
+              }
+              TypeDef(Modifiers(Flag.DEFERRED), sym.name.toTypeName, Nil, bounds)
+            }
+          )
+        case other => TypeTree(other)
       }
 
       object stripper extends Transformer {
