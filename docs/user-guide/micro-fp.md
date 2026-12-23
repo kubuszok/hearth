@@ -1526,6 +1526,10 @@ The computation is also limited by `timeout` (`FiniteDuration`, 2 seconds by def
 longer (e.g. it loops), the expansion fails with an error saying that the macro timed out, together with the logs
 collected so far (and the flame graph, if [benchmarking](#benchmarking-scopes-and-flame-graphs) is enabled).
 Raise it for macros that legitimately do a lot of work: `mio.runToExprOrFail("MyMacro", timeout = 10.seconds)(...)`.
+A `StackOverflowError` thrown during the run (e.g. by a very deep recursive derivation) also fails the expansion with an
+error instead of crashing the compiler: `renderFailure` gets an empty log (the logs are lost with the overflowed stack)
+and a `StackOverflowError` whose message names the macro and suggests a larger stack (e.g. `-Xss64m` in `.jvmopts`).
+(Before Hearth 0.4.8 the error crashed the compiler, so libraries had to catch it themselves.)
 `runToExprOrFail` should be called only once, at the top of the macro expansion - to use a value of another `MIO`
 inside the program, `flatMap` it (or use [`DirectStyle`](#directstyle)) instead of running it separately. Calling it
 again inside a run of the same expansion fails with `HearthAssertionError: MIO timeout is already set`.

@@ -18,6 +18,7 @@ final private class MioIntegrationsFixtures(val c: blackbox.Context)
   def testRunToExprOrFailIgnoresErrorLogByDefaultImpl: c.Expr[Int] = testRunToExprOrFailIgnoresErrorLogByDefault
   def testRunToExprOrFailTimeoutImpl: c.Expr[Int] = testRunToExprOrFailTimeout
   def testRunToExprOrFailNestedImpl: c.Expr[Int] = testRunToExprOrFailNested
+  def testRunToExprOrFailStackOverflowImpl: c.Expr[Int] = testRunToExprOrFailStackOverflow
   def testRunToExprOrFailWithAnotherExpansionInsideImpl: c.Expr[Data] = testRunToExprOrFailWithAnotherExpansionInside
   def testDirectChildrenNamesImpl[A: c.WeakTypeTag]: c.Expr[String] = testDirectChildrenNames[A]
 
@@ -39,6 +40,7 @@ object MioIntegrationsFixtures {
     macro MioIntegrationsFixtures.testRunToExprOrFailIgnoresErrorLogByDefaultImpl
   def testRunToExprOrFailTimeout: Int = macro MioIntegrationsFixtures.testRunToExprOrFailTimeoutImpl
   def testRunToExprOrFailNested: Int = macro MioIntegrationsFixtures.testRunToExprOrFailNestedImpl
+  def testRunToExprOrFailStackOverflow: Int = macro MioIntegrationsFixtures.testRunToExprOrFailStackOverflowImpl
   def testRunToExprOrFailWithAnotherExpansionInside: Data =
     macro MioIntegrationsFixtures.testRunToExprOrFailWithAnotherExpansionInsideImpl
   def testDirectChildrenNames[A]: String = macro MioIntegrationsFixtures.testDirectChildrenNamesImpl[A]
