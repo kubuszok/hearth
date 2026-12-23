@@ -87,8 +87,12 @@ trait UntypedTypesScala3 extends UntypedTypes { this: MacroCommonsScala3 =>
       private def throughInstancePrefix(instanceTpe: UntypedType, tpe: TypeRepr): TypeRepr =
         // The `TypeRef`/`TermRef` extractors can throw on refs whose name kind does not match (e.g. Java enum values).
         try
-          dealiasRecursive(instanceTpe) match {
-            case TypeRef(qual: TermRef, _) =>
+          (dealiasRecursive(instanceTpe) match {
+            case TypeRef(qual: TermRef, _)                 => Some(qual)
+            case AppliedType(TypeRef(qual: TermRef, _), _) => Some(qual)
+            case _                                         => None
+          }) match {
+            case Some(qual) =>
               val asked = dealiasRecursive(instanceTpe)
               // Symbols selected along the path from `qual` to the asked type, each paired with the prefix selecting it
               // (e.g. for `Obj.Outer.Inner` and `qual = Obj.type`: `(Outer, Obj.Outer)`, `(Inner, Obj.Outer.Inner)`).
@@ -137,7 +141,7 @@ trait UntypedTypesScala3 extends UntypedTypes { this: MacroCommonsScala3 =>
                 case _ => t
               }
               rewrite(tpe)
-            case _ => tpe
+            case None => tpe
           }
         catch { case _: ClassCastException => tpe }
 

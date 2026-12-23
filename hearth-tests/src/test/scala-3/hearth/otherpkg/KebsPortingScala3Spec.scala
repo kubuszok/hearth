@@ -15,4 +15,20 @@ final class KebsPortingScala3Spec extends MacroSuite {
       assert(printed.contains("EnumCakeAll.Level.B"), s"unexpected children: $printed")
     }
   }
+
+  group("Type.directChildren of an enum nested in a class instance") {
+
+    test("children print with the instance the type is asked through, also for a generic enum") {
+      val types = new examples.InstanceNestedEnums
+      import types.Scope.*
+
+      val mono = typed.KebsPortingFixtures.testChildTypesOf[Mono]
+      assert(mono.contains("types.Scope.Mono.A"), s"unexpected children: $mono")
+      assert(!mono.contains("InstanceNestedEnums.this"), s"unexpected children: $mono")
+
+      val poly = typed.KebsPortingFixtures.testChildTypesOf[Poly[Int]]
+      assert(poly.contains("types.Scope.Poly.B"), s"unexpected children: $poly")
+      assert(!poly.contains("InstanceNestedEnums.this"), s"unexpected children: $poly")
+    }
+  }
 }
