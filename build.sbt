@@ -729,6 +729,8 @@ lazy val hearth = projectMatrix
     moduleName := "hearth",
     name := "hearth",
     description := "Utilities for writing cross-platform macro logic",
+    // Defining a macro annotation (`@MacroAdapters`) on Scala 2 needs the flag, just like expanding one.
+    scalacOptions ++= foldVersion(scalaVersion.value)(for3 = Seq.empty, for2_13 = Seq("-Ymacro-annotations")),
     SourceGenPlugin.autoImport.generateHearthSources := {
       val outDir = (Compile / sourceManaged).value
       val isScala3 = scalaVersion.value.startsWith("3.")
@@ -824,6 +826,8 @@ lazy val hearthTests = projectMatrix
     ),
     coverageExcludedFiles := ".*Fixtures;.*FixturesImpl;.*FixturesImplGen;.*/hearth/examples/.*",
     evictionErrorLevel := Level.Warn,
+    // `@MacroAdapters` fixtures
+    scalacOptions ++= foldVersion(scalaVersion.value)(for3 = Seq.empty, for2_13 = Seq("-Ymacro-annotations")),
     scalacOptions ++= Seq(
       "-Xmacro-settings:hearth.betterPrintersShouldFailOnUnsupportedTree=true",
       "-Xmacro-settings:hearth-tests.primitives.int=1024",

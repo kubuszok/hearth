@@ -333,6 +333,145 @@ These examples show how to write Scala-specific macros with Hearth.
     values with the Standard Extensions is better served by a `MacroCommons & StdExtensions` self-type (or would need a
     cast).
 
+### Generated adapters
+
+!!! info "Since 0.4.8"
+
+The forwarding glue in the examples above (`yourMacroImpl` on Scala 2, `object YourMacro { def yourMacro(using Quotes) }`
+on Scala 3) does nothing but create the bundle and call one of its methods. `@MacroAdapters` generates it: you still
+write the bundle classes and the public entry points (they differ between Scala versions anyway), but the body of each
+entry point becomes `MacroAdapters.forward[Bundle]("methodName")`.
+
+!!! example "Generated adapters"
+
+    ```scala
+    // file: src/main/scala/example/ShowMacrosImpl.scala - part of generated adapters example
+    //> using scala {{ scala.2_13 }} {{ scala.3 }}
+    //> using dep com.kubuszok::hearth:{{ hearth_version() }}
+    package example
+
+    import hearth.MacroCommons
+
+    trait Show[A] { def show(value: A): String }
+
+    final case class ShowConfig(separator: String)
+
+    trait ShowMacrosImpl { this: MacroCommons =>
+
+      def deriveShow[A: Type](config: Expr[ShowConfig]): Expr[Show[A]] = {
+        val name = Expr(Type[A].shortName)
+        Expr.quote {
+          new Show[A] {
+            def show(value: A): String = Expr.splice(name) + Expr.splice(config).separator + value.toString
+          }
+        }
+      }
+
+      def describe[A: Type, B: Type]: Expr[String] = Expr(Type[A].plainPrint + " and " + Type[B].plainPrint)
+    }
+    ```
+
+    ```scala
+    // file: src/main/scala-2/example/ShowMacros.scala - part of generated adapters example
+    //> using target.scala {{ scala.2_13 }}
+    //> using options -Xsource:3 -Ymacro-annotations
+    package example
+
+    import hearth.{MacroAdapters, MacroCommonsScala2}
+
+    import scala.language.experimental.macros
+    import scala.reflect.macros.blackbox
+
+    // no *Impl methods: only the platform-specific parts, if there are any
+    final class ShowMacros(val c: blackbox.Context) extends MacroCommonsScala2 with ShowMacrosImpl
+
+    @MacroAdapters
+    object Shows {
+      def derived[A](implicit config: ShowConfig): Show[A] = MacroAdapters.forward[ShowMacros]("deriveShow")
+      def describe[A, B]: String = MacroAdapters.forward[ShowMacros]("describe")
+    }
+    ```
+
+    ```scala
+    // file: src/main/scala-3/example/ShowMacros.scala - part of generated adapters example
+    //> using target.scala {{ scala.3 }}
+    //> using plugin com.kubuszok::hearth-cross-quotes::{{ hearth_version() }}
+    package example
+
+    import hearth.{MacroAdapters, MacroCommonsScala3}
+
+    import scala.quoted.*
+
+    final class ShowMacros(q: Quotes) extends MacroCommonsScala3(using q), ShowMacrosImpl
+
+    @MacroAdapters
+    object Shows {
+      inline def derived[A](using config: ShowConfig): Show[A] = MacroAdapters.forward[ShowMacros]("deriveShow")
+      inline def describe[A, B]: String = MacroAdapters.forward[ShowMacros]("describe")
+    }
+    ```
+
+    ```scala
+    // file: src/test/scala/example/ShowSpec.scala - part of generated adapters example
+    //> using test.dep org.scalameta::munit::{{ libraries.munit }}
+    package example
+
+    final class ShowSpec extends munit.FunSuite {
+
+      test("generated adapters forward to the shared macro logic") {
+        implicit val config: ShowConfig = ShowConfig(": ")
+        assertEquals(Shows.derived[Int].show(1), "Int: 1")
+        assertEquals(Shows.describe[Int, String], "scala.Int and java.lang.String")
+      }
+    }
+    ```
+
+What is generated for an entry point `def name[A, F[_]](a: X)(implicit b: Y): R` (`inline def` with `using` on
+Scala 3):
+
+ - a macro implementation that creates `new Bundle(c)` / `new Bundle(quotes)` and calls
+   `bundle.methodName[A, F](a, b)` with:
+     - the value parameters of **all** parameter lists (implicit/`using` ones included) as `Expr`s, in **one** parameter
+       list, in the same order (`Expr[X]`, `Expr[Y]`; a by-name `=> X` becomes `Expr[X]`),
+     - the type parameters as type arguments, in the same order, with an implicit `Type[A]` for each proper type and an
+       implicit `Type.Ctor1[F]`/`Type.Ctor2[F]`/.../`Type.CtorK1[Alg]` for each `F[_]`/`F[_, _]`/.../`Alg[_[_]]`
+       (so the shared method takes them as context bounds or implicit parameters),
+ - the result has to be an `Expr` of `R` or of its subtype.
+
+On Scala 2 the implementations live in a private class nested in the annotated object, on Scala 3 they are private
+methods of the object (named `name$macroAdapter`). If you annotate a class or a trait (e.g. a `XxxCompanionCompat`
+trait with `implicit def derived`/`inline given derived`, mixed into companion objects), they are put into its
+companion object, created if needed (on Scala 3 they are public there, because an inline method of a trait cannot call
+its companion's private method in a macro).
+
+The generated code is type-checked when **your macro library** is compiled, like hand-written code, so a wrong method
+name, a wrong number or type of arguments or an incompatible result is a compile error pointing at
+`MacroAdapters.forward`, e.g.:
+
+```
+value deriveShw is not a member of example.ShowMacros - did you mean bundle$macroAdapter.deriveShow?
+```
+
+Setup:
+
+ - Scala 2: `@MacroAdapters` is a macro annotation, so the module that **defines** the macros needs
+   `scalacOptions += "-Ymacro-annotations"`. Modules that only **use** your macros do not.
+ - Scala 3: the [`hearth-cross-quotes` compiler plugin](cross-quotes.md) handles it (in both its default and
+   `typed=false` modes). Entry points have to be `inline def`s (or `inline given`s, `transparent inline def`s).
+
+Shapes that need extra logic are not supported, keep a hand-written adapter for them (other entry points of the same
+object can still be generated): `c.prefix` receivers (implicit classes on Scala 2, extension methods on Scala 3), varargs
+parameters, context bounds on the entry point (write an explicit `implicit`/`using` parameter instead), type parameters
+with bounded holes (`F[_ <: X]`) or kinds other than `A`, `F[_, ...]` and `Alg[_[_]]`, Scala 2 whitebox macros (the
+generated Scala 2 implementation is blackbox, a Scala 3 `transparent inline def` works), bundles with constructor
+parameters other than the context, and entry points whose type parameters differ from the shared method's. Each of
+them is reported with an `@MacroAdapters: ...` compile error.
+
+!!! tip "Seeing the generated code"
+
+    On Scala 2 add `-Xmacro-settings:hearth.macroAdapters.debug` to print the generated code. On Scala 3 the
+    cross-quotes logging option (`-P:hearth.cross-quotes:logging=true`, or a file/line filter) prints it as well.
+
 ## Library conventions
 
 Inside a shared-logic trait (`MacroCommons`) we work with abstract types and abstract methods:

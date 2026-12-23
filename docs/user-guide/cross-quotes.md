@@ -32,6 +32,11 @@ Cross Quotes is a library that provides a unified way to write quoted expression
     `-P:hearth.cross-quotes:typed=false` switches back to the old rewriting - see
     [How the Scala 3 plugin rewrites Cross Quotes](#how-the-scala-3-plugin-rewrites-cross-quotes).
 
+!!! info "Since 0.4.8 the Scala 3 plugin also generates macro adapters"
+
+    In objects annotated with `@MacroAdapters` it generates the implementations of `inline def`s written as
+    `MacroAdapters.forward[Bundle]("method")` - see [Generated adapters](basic-utilities.md#generated-adapters).
+
 !!! tip "Using a coding agent?"
 
     Install the `hearth` agent skills, so that the agent knows Hearth's API and pitfalls. In Claude Code:
