@@ -4,16 +4,44 @@ This instruction covers adding new features, fixing bugs, or extending `Type.Cto
 
 ## Architecture overview
 
-Type constructors (`Type.Ctor1` through `Type.Ctor22`) are generated from code in `project/`:
+Every type constructor - `Type.Ctor1` through `Type.Ctor22`, their `Bounded`/`UpperBounded` variants, `Type.CtorK1` -
+is a thin, generated wrapper over one engine: `CrossQuotes.CtorEngine` (`private[hearth]`, in
+`hearth/src/main/scala-2/hearth/EnvironmentCrossQuotes.scala` and
+`hearth/src/main/scala-3/hearth/EnvironmentCrossQuotesSupport.scala`). The engine works on the untyped representation
+and on lists of arguments, so it does not depend on the arity or on the kinds of the parameters:
 
-| Generator                            | Output                              | Purpose                                                                                           |
-|--------------------------------------|-------------------------------------|---------------------------------------------------------------------------------------------------|
-| `project/TypeConstructorsGen.scala`  | `hearth/.../TypeConstructors.scala` | Public API trait with `CtorN` types, `of`, `fromUntyped`, `apply`, `unapply`, `setX`, `asUntyped` |
-| `project/CrossCtorTestGen.scala`     | 4 files in `hearth-tests/`          | Test impl trait, Scala 2/3 bridges, spec file                                                     |
-| `project/CrossQuotesMacrosGen.scala` | Cross-quotes macro/plugin code      | `Type.CtorN.of[F]` rewriting for Scala 2 macros and Scala 3 compiler plugin                       |
-| `project/ArityGen.scala`             | (shared helpers, not a generator)   | Naming conventions: `paramName`, `params`, `lower`, `upper`, `writeIfChanged`                     |
+- `applyUntyped(args)` / `applyTypes(args)` - the constructor applied to the arguments (`appliedType(...).dealias` on
+  Scala 2, `TypeRepr.appliedTo` on Scala 3, which keeps an alias' name and beta-reduces a lambda);
+- `unapplyUntyped(tpe)` / `unapplyTypes(tpe)` - the arguments that applied to the constructor give a supertype of `tpe`,
+  filtered by the bounds of the parameters:
+    1. an alias or lambda that does not apply its parameters in order goes to the unifier (`needsUnification` /
+       `unifyTypeArguments`, see [below](#aliases-and-type-lambdas-as-hkt)),
+    2. otherwise the fast paths read the arguments off the dealiased (and widened, for singletons) type or off its base
+       type (comparing the prefix of a constructor that is a member of a class, rejecting `Nothing`/`Null`, skipping
+       wildcard arguments on Scala 3),
+    3. otherwise a fallback: on Scala 3 the quote pattern `'[HKT[a, b]]` given by `Type.CtorN.Bounded.Impl` (the source
+       of truth for abstract and opaque heads), or, without one (`fromUntyped`, `CtorK1`), a structural match of the
+       applied type or of its base type. On Scala 2 the fallback is `typeConstructor == HKT`.
 
-All generators are wired in `build.sbt` via `SourceGenPlugin`. Generated files go to `sourceManaged` directories and should never be checked in.
+The generated code only declares the typed signatures, converts the `List` of arguments to tuples of `L <:??<: U`, and
+creates the engine:
+
+- Scala 3: `Bounded.Impl` (which the plugin instantiates with the `scala.quoted.Type`s of the constructor and the
+  bounds, so its constructor must stay binary compatible) and `Bounded.FromUntypedImpl`;
+- Scala 2: `Bounded.Impl(hkt, bounds)`, which `Type.CtorN.of` (a macro) and `Type.CtorN.fromUntyped` (a plain method)
+  instantiate. The macro body is one hand-written method, `CrossQuotesMacros.typeCtorBody`, the generated
+  `typeCtorNBody` methods only forward to it;
+- `setA`, `setB`, ... keep `apply`/`unapply` of the constructor they fix, and build their `asUntyped` with
+  `CrossQuotes.typeConstructorWithFixedArgument`.
+
+Code generators in `project/`:
+
+| Generator                            | Output                                   | Purpose                                                                             |
+|--------------------------------------|------------------------------------------|-------------------------------------------------------------------------------------|
+| `project/TypeConstructorsGen.scala`  | `hearth/.../TypeConstructors.scala`      | Public API: `CtorN` types, `of`, `fromUntyped`, `Bounded`, `Impl`, `setX`, `CtorK1` |
+| `project/CrossCtorTestGen.scala`     | 4 files in `hearth-tests/`               | Test impl trait, Scala 2/3 bridges, spec file                                       |
+| `project/CrossQuotesMacrosGen.scala` | `CrossQuotesMacrosCtorMethods` (Scala 2) | `typeCtorNBody` forwarders to `CrossQuotesMacros.typeCtorBody`                      |
+| `project/ArityGen.scala`             | (shared helpers, not a generator)        | Naming conventions: `paramName`, `params`, `lower`, `upper`, `writeIfChanged`       |
 
 ### File relationships
 
@@ -94,9 +122,11 @@ Test / sourceGenerators += Def.task {
 ### Adding a new method to Type.CtorN
 
 1. Add the method signature to the `Bounded` trait in `TypeConstructorsGen.scala` (both `scala2()` and `scala3()` codepaths)
-2. Add the implementation in the `FromUntypedImpl` class and potentially the `Impl` class
+2. Add the implementation in the `Impl` classes (and `FromUntypedImpl` on Scala 3) - if it is not specific to the
+   arity, implement it in `CtorEngine` and only forward to it
 3. Add tests: either extend `CrossCtorTestGen` with a new `genTestXxx` method, or add hand-written tests to `CrossCtorInjectionFixturesImpl.scala`
-4. If the method involves Cross-Quotes rewriting, update `CrossQuotesMacrosGen.scala` as well
+4. If the method involves Cross-Quotes rewriting, update `CrossQuotesMacros.typeCtorBody` (Scala 2) or
+   `CrossQuotesTypedPhase.rewriteCtorOf` (Scala 3) as well
 
 ### Adding a test for existing Ctor functionality
 
@@ -129,20 +159,24 @@ If the test is special-cased (e.g. identity ctor, imported ctor):
 `baseType(HKT.typeSymbol)` or matches the head symbol (the Scala 3 fast path) reads them in the body's order. A Scala 3
 quote pattern also solves an ignored parameter to `Nothing`.
 
-So `unapply` first asks `CrossQuotes.needsUnification(hkt)` (on both platforms, in `EnvironmentCrossQuotes*`). It is
-`true` when the constructor's body does not apply its parameters in order, but uses them only as type arguments of
-applied types. Then `CrossQuotes.unifyTypeArguments(hkt, tpe)` matches the body against the type: through `baseType` at
-class heads (so subtypes match), with `=:=` for repeated parameters, `None` for ignored ones, and a final
-`tpe <:< hkt[found]` check. All other constructors keep the existing paths, with their fast paths and edge cases
-(variance, singletons, prefixes, `IArray`).
-
-The Scala 2 helpers are called from code generated into the macro author's code, so they must be public; they live on
-`CrossQuotes` like the other helpers of generated code. On Scala 2 the unification branch is built by its own local
-builder in `CrossQuotesMacrosGen`: with it inside `buildUnapplyDefs`, that method exceeds the JVM method size limit for
-`Ctor20`+.
+So the engine first asks `needsUnification(hkt)`. It is `true` when the constructor's body does not apply its
+parameters in order, but uses them only as type arguments of applied types. Then `unifyTypeArguments(hkt, tpe)` matches
+the body against the type: through `baseType` at class heads (so subtypes match), with `=:=` for repeated parameters,
+`None` for ignored ones, and a final `tpe <:< hkt[found]` check. All other constructors keep the fast paths and edge
+cases (variance, singletons, prefixes, `IArray`). The unifier does not care about the kinds of the holes, so it serves
+`CtorK1` (and constructors of any other kind) as well.
 
 A type lambda applied inside `Expr.quote` on Scala 2 is emitted by `CrossQuotes.typeConstructorTree` as
 `({ type L[a] = ... })#L`: `AppliedTypeTree(TypeTree(polyType), args)` is typed as `Any[args]`.
+
+### `AnyK1`/`AnyK2` inside quotes
+
+The labels that `Type.decompose1`/`decompose2` use for a constructor found while the macro runs are classes of
+`MacroCommons`, not abstract types. Both cross-quotes implementations treat them like abstract constructors when a
+`Type.Ctor1[AnyK1]`/`Type.Ctor2[AnyK2]` is in implicit scope (`isConstructorLabel`): the Scala 3 typed phase collects
+them as free types (so Staging heals them with the evidence), the Scala 2 macros substitute them in `Type.of` (by
+symbol, with `Type.map`: `substituteTypes` only replaces references without a prefix) and in `Expr.quote` (the
+`Select(This(...), AnyK1)` of the typed tree is replaced by the stub).
 
 ### Use a different type in every position in tests
 

@@ -488,99 +488,81 @@ final class CrossQuotesMacros(val c: blackbox.Context) extends ShowCodePrettySca
   def typeCtorK1FromUntypedImpl[HKT[_[_]]](untyped: c.Expr[Any])(implicit HKTE: c.WeakTypeTag[HKT[Option]]): c.Tree = typeCtorK1FromUntypedBody[HKT](untyped)
   // format: on
 
-  protected def typeCtorK1Body[HKT[_[_]]](implicit HKTE: c.WeakTypeTag[HKT[Option]]): c.Tree = try {
-    import c.universe.{Expr as _, *}
-    val HKT = HKTE.tpe.typeConstructor
-    val G = freshTypeName("G")
+  /** The body of every `Type.CtorN.of`/`Type.CtorN.UpperBounded.of`/`Type.CtorN.Bounded.of` (and of the
+    * `Type.CtorN.fromUntyped` macros of the previous releases): `Type.CtorN.Bounded.Impl` of the constructor `hkte`
+    * with the bounds `bounds` (lower and upper bound of each parameter).
+    *
+    * Every name used in the tree is fully qualified: quasiquotes are not hygienic, and users routinely keep
+    * constructors in vals named after the types they hold (`val List: Type.Ctor1[List] = Type.Ctor1.of[List]`), which
+    * would capture a bare `List(...)`.
+    */
+  protected def typeCtorBody(n: Int, bounds: List[Type], hkte: Type, untyped: Option[c.Tree]): c.Tree = try {
+    val ctorName = s"Ctor$n"
+    if (untyped.isEmpty)
+      assert(hkte.typeParams.size == n, s"HKT must have exactly $n type parameter${if (n > 1) "s" else ""}")
+    val HKT = hkte.typeConstructor
     val ctx = freshName("ctx")
-
-    val ctxVal = q"""private val $ctx = CrossQuotes.ctx[_root_.scala.reflect.macros.blackbox.Context]"""
-    val ctxImport = q"""import $ctx.universe.{ TypeRef, TypeRefTag }"""
-    val hktExpr =
-      hktTypeExpr(ctx, HKT, q"""$ctx.weakTypeTag[Type.CtorK1.Stub[$HKT]].tpe.typeArgs.last""", "CtorK1", "Option")
-    val hktVal = q"""private val HKT = $hktExpr"""
-
-    val applyDef = q"""
-    def apply[$G[_]](implicit GCtor: Type.Ctor1[$G]): Type[Type.CtorK1.Apply[$HKT, $G]] =
-      $ctx.WeakTypeTag($ctx.universe.appliedType(HKT,
-        _root_.scala.List(GCtor.asUntyped.asInstanceOf[$ctx.Type])
-      ).dealias).asInstanceOf[Type[Type.CtorK1.Apply[$HKT, $G]]]
-    """
-
-    val unapplyDef = q"""
-    def unapply[$G](A: Type[$G]): Option[UntypedType] = {
-      val A0 = A.asInstanceOf[$ctx.WeakTypeTag[$G]].tpe
-      A0.dealias.widen.baseType(HKT.typeSymbol) match {
-        case TypeRef(_, _, _root_.scala.List(g)) =>
-          _root_.scala.Some(g.asInstanceOf[UntypedType])
-        case _ =>
-          if (A0.typeConstructor == HKT && A0.typeArgs.sizeIs == 1) {
-            val _root_.scala.Seq(g) = A0.typeArgs
-            _root_.scala.Some(g.asInstanceOf[UntypedType])
-          }
-          else None
-      }
+    val convertProvidedTypesForCrossQuotes = freshName("convertProvidedTypesForCrossQuotes")
+    val termInner = freshName("Inner")
+    val typeInner = freshTypeName("Inner")
+    // The stub is wrapped in `Option` because in a macro bundle class `Type[A]` is `c.WeakTypeTag[A]`, so the implicit
+    // search for the stub's tag goes through `convertProvidedTypesForCrossQuotes[Inner]`, and inferring `Inner` from a
+    // bare stub dealiases it: for a constructor ignoring its parameters (`type F[A] = Any`) `Inner` becomes `Any`, whose
+    // tag has no type arguments to read `HKT` from. A type argument of a class is inferred as written.
+    val hktExpr = untyped.getOrElse(
+      hktTypeExpr(
+        ctx,
+        HKT,
+        q"$ctx.weakTypeTag[_root_.scala.Option[Type.${TermName(ctorName)}.Stub[..$bounds, $HKT]]].tpe.typeArgs.head.typeArgs.last",
+        ctorName,
+        List.fill(n)("Any").mkString(", ")
+      )
+    )
+    val boundPairs = bounds.grouped(2).toList.map {
+      case List(lower, upper) => q"($ctx.weakTypeTag[$lower].tpe, $ctx.weakTypeTag[$upper].tpe)"
+      case other              => throw new IllegalArgumentException(s"Unpaired bounds: $other")
     }
-    """
-
-    val stats = List(ctxVal, ctxImport, hktVal, applyDef, unapplyDef)
-    val unchecked = q"""new Type.CtorK1[$HKT] { ..$stats }"""
+    val unchecked = q"""{
+      val $ctx = CrossQuotes.ctx[_root_.scala.reflect.macros.blackbox.Context]
+      implicit def $convertProvidedTypesForCrossQuotes[$typeInner](implicit $termInner: Type[$typeInner]): $ctx.WeakTypeTag[$typeInner] =
+        $termInner.asInstanceOf[$ctx.WeakTypeTag[$typeInner]]
+      _root_.hearth.fp.ignore($convertProvidedTypesForCrossQuotes[_root_.scala.Any](_: Type[_root_.scala.Any]))
+      new Type.${TermName(ctorName)}.Bounded.Impl[..$bounds, $HKT]($hktExpr, () => _root_.scala.List(..$boundPairs))
+    }"""
     val result = suppressWarnings(c.typecheck(unchecked))
-
+    val label = if (untyped.isEmpty) s"Type.$ctorName.of" else s"Type.$ctorName.fromUntyped"
     log(
-      s"""Cross-quotes ${paintExclDot(Console.BLUE)("Type.CtorK1.of")} expansion:
-         |From: ${paintExclDot(Console.BLUE)("Type.CtorK1.of")}[${pp(HKT)}]
+      s"""Cross-quotes ${paintExclDot(Console.BLUE)(label)} expansion:
+         |From: ${paintExclDot(Console.BLUE)(label)}[${(bounds :+ HKT).map(pp).mkString(", ")}]
          |To: ${indent(pp(result))}""".stripMargin
     )
-
     result
   } catch { case e: Throwable => reportIssue(e) }
 
+  protected def typeCtorK1Body[HKT[_[_]]](implicit HKTE: c.WeakTypeTag[HKT[Option]]): c.Tree =
+    typeCtorK1Tree(HKTE.tpe.typeConstructor, None)
+
   protected def typeCtorK1FromUntypedBody[HKT[_[_]]](
       untyped: c.Expr[Any]
-  )(implicit HKTE: c.WeakTypeTag[HKT[Option]]): c.Tree = try {
-    import c.universe.{Expr as _, *}
-    val HKT = HKTE.tpe.typeConstructor
-    val G = freshTypeName("G")
+  )(implicit HKTE: c.WeakTypeTag[HKT[Option]]): c.Tree =
+    typeCtorK1Tree(HKTE.tpe.typeConstructor, Some(untyped.tree))
+
+  private def typeCtorK1Tree(HKT: Type, untyped: Option[c.Tree]): c.Tree = try {
     val ctx = freshName("ctx")
-
-    val ctxVal = q"""private val $ctx = CrossQuotes.ctx[_root_.scala.reflect.macros.blackbox.Context]"""
-    val ctxImport = q"""import $ctx.universe.{ TypeRef, TypeRefTag }"""
-    val hktVal = q"""private val HKT = ${untyped.tree}.asInstanceOf[$ctx.Type]"""
-
-    val applyDef = q"""
-    def apply[$G[_]](implicit GCtor: Type.Ctor1[$G]): Type[Type.CtorK1.Apply[$HKT, $G]] =
-      $ctx.WeakTypeTag($ctx.universe.appliedType(HKT,
-        _root_.scala.List(GCtor.asUntyped.asInstanceOf[$ctx.Type])
-      ).dealias).asInstanceOf[Type[Type.CtorK1.Apply[$HKT, $G]]]
-    """
-
-    val unapplyDef = q"""
-    def unapply[$G](A: Type[$G]): Option[UntypedType] = {
-      val A0 = A.asInstanceOf[$ctx.WeakTypeTag[$G]].tpe
-      A0.dealias.widen.baseType(HKT.typeSymbol) match {
-        case TypeRef(_, _, _root_.scala.List(g)) =>
-          _root_.scala.Some(g.asInstanceOf[UntypedType])
-        case _ =>
-          if (A0.typeConstructor == HKT && A0.typeArgs.sizeIs == 1) {
-            val _root_.scala.Seq(g) = A0.typeArgs
-            _root_.scala.Some(g.asInstanceOf[UntypedType])
-          }
-          else None
-      }
-    }
-    """
-
-    val stats = List(ctxVal, ctxImport, hktVal, applyDef, unapplyDef)
-    val unchecked = q"""new Type.CtorK1[$HKT] { ..$stats }"""
+    val hktExpr = untyped.getOrElse(
+      hktTypeExpr(ctx, HKT, q"""$ctx.weakTypeTag[Type.CtorK1.Stub[$HKT]].tpe.typeArgs.last""", "CtorK1", "Option")
+    )
+    val unchecked = q"""{
+      val $ctx = CrossQuotes.ctx[_root_.scala.reflect.macros.blackbox.Context]
+      new Type.CtorK1.Impl[$HKT]($hktExpr)
+    }"""
     val result = suppressWarnings(c.typecheck(unchecked))
-
+    val label = if (untyped.isEmpty) "Type.CtorK1.of" else "Type.CtorK1.fromUntyped"
     log(
-      s"""Cross-quotes ${paintExclDot(Console.BLUE)("Type.CtorK1.fromUntyped")} expansion:
-         |From: ${paintExclDot(Console.BLUE)("Type.CtorK1.fromUntyped")}[${pp(HKT)}]
+      s"""Cross-quotes ${paintExclDot(Console.BLUE)(label)} expansion:
+         |From: ${paintExclDot(Console.BLUE)(label)}[${pp(HKT)}]
          |To: ${indent(pp(result))}""".stripMargin
     )
-
     result
   } catch { case e: Throwable => reportIssue(e) }
 
@@ -595,6 +577,17 @@ final class CrossQuotesMacros(val c: blackbox.Context) extends ShowCodePrettySca
   private def packageMemberRef(packageClass: Symbol, name: Name): Tree =
     if (packageClass == c.mirror.EmptyPackageClass) Ident(name)
     else Select(packageRef(packageClass), name)
+
+  /** The declaration of a type quantified by an existential type (`type _$1 >: L <: U` of `F[_$1] forSome { ... }`). */
+  private def existentialTypeDef(quantified: Symbol, typeToTree: Type => Tree): TypeDef = {
+    def boundTree(bound: Type, trivial: Type): Tree = if (bound =:= trivial) EmptyTree else typeToTree(bound)
+    val bounds = quantified.typeSignature match {
+      case TypeBounds(lower, upper) =>
+        TypeBoundsTree(boundTree(lower, definitions.NothingTpe), boundTree(upper, definitions.AnyTpe))
+      case _ => TypeBoundsTree(EmptyTree, EmptyTree)
+    }
+    TypeDef(Modifiers(Flag.DEFERRED), quantified.name.toTypeName, Nil, bounds)
+  }
 
   /** Scala 2 quasiquotes are not hygienic: Cross-Quotes reifies an `Expr.quote` body by printing it back to source and
     * re-parsing it at the (possibly separately-compiled) expansion site. A reference to a top-level object printed by
@@ -925,14 +918,24 @@ final class CrossQuotesMacros(val c: blackbox.Context) extends ShowCodePrettySca
 
         val substitutionSteps: List[Tree] = hktCandidates.flatMap { case (hktTpe, implicitName) =>
           val symName = Literal(Constant(hktTpe.typeSymbol.name.toString))
+          val isLabel = Literal(Constant(isConstructorLabel(hktTpe.typeSymbol)))
           val implRef = Ident(TermName(implicitName))
           val symVar = freshName("hktSym")
           List(
             q"var $symVar: $ctxSub.universe.Symbol = $ctxSub.universe.NoSymbol",
             q"""$rawTpe.foreach { (t: $ctxSub.universe.Type) =>
-              if (t.typeSymbol.name.toString == $symName && !t.typeSymbol.isClass) $symVar = t.typeSymbol
+              if (t.typeSymbol.name.toString == $symName && ($isLabel || !t.typeSymbol.isClass)) $symVar = t.typeSymbol
             }""",
-            q"""if ($symVar != $ctxSub.universe.NoSymbol)
+            // `substituteTypes` replaces only references without a prefix, which a label (`this.AnyK1`) has.
+            if (isConstructorLabel(hktTpe.typeSymbol))
+              q"""if ($symVar != $ctxSub.universe.NoSymbol) {
+                val ctorTpe = $implRef.asUntyped.asInstanceOf[$ctxSub.universe.Type]
+                $fixedTpe = $fixedTpe.map { (t: $ctxSub.universe.Type) =>
+                  if (t.typeSymbol == $symVar) $ctxSub.universe.appliedType(ctorTpe, t.typeArgs).dealias else t
+                }
+              }"""
+            else
+              q"""if ($symVar != $ctxSub.universe.NoSymbol)
               $fixedTpe = $fixedTpe.substituteTypes($symVar :: _root_.scala.Nil, $implRef.asUntyped.asInstanceOf[$ctxSub.universe.Type] :: _root_.scala.Nil)"""
           )
         }
@@ -1047,8 +1050,10 @@ final class CrossQuotesMacros(val c: blackbox.Context) extends ShowCodePrettySca
               case ThisType(sym)                       => This(sym.name.toTypeName)
               case ConstantType(c)                     => Literal(c)
               case AnnotatedType(_, underlying)        => typeToTree(underlying)
-              case ExistentialType(_, underlying)      => typeToTree(underlying)
-              case other                               => TypeTree(other) // fallback
+              // `Either[A, ?]` - without its quantifier the wildcard would be an unknown type.
+              case ExistentialType(quantified, underlying) =>
+                ExistentialTypeTree(typeToTree(underlying), quantified.map(existentialTypeDef(_, typeToTree)))
+              case other => TypeTree(other) // fallback
             }
 
             override def transform(tree: Tree): Tree = tree match {
@@ -1168,6 +1173,16 @@ final class CrossQuotesMacros(val c: blackbox.Context) extends ShowCodePrettySca
     result.toList
   } catch { case _: Throwable => Nil }
 
+  /** `AnyK1`/`AnyK2` stand for constructors found while the macro runs (`Type.decompose1`), so they are substituted
+    * with their `Type.CtorN` like abstract types, instead of being references to the macro's own classes.
+    */
+  private def isConstructorLabel(sym: Symbol): Boolean =
+    sym.isClass && Set("AnyK1", "AnyK2")(sym.name.decodedName.toString) && sym.owner.fullName == "hearth.typed.Types"
+
+  /** Whether the constructor of a `Type.CtorN` in scope stands for a type unknown until the macro runs. */
+  private def isSubstitutableConstructor(hkt: Type): Boolean =
+    !hkt.typeSymbol.isClass || isConstructorLabel(hkt.typeSymbol)
+
   /** Extracts the HKT (last type arg) from a `Type.CtorN.Bounded[L1, U1, ..., LN, UN, HKT]` type.
     *
     * Returns `Some(HKT)` if the type (after dealiasing) matches the pattern, `None` otherwise.
@@ -1218,7 +1233,7 @@ final class CrossQuotesMacros(val c: blackbox.Context) extends ShowCodePrettySca
               }
               .orElse(scala.util.Try {
                 // Fallback: detect Type.CtorN[F] and extract the HKT F
-                extractCtorHKT(vd.symbol.info).filter(!_.typeSymbol.isClass).get
+                extractCtorHKT(vd.symbol.info).filter(isSubstitutableConstructor).get
               })
               .toOption
               .foreach { tpeToReplace =>
@@ -1258,7 +1273,7 @@ final class CrossQuotesMacros(val c: blackbox.Context) extends ShowCodePrettySca
                 isBeforeExpansionPoint(vd.pos) &&
                 vd.symbol != null =>
             extractCtorHKT(vd.symbol.info)
-              .filter(!_.typeSymbol.isClass)
+              .filter(isSubstitutableConstructor)
               .foreach { hktTpe =>
                 result += (hktTpe -> vd.name.decodedName.toString)
               }
@@ -1307,7 +1322,7 @@ final class CrossQuotesMacros(val c: blackbox.Context) extends ShowCodePrettySca
               }
             }
             .orElse(scala.util.Try {
-              extractCtorHKT(param.info).filter(!_.typeSymbol.isClass).get
+              extractCtorHKT(param.info).filter(isSubstitutableConstructor).get
             })
             .toOption
             .foreach { tpeToReplace =>
@@ -1618,6 +1633,8 @@ final class CrossQuotesMacros(val c: blackbox.Context) extends ShowCodePrettySca
     locally { ImportedTypes; () }
 
     override def transform(tree: Tree): Tree = tree match {
+      case s: Select if s.symbol != null && isConstructorLabel(s.symbol) =>
+        AbstractTypes.find(s.symbol).map(_.ident).getOrElse(super.transform(s))
       // Transform references like someValue.Underlying to Ident(ImportStub).
       case s: Select =>
         // While it looks perfectly reasonable to test `ImportedTypes.find(s.tpe)` as well,
@@ -1706,6 +1723,11 @@ final class CrossQuotesMacros(val c: blackbox.Context) extends ShowCodePrettySca
         // A type parameter `F[_]` of an enclosing method, applied.
         case TypeRef(NoPrefix, sym, args) =>
           newTypeRef(NoPrefix, AbstractTypes.find(sym).fold(sym)(_.symbol), args.map(transformType))
+        case TypeRef(pre, sym, args) if isConstructorLabel(sym) =>
+          AbstractTypes.find(sym) match {
+            case Some(cache) => newTypeRef(NoPrefix, cache.symbol, args.map(transformType))
+            case None        => newTypeRef(pre, sym, args.map(transformType))
+          }
         case TypeRef(pre, sym, args) =>
           newTypeRef(pre, sym, args.map(transformType))
         // Not written down by anyone, but inferred, e.g. for `List(new Foo[A] { ... })`.

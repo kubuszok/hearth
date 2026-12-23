@@ -858,6 +858,31 @@ be re-applied to other types, compared, or used to summon a type class for `G`:
     }
     ```
 
+Inside `Expr.quote` (and `Type.of`) the label stands for the real constructor too (since 0.4.8), when the constructor is
+in implicit scope as a `Type.Ctor1[AnyK1]` (`Type.Ctor2[AnyK2]`). The generated code then names `G`, not `AnyK1`:
+
+!!! example "Using a constructor found by `decompose1` in generated code"
+
+    ```scala
+    Type.decompose1[A] match {
+      case Some((gCtor, arg)) =>
+        import arg.Underlying as X
+        implicit val G: Type.Ctor1[AnyK1] = gCtor
+        implicit val tcOfG: Type[MyTC[AnyK1]] = Type.CtorK1.of[MyTC].apply(using G)
+        Expr.summonImplicit[MyTC[AnyK1]].toOption.map { instance =>
+          Expr.quote {
+            val empty: List[AnyK1[X]] = Nil // List[List[Int]] for A = List[Int]
+            Expr.splice(instance).name      // MyTC[List] is spliced as such
+          }
+        }
+      case None => None
+    }
+    ```
+
+Before 0.4.8 the label had to stay out of quoted code: pass the constructor to a method with a type parameter
+(`def body[F[_]](implicit F: Type.Ctor1[F]): Expr[...]`, called as `body[AnyK1](using gCtor)`) - which still works - or
+splice the instance through a supertype without the label.
+
 **Building type lambdas** (since 0.4.6):
 
 `UntypedType.lambdaOver(body, params)` is the inverse of applying a type constructor: it turns every occurrence of the

@@ -939,7 +939,9 @@ Since Cross-Quotes rewrites some code into the native macro representations of e
     order: `Type.Ctor2.of[Swap].unapply(Type.of[Either[String, Int]])` gives `(Int, String)`. A constructor that uses a
     parameter twice (`[a] =>> (a, a)`) matches only types whose positions agree, and one that ignores a parameter
     (`type Const[A] = Int`) never matches, because the ignored argument cannot be recovered. Applying such a
-    constructor inside `Expr.quote` (`F[Int]` in the quoted code) works as well.
+    constructor inside `Expr.quote` (`F[Int]` in the quoted code) works as well. The same holds for `Type.CtorK1`
+    (since 0.4.8): `Type.CtorK1.of[HigherKindedFixedExtra]` of `type HigherKindedFixedExtra[F[_]] = Alg[F, String]`
+    matches `Alg[List, String]` (giving `List`) and does not match `Alg[List, Int]`.
 
     The lambda syntax differs between Scala 2 and Scala 3 (and between kind-projector settings), so in code shared by
     both prefer a named alias, or the full type constructor with some of its arguments fixed:
