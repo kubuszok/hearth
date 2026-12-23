@@ -120,7 +120,10 @@ Results on 2026-12-23:
 - `hearthTestsTypedCqNextLts` (3.9.0, same plugin jar): 2294 tests passed;
 - `hearthTestsTypedCqNext` (3.10.2-RC2, same plugin jar): the main sources compile; the test sources fail with
   "Recursion limit exceeded" in `ExprsSpec` (`testLazyValHolders300`) - **the same failure as the default mode**
-  on that tier.
+  on that tier. With `ExprsSpec.scala` excluded from both rows, the typed row passes 1517 tests and the default row
+  1515 (the difference is the 2 typed-only tests);
+- the typed-only tests do not compile in the default mode (`Found: (20 : Int) Required: Expr[A]` for the lookalike
+  `Expr.quote(Expr.splice(20))`, `Found: Type[Int] Required: String` for the lookalike `Type.of[Int]`).
 
 ## Caveats
 
