@@ -1962,11 +1962,71 @@ trait ExprsScala2 extends Exprs { this: MacroCommonsScala2 =>
     }
     override def createLazy[A: Type](value: Expr[A], freshName: FreshName): ValDefs[Expr[A]] = {
       val name = freshTerm[A](freshName, value)
-      new ValDefs[Expr[A]](Vector(q"lazy val $name: ${Type[A]} = $value"), c.Expr[A](q"$name"))
+      new ValDefs[Expr[A]](Vector(asGeneratedDefinition(q"lazy val $name: ${Type[A]} = $value")), c.Expr[A](q"$name"))
     }
     override def createDef[A: Type](value: Expr[A], freshName: FreshName): ValDefs[Expr[A]] = {
       val name = freshTerm[A](freshName, value)
-      new ValDefs[Expr[A]](Vector(q"def $name: ${Type[A]} = $value"), c.Expr[A](q"$name"))
+      new ValDefs[Expr[A]](Vector(asGeneratedDefinition(q"def $name: ${Type[A]} = $value")), c.Expr[A](q"$name"))
+    }
+
+    /** A generated `lazy val` or `def` with its body prepared by [[asGeneratedBody]]. */
+    private[typed] def asGeneratedDefinition(definition: ValOrDefDef): ValOrDefDef = definition match {
+      case DefDef(mods, name, tparams, vparamss, tpt, rhs) =>
+        treeCopy.DefDef(definition, mods, name, tparams, vparamss, tpt, asGeneratedBody(vparamss.flatten, rhs))
+      case ValDef(mods, name, tpt, rhs) if mods.hasFlag(Flag.LAZY) =>
+        treeCopy.ValDef(definition, mods, name, tpt, asGeneratedBody(Nil, rhs))
+      case _ => definition
+    }
+
+    /** A generated lambda with its body prepared by [[asGeneratedBody]]. */
+    private[typed] def asGeneratedLambda(lambda: Tree): Tree = lambda match {
+      case Function(params, body) => treeCopy.Function(lambda, params, asGeneratedBody(params, body))
+      case _                      => lambda
+    }
+
+    /** Prepares the body of a generated lambda, `def` or `lazy val`, which scalac would not accept as it is.
+      *
+      * Scala 2 reports the parameters of generated code that the body does not use, without a position, so the users of
+      * a macro could not even silence the warning. The body marks such parameters as used, with `val _ = param`.
+      *
+      * The definitions in a typed tree are owned by the symbol where they were typed, e.g. by the call site of the
+      * macro in an implicit summoned there, that contains the expansion of another macro. Moved into the body of a
+      * lambda, a `def` or a `lazy val`, the ones that the backend keeps in local variables of their owner (`var`s,
+      * `lazy val`s and objects) are looked up in another method than the one they are in, which crashes the backend.
+      * Their new owner does not exist until the expansion is typed, so the typed parts of the body that define them are
+      * untypechecked, to be typed again where they are now.
+      */
+    private[typed] def asGeneratedBody(params: List[ValDef], body: Tree): Tree = {
+      val resettled = untypecheckDefinitionsOwnedOutside(body)
+      val unusedParams = params.map(_.name).filterNot { param =>
+        resettled.exists {
+          case Ident(name) => name == param
+          case _           => false
+        }
+      }
+      if (unusedParams.isEmpty) resettled
+      else q"{ ..${unusedParams.map(param => q"val _ = $param")}; $resettled }"
+    }
+
+    private def untypecheckDefinitionsOwnedOutside(body: Tree): Tree = {
+      def hasSymbol(tree: Tree): Boolean = tree.symbol != null && tree.symbol != NoSymbol
+      def definesLocalVariableOwnedOutside(typed: Tree): Boolean = {
+        lazy val definedInside: Set[Symbol] =
+          typed.collect { case tree @ (_: DefTree | _: Function) if hasSymbol(tree) => tree.symbol }.toSet
+        typed.exists {
+          case tree @ (_: ValDef | _: ModuleDef) if hasSymbol(tree) =>
+            val sym = tree.symbol
+            (sym.isModule || sym.asTerm.isLazy || sym.asTerm.isVar) && !definedInside(sym.owner)
+          case _ => false
+        }
+      }
+      object untypechecker extends Transformer {
+        override def transform(tree: Tree): Tree =
+          if (tree.tpe == null) super.transform(tree)
+          else if (definesLocalVariableOwnedOutside(tree)) c.untypecheck(tree)
+          else tree
+      }
+      untypechecker.transform(body)
     }
 
     override def partition[A, B, C](scoped: ValDefs[A])(f: A => Either[B, C]): Either[ValDefs[B], ValDefs[C]] =
@@ -2163,10 +2223,10 @@ trait ExprsScala2 extends Exprs { this: MacroCommonsScala2 =>
     ) extends Mk[Signature, Returned] {
 
       def build(body: Expr[Returned]): ValDefs[Signature] =
-        new ValDefs[Signature](Vector(buildValDef(body)), signature)
+        new ValDefs[Signature](Vector(ValDefs.asGeneratedDefinition(buildValDef(body))), signature)
 
       def buildCached(cache: ValDefsCache, key: String, body: Expr[Returned]): ValDefsCache =
-        cache.set(mkKey(key), signature, buildValDef(body))
+        cache.set(mkKey(key), signature, ValDefs.asGeneratedDefinition(buildValDef(body)))
 
       def forwardDeclare(cache: ValDefsCache, key: String): ValDefsCache =
         cache.forwardDeclare(mkKey(key), signature)
@@ -4273,7 +4333,8 @@ trait ExprsScala2 extends Exprs { this: MacroCommonsScala2 =>
     // format: on
 
     override def build[From[_], To: Type](builder: LambdaBuilder[From, Expr[To]]): Expr[From[To]] = {
-      val lambda = builder.mk(builder.value)
+      val built = builder.mk(builder.value)
+      val lambda = c.Expr[From[To]](ValDefs.asGeneratedLambda(built.tree))(c.WeakTypeTag(built.staticType))
       // Scala 2 infers a function literal's result type from its body with literal types widened (`"a"` becomes
       // `String`), so without an ascription a lambda returning a literal type would not conform to its own type.
       Type[To].tpe.dealias match {

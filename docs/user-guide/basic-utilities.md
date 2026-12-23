@@ -2062,6 +2062,20 @@ a support for error aggregation and recursive definitions:
 
 `def`s are supported up to 22 parameters (`ofDef0` through `ofDef22`).
 
+!!! note "What the builders do to the bodies on Scala 2"
+
+    Since Hearth 0.4.8, on Scala 2 the body of a `def` built by `ValDefBuilder` (or a [`LambdaBuilder`](#lambdabuilder)
+    lambda) starts with `val _ = param` for every parameter it does not use, so that `-Wunused:params` does not report
+    the generated parameters (your users could not silence those warnings with `@nowarn`). Scala 3 does not report them.
+
+    A tree returned by an implicit search may contain definitions created by another macro (e.g. a `lazy val` of the
+    summoned instance's own derivation). Their owner is the place where they were typed, and moved into the body of a
+    lambda, a `def` or a `lazy val` some of them (`var`s, `lazy val`s, objects) crashed the Scala 2 backend
+    (`key not found: lazy value ...$lzy`). `ValDefBuilder`, `ValDefsCache`, `LambdaBuilder` and
+    `ValDefs.createLazy`/`createDef` now untypecheck the typed parts of a body that contain such definitions, so that
+    they are typed again in their new place. A body you put there by other means (e.g. inside an `Expr.quote` lambda)
+    is not changed.
+
 !!! tip "`ValDefBuilder` is useful when you need to build definitions programmatically, especially when you need recursive definitions or error aggregation with effects like `MIO`."
 
 !!! warning "`DirectStyle[ValDefBuilder[S, R, *]]` requires an explicit import"
@@ -2415,6 +2429,9 @@ Then we would have to create these lambdas programmatically using `LambdaBuilder
     ```
 
 Supports up to 22 parameters (`of1` through `of22`).
+
+On Scala 2 the lambda's body marks the parameters that it does not use as used, and the summoned trees with
+definitions of their own are typed again inside it - see [what the builders do to the bodies on Scala 2](#valdefbuilder).
 
 !!! tip "`LambdaBuilder`s are not needed if you can make the lambda inside (cross) quotes. Only if the types and/or number of the arguments is unknown during the compilation of the macro and have to be resolved, you need to use a lambda builder to stay flexible."
 
