@@ -122,6 +122,36 @@ If the test is special-cased (e.g. identity ctor, imported ctor):
 
 ## Pitfalls and edge cases
 
+### Aliases and type lambdas as `HKT`
+
+`HKT` may be an alias or a type lambda (`type Swap[A, B] = Either[B, A]`, `Either[String, *]`, `[a] =>> (a, a)`,
+`type Const[A] = Int`). Its head symbol is then its body's class, so every `unapply` path that reads the arguments off
+`baseType(HKT.typeSymbol)` or matches the head symbol (the Scala 3 fast path) reads them in the body's order. A Scala 3
+quote pattern also solves an ignored parameter to `Nothing`.
+
+So `unapply` first asks `CrossQuotes.needsUnification(hkt)` (on both platforms, in `EnvironmentCrossQuotes*`). It is
+`true` when the constructor's body does not apply its parameters in order, but uses them only as type arguments of
+applied types. Then `CrossQuotes.unifyTypeArguments(hkt, tpe)` matches the body against the type: through `baseType` at
+class heads (so subtypes match), with `=:=` for repeated parameters, `None` for ignored ones, and a final
+`tpe <:< hkt[found]` check. All other constructors keep the existing paths, with their fast paths and edge cases
+(variance, singletons, prefixes, `IArray`).
+
+The Scala 2 helpers are called from code generated into the macro author's code, so they must be public; they live on
+`CrossQuotes` like the other helpers of generated code. On Scala 2 the unification branch is built by its own local
+builder in `CrossQuotesMacrosGen`: with it inside `buildUnapplyDefs`, that method exceeds the JVM method size limit for
+`Ctor20`+.
+
+A type lambda applied inside `Expr.quote` on Scala 2 is emitted by `CrossQuotes.typeConstructorTree` as
+`({ type L[a] = ... })#L`: `AppliedTypeTree(TypeTree(polyType), args)` is typed as `Any[args]`.
+
+### Use a different type in every position in tests
+
+Tests of type arguments must use pairwise-distinct types (`CrossCtorTestGen.distinctTypes`: `Int`, `String`, ...,
+`Unit`, `Distinct11`..`Distinct22`, and `Fixed` for the position set by `setX`), and assert the extracted arguments,
+not only `unapply(...).isDefined`. With the same type everywhere, arguments read in the wrong order pass unnoticed.
+Include aliases and lambdas that reorder, repeat, fix and ignore their parameters (`Alias.Swapped2`, `Alias.Rotated3`,
+`Alias.Duplicated1`, `Alias.FixedFront1`, `Alias.Extra1`, `Alias.Reversed22`).
+
 ### Dollar sign escaping in string interpolation
 
 When generating code that contains literal `$` characters (e.g. Scala 3 synthetic type parameter names like `_$1`, `_$2`), be careful with Scala string interpolation:
