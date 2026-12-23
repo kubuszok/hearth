@@ -734,6 +734,11 @@ trait MioIntegrationsFixturesImpl { this: hearth.MacroTypedCommons =>
     )(renderErrors)
   }
 
+  def testRunToExprOrFailStackOverflow: Expr[Int] = {
+    def recurseForever(depth: Int): Int = recurseForever(depth + 1) + 1
+    MIO(Expr(recurseForever(0))).runToExprOrFail("OverflowingMacro")(renderErrors)
+  }
+
   def testRunToExprOrFailNested: Expr[Int] =
     MIO(MIO(Expr(1)).runToExprOrFail("InnerMacro")(renderErrors)).runToExprOrFail("OuterMacro")(renderErrors)
 

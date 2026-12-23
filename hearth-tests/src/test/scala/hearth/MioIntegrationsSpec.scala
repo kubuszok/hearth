@@ -166,6 +166,14 @@ final class MioIntegrationsSpec extends MacroSuite {
         )
       }
 
+      test("should fail the expansion with a stack size hint when the MIO program overflows the stack") {
+        compileErrors("MioIntegrationsFixtures.testRunToExprOrFailStackOverflow").check(
+          "rendered errors: Macro 'OverflowingMacro' failed with a StackOverflowError",
+          "-Xss64m",
+          "Logs are not available"
+        )
+      }
+
       test("should fail when called again inside an already running MIO program") {
         compileErrors("MioIntegrationsFixtures.testRunToExprOrFailNested").check(
           "MIO timeout is already set"
