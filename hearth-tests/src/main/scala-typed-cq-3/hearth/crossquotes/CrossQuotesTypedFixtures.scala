@@ -5,7 +5,9 @@ import hearth.data.Data
 
 import scala.quoted.*
 
-final private class CrossQuotesTypedFixtures(q: Quotes) extends MacroCommonsScala3(using q), CrossQuotesTypedFixturesImpl
+final private class CrossQuotesTypedFixtures(q: Quotes)
+    extends MacroCommonsScala3(using q),
+      CrossQuotesTypedFixturesImpl
 
 object CrossQuotesTypedFixtures {
 
