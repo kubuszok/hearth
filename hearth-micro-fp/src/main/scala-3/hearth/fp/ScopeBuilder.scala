@@ -8,7 +8,13 @@ package fp
 @scala.annotation.implicitNotFound(
   "runSafe(...) can only be used inside DirectStyle.scope[F] { ... } (or MIO.scope { ... }) with the same F, found none for ${F}"
 )
-final class DirectStyleScope[F[_]](val runSafe: DirectStyle.RunSafe[F])
+final class DirectStyleScope[-F[_]](runSafe: DirectStyle.RunSafe[F]) {
+
+  /** Extracts `value` - `F` is contravariant, so a scope of `Option` also extracts a `Some[A]`, whose `F` is inferred
+    * as `Some`.
+    */
+  def run[A](value: => F[A]): A = runSafe(value)
+}
 
 /** Builds a [[DirectStyle.scope]]: `scope[F] { ... }`.
   *

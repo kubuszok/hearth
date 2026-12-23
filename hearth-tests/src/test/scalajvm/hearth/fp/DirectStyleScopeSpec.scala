@@ -18,6 +18,14 @@ final class DirectStyleScopeSpec extends Suite {
       scope[E](runSafe(Right(1): E[Int]) + runSafe(Left("error"): E[Int])) ==> Left("error")
     }
 
+    test("extracts values whose type is a subtype of F (Some, Right, Left)") {
+      scope[Option](runSafe(Some(1)) + runSafe(Option(2))) ==> Some(3)
+      scope[Option](runSafe(Some(1)) + runSafe(None: Option[Int])) ==> None
+      scope[E](runSafe(Right(1)) + runSafe(Right(2))) ==> Right(3)
+      scope[E](runSafe(Right(1)) + runSafe(Left("error"): Left[String, Int])) ==> Left("error")
+      scope[Option](scope[E](runSafe(Some(1)) + runSafe(Right(2)))) ==> Some(Right(3))
+    }
+
     test("does not evaluate the rest of the block after a failure") {
       var evaluated = false
       scope[Option] {
@@ -88,16 +96,22 @@ final class DirectStyleScopeSpec extends Suite {
     }
 
     test("MIO.scope keeps logs and errors") {
-      val (state, result) = MIO.scope {
-        runSafe(Log.info("first"))
-        runSafe(MIO.pure(1)) + runSafe(MIO.pure(2))
-      }.unsafe.runSync
+      val (state, result) = MIO
+        .scope {
+          runSafe(Log.info("first"))
+          runSafe(MIO.pure(1)) + runSafe(MIO.pure(2))
+        }
+        .unsafe
+        .runSync
       result ==> Right(3)
       assert(state.logs.render.fromInfo("root").contains("first"))
 
-      val (_, failed) = MIO.scope {
-        runSafe(MIO.fail[Int](new Exception("boom"))) + 1
-      }.unsafe.runSync
+      val (_, failed) = MIO
+        .scope {
+          runSafe(MIO.fail[Int](new Exception("boom"))) + 1
+        }
+        .unsafe
+        .runSync
       assert(failed.isLeft)
     }
   }

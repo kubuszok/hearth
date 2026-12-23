@@ -86,7 +86,7 @@ object DirectStyle {
     *
     * @since 0.4.8
     */
-  def runSafe[F[_], A](value: => F[A])(implicit scope: DirectStyleScope[F]): A = scope.runSafe(value)
+  def runSafe[F[_], A](value: => F[A])(implicit scope: DirectStyleScope[F]): A = scope.run(value)
 
   final class RunSafe[F[_]](directStyle: DirectStyle[F]) {
     def apply[A](value: => F[A]): A = directStyle.runUnsafe(this.asOwner)(value)
