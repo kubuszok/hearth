@@ -95,6 +95,114 @@ object TypeConstructorsGen {
         |      def asUntyped: UntypedType
         |    }
         |
+        |    /** Helpers for implementing evidences of type constructors of kinds that Hearth does not ship (and for creating
+        |      * them), so that they work like `Type.CtorN`: written once in code shared by Scala 2 and Scala 3, and used by
+        |      * Cross-Quotes for their constructor (see [[Ctor]]).
+        |      *
+        |      * {{{
+        |      * // A type constructor of kind (* -> *, *) -> *
+        |      * trait CtorK2[HKT[_[_], _]] extends Type.Ctor {
+        |      *   final def apply[F[_], A](implicit F: Type.Ctor1[F], A: Type[A]): Type[HKT[F, A]] =
+        |      *     Type.Ctor.applyArguments[HKT[F, A]](this)(F.asUntyped, UntypedType.fromTyped[A])
+        |      *   final def unapply[X](X: Type[X]): Option[(Type.Ctor1[AnyK1], ??)] =
+        |      *     Type.Ctor.unapplyArguments(this, X).map { args =>
+        |      *       (Type.Ctor1.fromUntyped[AnyK1](args(0)), UntypedType.toTyped[Any](args(1)).as_??)
+        |      *     }
+        |      * }
+        |      * object CtorK2 {
+        |      *   def of[HKT[_[_], _]](implicit HKT: Type.Ctor.Of[CtorK2[HKT]]): CtorK2[HKT] = fromUntyped[HKT](HKT.asUntyped)
+        |      *   def fromUntyped[HKT[_[_], _]](untyped: UntypedType): CtorK2[HKT] = new CtorK2[HKT] {
+        |      *     val asUntyped: UntypedType = untyped
+        |      *   }
+        |      * }
+        |      * }}}
+        |      *
+        |      * @see https://scala-hearth.readthedocs.io/en/stable/cross-quotes/
+        |      *
+        |      * @since 0.4.8
+        |      */
+        |    object Ctor {
+        |
+        |      /** The constructor of `ctor` applied to `args`: the untyped representations of proper types and of type
+        |        * constructors, in the order of the constructor's parameters. `R` is the resulting type, as the evidence's
+        |        * `apply` names it.
+        |        *
+        |        * Fails the macro expansion when the number of arguments, or the number of type parameters of some argument,
+        |        * does not match the constructor's parameters.
+        |        *
+        |        * @since 0.4.8
+        |        */
+        |      def applyArguments[R](ctor: Ctor)(args: UntypedType*): Type[R] = {
+        |        val hkt = ctor.asUntyped
+        |        val expected = CrossQuotes.typeConstructorParamArities(hkt)
+        |        def name = UntypedType.plainPrint(hkt)
+        |        if (expected.size != args.size)
+        |          hearthRequirementFailed(
+        |            "Type.Ctor.applyArguments: " + name + " takes " + expected.size + " type argument(s), but " +
+        |              args.size + " were given"
+        |          )
+        |        args.toList.zip(expected).zipWithIndex.foreach { case ((arg, arity), index) =>
+        |          val actual = CrossQuotes.typeArgumentArity(arg)
+        |          if (actual != arity)
+        |            hearthRequirementFailed(
+        |              "Type.Ctor.applyArguments: the type argument " + (index + 1) + " of " + name + " (" +
+        |                UntypedType.plainPrint(arg) + ") should take " + arity + " type parameter(s), but it takes " + actual
+        |            )
+        |        }
+        |        UntypedType.toTyped[R](CrossQuotes.ctorEngineOf(hkt).applyUntyped(args.toList).asInstanceOf[UntypedType])
+        |      }
+        |
+        |      /** The arguments that applied to the constructor of `ctor` give a supertype of `tpe`, in the order of the
+        |        * constructor's parameters, or `None` if `tpe` is not such an application (or the constructor ignores some of
+        |        * its parameters, so they cannot be recovered).
+        |        *
+        |        * @since 0.4.8
+        |        */
+        |      def unapplyArguments[A](ctor: Ctor, tpe: Type[A]): Option[List[UntypedType]] = {
+        |        implicit val A: Type[A] = tpe
+        |        CrossQuotes
+        |          .ctorEngineOf(ctor.asUntyped)
+        |          .unapplyUntyped(UntypedType.fromTyped[A])
+        |          .map(_.map(_.asInstanceOf[UntypedType]))
+        |      }
+        |
+        |      /** The untyped representation of the constructor of the evidence type `C`: by convention its last type
+        |        * argument (`Alg` of `CtorK2[Alg]`). Summoning it is what lets an evidence's `of[HKT]` be an ordinary method:
+        |        *
+        |        * {{{
+        |        * def of[HKT[_[_], _]](implicit HKT: Type.Ctor.Of[CtorK2[HKT]]): CtorK2[HKT] = fromUntyped[HKT](HKT.asUntyped)
+        |        * }}}
+        |        *
+        |        * It is created where it is summoned: by a macro on Scala 2, by the Cross-Quotes plugin on Scala 3 (with the
+        |        * typed rewriting, the default). For a type parameter `HKT` of an enclosing method it is the `asUntyped` of
+        |        * `HKT`'s evidence in scope.
+        |        *
+        |        * @since 0.4.8
+        |        */
+        |      @scala.annotation.implicitNotFound(
+        |        "Type.Ctor.Of[$${C}]: $${C} has to be a type constructor evidence (extend Type.Ctor) with the constructor as its last type argument"
+        |      )
+        |      final class Of[C](val asUntyped: UntypedType)
+        |      object Of {
+        |
+        |        /** Creates [[Of]] for the evidence type `C` (see [[Of]]).
+        |          *
+        |          * @since 0.4.8
+        |          */
+        |        @scala.annotation.compileTimeOnly(
+        |          "Type.Ctor.Of requires the typed Cross-Quotes (the default since 0.4.8): install the cross-quotes plugin and do not set -P:hearth.cross-quotes:typed=false"
+        |        )
+        |        implicit def materialize[C]: Of[C] = sys.error("Install cross-quotes-plugin to use this method")
+        |
+        |        /** What the Cross-Quotes plugin rewrites [[materialize]] into: `quotedType` is the `scala.quoted.Type` of the
+        |          * constructor.
+        |          *
+        |          * @since 0.4.8
+        |          */
+        |        def fromQuoted[C](quotedType: Any): Of[C] = new Of[C](CrossQuotes.quotedTypeToUntyped(quotedType).asInstanceOf[UntypedType])
+        |      }
+        |    }
+        |
         |""".stripMargin
 
   private val footer3: String =
@@ -448,6 +556,104 @@ object TypeConstructorsGen {
         |
         |      /** The untyped representation of the constructor. */
         |      def asUntyped: UntypedType
+        |    }
+        |
+        |    /** Helpers for implementing evidences of type constructors of kinds that Hearth does not ship (and for creating
+        |      * them), so that they work like `Type.CtorN`: written once in code shared by Scala 2 and Scala 3, and used by
+        |      * Cross-Quotes for their constructor (see [[Ctor]]).
+        |      *
+        |      * {{{
+        |      * // A type constructor of kind (* -> *, *) -> *
+        |      * trait CtorK2[HKT[_[_], _]] extends Type.Ctor {
+        |      *   final def apply[F[_], A](implicit F: Type.Ctor1[F], A: Type[A]): Type[HKT[F, A]] =
+        |      *     Type.Ctor.applyArguments[HKT[F, A]](this)(F.asUntyped, UntypedType.fromTyped[A])
+        |      *   final def unapply[X](X: Type[X]): Option[(Type.Ctor1[AnyK1], ??)] =
+        |      *     Type.Ctor.unapplyArguments(this, X).map { args =>
+        |      *       (Type.Ctor1.fromUntyped[AnyK1](args(0)), UntypedType.toTyped[Any](args(1)).as_??)
+        |      *     }
+        |      * }
+        |      * object CtorK2 {
+        |      *   def of[HKT[_[_], _]](implicit HKT: Type.Ctor.Of[CtorK2[HKT]]): CtorK2[HKT] = fromUntyped[HKT](HKT.asUntyped)
+        |      *   def fromUntyped[HKT[_[_], _]](untyped: UntypedType): CtorK2[HKT] = new CtorK2[HKT] {
+        |      *     val asUntyped: UntypedType = untyped
+        |      *   }
+        |      * }
+        |      * }}}
+        |      *
+        |      * @see https://scala-hearth.readthedocs.io/en/stable/cross-quotes/
+        |      *
+        |      * @since 0.4.8
+        |      */
+        |    object Ctor {
+        |
+        |      /** The constructor of `ctor` applied to `args`: the untyped representations of proper types and of type
+        |        * constructors, in the order of the constructor's parameters. `R` is the resulting type, as the evidence's
+        |        * `apply` names it.
+        |        *
+        |        * Fails the macro expansion when the number of arguments, or the number of type parameters of some argument,
+        |        * does not match the constructor's parameters.
+        |        *
+        |        * @since 0.4.8
+        |        */
+        |      def applyArguments[R](ctor: Ctor)(args: UntypedType*): Type[R] = {
+        |        val hkt = ctor.asUntyped
+        |        val expected = CrossQuotes.typeConstructorParamArities(hkt)
+        |        def name = UntypedType.plainPrint(hkt)
+        |        if (expected.size != args.size)
+        |          hearthRequirementFailed(
+        |            "Type.Ctor.applyArguments: " + name + " takes " + expected.size + " type argument(s), but " +
+        |              args.size + " were given"
+        |          )
+        |        args.toList.zip(expected).zipWithIndex.foreach { case ((arg, arity), index) =>
+        |          val actual = CrossQuotes.typeArgumentArity(arg)
+        |          if (actual != arity)
+        |            hearthRequirementFailed(
+        |              "Type.Ctor.applyArguments: the type argument " + (index + 1) + " of " + name + " (" +
+        |                UntypedType.plainPrint(arg) + ") should take " + arity + " type parameter(s), but it takes " + actual
+        |            )
+        |        }
+        |        UntypedType.toTyped[R](CrossQuotes.ctorEngineOf(hkt).applyUntyped(args.toList).asInstanceOf[UntypedType])
+        |      }
+        |
+        |      /** The arguments that applied to the constructor of `ctor` give a supertype of `tpe`, in the order of the
+        |        * constructor's parameters, or `None` if `tpe` is not such an application (or the constructor ignores some of
+        |        * its parameters, so they cannot be recovered).
+        |        *
+        |        * @since 0.4.8
+        |        */
+        |      def unapplyArguments[A](ctor: Ctor, tpe: Type[A]): Option[List[UntypedType]] = {
+        |        implicit val A: Type[A] = tpe
+        |        CrossQuotes
+        |          .ctorEngineOf(ctor.asUntyped)
+        |          .unapplyUntyped(UntypedType.fromTyped[A])
+        |          .map(_.map(_.asInstanceOf[UntypedType]))
+        |      }
+        |
+        |      /** The untyped representation of the constructor of the evidence type `C`: by convention its last type
+        |        * argument (`Alg` of `CtorK2[Alg]`). Summoning it is what lets an evidence's `of[HKT]` be an ordinary method:
+        |        *
+        |        * {{{
+        |        * def of[HKT[_[_], _]](implicit HKT: Type.Ctor.Of[CtorK2[HKT]]): CtorK2[HKT] = fromUntyped[HKT](HKT.asUntyped)
+        |        * }}}
+        |        *
+        |        * It is created where it is summoned: by a macro on Scala 2, by the Cross-Quotes plugin on Scala 3 (with the
+        |        * typed rewriting, the default). For a type parameter `HKT` of an enclosing method it is the `asUntyped` of
+        |        * `HKT`'s evidence in scope.
+        |        *
+        |        * @since 0.4.8
+        |        */
+        |      @scala.annotation.implicitNotFound(
+        |        "Type.Ctor.Of[$${C}]: $${C} has to be a type constructor evidence (extend Type.Ctor) with the constructor as its last type argument"
+        |      )
+        |      final class Of[C](val asUntyped: UntypedType)
+        |      object Of {
+        |
+        |        /** Creates [[Of]] for the evidence type `C` (see [[Of]]).
+        |          *
+        |          * @since 0.4.8
+        |          */
+        |        implicit def materialize[C]: Of[C] = macro CrossQuotesMacros.ctorOfImpl[C]
+        |      }
         |    }
         |
         |""".stripMargin

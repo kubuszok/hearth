@@ -566,6 +566,64 @@ final class CrossQuotesMacros(val c: blackbox.Context) extends ShowCodePrettySca
     result
   } catch { case e: Throwable => reportIssue(e) }
 
+  /** Replaces the implicit `Type.Ctor.Of[C]` with `new Type.Ctor.Of[C](<untyped constructor>)`: `C` is an evidence type
+    * (extends `Type.Ctor`) and the constructor is its last type argument.
+    *
+    * A constructor which is a type parameter of an enclosing method stands for whatever the evidence of it in scope
+    * stands for.
+    */
+  def ctorOfImpl[C: c.WeakTypeTag]: c.Tree = try {
+    val C = weakTypeOf[C]
+    val shown = C.toString
+    val dealiased = C.dealias
+    def fail(reason: String): Nothing = c.abort(c.enclosingPosition, s"Type.Ctor.Of[$shown]: $reason")
+    if (!dealiased.baseClasses.exists(_.fullName == "hearth.typed.TypeConstructors.Ctors.Ctor"))
+      fail(s"$shown does not extend Type.Ctor, so it is not a type constructor evidence")
+    val HKT = dealiased.typeArgs.lastOption.getOrElse(
+      fail(
+        s"$shown has no type arguments, while by convention the constructor is the last type argument of a Type.Ctor"
+      )
+    )
+    if (HKT.typeParams.isEmpty)
+      fail(
+        s"the last type argument of $shown ($HKT) is not a type constructor, while by convention the constructor is the last type argument of a Type.Ctor"
+      )
+    val ctx = freshName("ctx")
+    val hktSym = HKT.typeSymbol
+    val hktExpr =
+      if (hktSym.isType && hktSym.asType.isParameter && hktSym.owner.isMethod) {
+        val name = hktSym.name.decodedName.toString
+        (enclosingMethodCtorHKTTypes ++ outerEnclosingMethodImplicitTypes).collectFirst {
+          case (tpe, evidence) if tpe.typeSymbol.name.decodedName.toString == name => evidence
+        } match {
+          case Some(evidence) => q"${Ident(TermName(evidence))}.asUntyped"
+          case None           =>
+            fail(
+              s"`$name` is a type parameter of `${hktSym.owner.name.decodedName}`, so the type constructor it stands for is unknown here - take its evidence as an implicit parameter of `${hktSym.owner.name.decodedName}` instead"
+            )
+        }
+      } else
+        // Wrapped in `Option` for the same reason as the stub of `Type.CtorN.of`: inferring a bare type would dealias it.
+        q"$ctx.weakTypeTag[_root_.scala.Option[$C]].tpe.typeArgs.head.dealias.typeArgs.last"
+    val convertProvidedTypesForCrossQuotes = freshName("convertProvidedTypesForCrossQuotes")
+    val termInner = freshName("Inner")
+    val typeInner = freshTypeName("Inner")
+    val unchecked = q"""{
+      val $ctx = CrossQuotes.ctx[_root_.scala.reflect.macros.blackbox.Context]
+      implicit def $convertProvidedTypesForCrossQuotes[$typeInner](implicit $termInner: Type[$typeInner]): $ctx.WeakTypeTag[$typeInner] =
+        $termInner.asInstanceOf[$ctx.WeakTypeTag[$typeInner]]
+      _root_.hearth.fp.ignore($convertProvidedTypesForCrossQuotes[_root_.scala.Any](_: Type[_root_.scala.Any]))
+      new Type.Ctor.Of[$C]($hktExpr.asInstanceOf[UntypedType])
+    }"""
+    val result = suppressWarnings(c.typecheck(unchecked))
+    log(
+      s"""Cross-quotes ${paintExclDot(Console.BLUE)("Type.Ctor.Of")} expansion:
+         |From: ${paintExclDot(Console.BLUE)("Type.Ctor.Of")}[${pp(C)}]
+         |To: ${indent(pp(result))}""".stripMargin
+    )
+    result
+  } catch { case e: Throwable => reportIssue(e) }
+
   private def packageRef(packageClass: Symbol): Tree =
     if (packageClass == c.mirror.RootClass) Ident(termNames.ROOTPKG)
     else

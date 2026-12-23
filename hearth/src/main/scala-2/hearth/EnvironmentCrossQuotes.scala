@@ -127,6 +127,26 @@ trait EnvironmentCrossQuotesSupport { this: Environments =>
       hkt.asInstanceOf[c.Type].typeParams.size
     }
 
+    /** The number of type parameters that each type parameter of the type constructor `hkt` takes (0 for a proper type
+      * parameter), for a `Type` of the current macro context.
+      */
+    private[hearth] def typeConstructorParamArities(hkt: Any): List[Int] = {
+      val c = ctx[scala.reflect.macros.blackbox.Context]
+      hkt.asInstanceOf[c.Type].typeParams.map(_.asType.typeParams.size)
+    }
+
+    /** The number of type parameters that the type argument `arg` takes (0 for a proper type), for a `Type` of the
+      * current macro context.
+      */
+    private[hearth] def typeArgumentArity(arg: Any): Int = {
+      val c = ctx[scala.reflect.macros.blackbox.Context]
+      arg.asInstanceOf[c.Type].typeParams.size
+    }
+
+    /** The engine of the type constructor `hkt` (a `Type` of the current macro context), without bounds. */
+    private[hearth] def ctorEngineOf(hkt: Any): CtorEngine =
+      new CtorEngine(typeConstructorArity(hkt), hkt, () => Nil)
+
     /** A type lambda taking all parameters of `hkt` but the one at `position`, which is fixed to `fixed` (`Type`s of
       * the current macro context).
       */
@@ -138,6 +158,19 @@ trait EnvironmentCrossQuotesSupport { this: Environments =>
         typeParams.patch(position, Nil, 1),
         hktType.typeConstructor.resultType.substituteTypes(List(typeParams(position)), List(fixed.asInstanceOf[c.Type]))
       )
+    }
+
+    /** A type constructor argument is kept as written (`scala.List`), so an alias that only renames its class is
+      * replaced by the class, as Scala 3 does.
+      */
+    private def dealiasConstructor(c: scala.reflect.macros.blackbox.Context)(arg: c.Type): c.Type = {
+      import c.universe.*
+      val params = arg.typeParams
+      if (params.isEmpty) arg
+      else {
+        val body = appliedType(arg, params.map(_.asType.toTypeConstructor)).dealias
+        if (body.typeArgs.map(_.typeSymbol) == params) body.typeConstructor else arg
+      }
     }
 
     /** The implementation shared by every type constructor (`Type.Ctor1`..`Type.Ctor22`, `Type.CtorK1` and the ones
@@ -153,7 +186,9 @@ trait EnvironmentCrossQuotesSupport { this: Environments =>
       /** `hkt` applied to `args` (`Type`s of the current macro context). */
       def applyUntyped(args: List[Any]): Any = {
         val c = ctx[scala.reflect.macros.blackbox.Context]
-        c.universe.appliedType(hkt.asInstanceOf[c.Type], args.asInstanceOf[List[c.Type]]).dealias
+        c.universe
+          .appliedType(hkt.asInstanceOf[c.Type], args.map(arg => dealiasConstructor(c)(arg.asInstanceOf[c.Type])))
+          .dealias
       }
 
       /** `hkt` applied to `args` (`WeakTypeTag`s of the current macro context), as a `WeakTypeTag`. */
@@ -204,23 +239,13 @@ trait EnvironmentCrossQuotesSupport { this: Environments =>
           (tp.typeSymbol.isType && tp.typeSymbol.asType.isExistential) ||
           ((!isKnown(upper) || tp <:< upper) && (!isKnown(lower) || lower <:< tp))
         }
-        // An argument which is a type constructor is read as written (`scala.List`), so an alias that only renames its
-        // class is replaced by the class, as the other platform does.
-        def dealiasConstructor(arg: Type): Type = {
-          val params = arg.typeParams
-          if (params.isEmpty) arg
-          else {
-            val body = appliedType(arg, params.map(_.asType.toType)).dealias
-            if (body.typeArgs.map(_.typeSymbol) == params) body.typeConstructor else arg
-          }
-        }
         found
           .filter { args =>
             args.zip(bounds().asInstanceOf[List[(Type, Type)]]).forall { case (arg, (lower, upper)) =>
               withinBounds(arg, lower, upper)
             }
           }
-          .map(_.map(dealiasConstructor))
+          .map(_.map(arg => dealiasConstructor(c)(arg)))
       }
 
       /** The arguments (`WeakTypeTag`s) that applied to `hkt` give a supertype of `tpe` (a `WeakTypeTag`).
@@ -281,9 +306,10 @@ trait EnvironmentCrossQuotesSupport { this: Environments =>
     private class CtorUnification[C <: scala.reflect.macros.blackbox.Context](val c: C) {
       import c.universe.*
 
+      // `toType` of a higher-kinded parameter `F[_]` is `F` applied to its own parameters, which is not a hole.
       private def holesAndBody(hkt: Type): (List[Symbol], Type) = {
         val holes = hkt.typeParams
-        (holes, if (holes.isEmpty) hkt else appliedType(hkt, holes.map(_.asType.toType)).dealias)
+        (holes, if (holes.isEmpty) hkt else appliedType(hkt, holes.map(_.asType.toTypeConstructor)).dealias)
       }
 
       private def isHole(holes: List[Symbol], tpe: Type): Boolean =
