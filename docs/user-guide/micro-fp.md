@@ -417,6 +417,9 @@ extracts values inside the innermost `scope` of the same `F` (on Scala 3 through
 a macro). Scopes can be nested, with the same or different `F`s, and mixed with `scoped`. `MIO.scope { ... }` is the
 same for `MIO`. Using `runSafe` outside of a matching `scope` is a compile error.
 
+A helper method called inside a `scope` takes the scope as an implicit parameter of type `DirectStyleScope[F]`, instead
+of a `DirectStyle.RunSafe[F]` argument, and uses `runSafe` in its body.
+
 !!! example "Direct style with `scope`"
 
     ```scala
@@ -424,18 +427,22 @@ same for `MIO`. Using `runSafe` outside of a matching `scope` is a compile error
     //> using dep com.lihaoyi::pprint::{{ libraries.pprint }}
     //> using options -Xsource:3
     import hearth.fp.DirectStyle.{runSafe, scope}
+    import hearth.fp.DirectStyleScope
     import hearth.fp.instances.*
+
+    def greeting(name: Option[String])(implicit scope: DirectStyleScope[Option]): String =
+      s"hello ${runSafe(name)}"
 
     val result: Option[String] = scope[Option] {
       val name: String = runSafe(Some("Alice"))
       val age: Int = runSafe(Some(30))
       val inner: Option[Int] = scope[Option](runSafe(Option.empty[Int]))
 
-      s"$name is $age years old, inner: $inner"
+      s"$name is $age years old, inner: $inner, ${greeting(Some("Bob"))}"
     }
     pprint.pprintln(result)
     // expected output:
-    // Some(value = "Alice is 30 years old, inner: None")
+    // Some(value = "Alice is 30 years old, inner: None, hello Bob")
     ```
 
 !!! example "Direct style with error handling"
