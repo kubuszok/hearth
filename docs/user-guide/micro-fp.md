@@ -418,7 +418,7 @@ a macro). Scopes can be nested, with the same or different `F`s, and mixed with 
 same for `MIO`. Using `runSafe` outside of a matching `scope` is a compile error.
 
 A helper method called inside a `scope` takes the scope as an implicit parameter of type `DirectStyleScope[F]`, instead
-of a `DirectStyle.RunSafe[F]` argument, and uses `runSafe` in its body.
+of a `DirectStyle.RunSafe[F]` argument, and uses `runSafe` in its body. For `MIO` that type is `MIO.Scope`.
 
 !!! example "Direct style with `scope`"
 

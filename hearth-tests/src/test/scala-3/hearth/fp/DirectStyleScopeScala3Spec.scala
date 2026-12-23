@@ -14,7 +14,9 @@ final class DirectStyleScopeScala3Spec extends MacroSuite {
         import hearth.fp.DirectStyle.runSafe
         runSafe(Option(1))
         """
-      ).check("runSafe(...) can only be used inside DirectStyle.scope[F] { ... }")
+      ).check(
+        "runSafe(...), and any method taking an implicit DirectStyleScope[F], can only be used inside DirectStyle.scope[F] { ... }"
+      )
     }
 
     test("is reported when the scope is of a different F") {
@@ -23,7 +25,9 @@ final class DirectStyleScopeScala3Spec extends MacroSuite {
         import hearth.fp.DirectStyle.{runSafe, scope}
         scope[Option](runSafe(List(1)))
         """
-      ).check("runSafe(...) can only be used inside DirectStyle.scope[F] { ... }")
+      ).check(
+        "runSafe(...), and any method taking an implicit DirectStyleScope[F], can only be used inside DirectStyle.scope[F] { ... }"
+      )
     }
   }
 }

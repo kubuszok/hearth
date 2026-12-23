@@ -22,7 +22,7 @@ object DirectStyleScope {
     * Anywhere else it stays, and reports that `runSafe` is used outside of a scope.
     */
   @scala.annotation.compileTimeOnly(
-    "runSafe(...) can only be used inside DirectStyle.scope[F] { ... } (or MIO.scope { ... }) with the same F"
+    "runSafe(...), and any method taking an implicit DirectStyleScope[F], can only be used inside DirectStyle.scope[F] { ... } (or MIO.scope { ... }) with the same F"
   )
   implicit def notInScope[F[_]]: DirectStyleScope[F] = sys.error("runSafe(...) used outside of DirectStyle.scope")
 }
@@ -58,9 +58,17 @@ final private[fp] class ScopeBuilderMacros(val c: scala.reflect.macros.blackbox.
     // `DirectStyleScope` is contravariant, so the fallback itself is inferred as `notInScope[Any]`: the `F` it stands
     // for is in the parameter it is passed to - `runSafe`'s `DirectStyleScope[Some]` for `runSafe(Some(a))`, which a
     // scope of `Option` serves, or the `DirectStyleScope[F]` of a helper method that takes the scope implicitly.
-    def isThisScopes(parameter: Type): Boolean = parameter.typeArgs match {
-      case List(scopeF) => appliedType(scopeF, typeOf[Any]) <:< appliedType(fCtor, typeOf[Any])
-      case _            => false
+    // `baseType` also sees through an alias of the scope type (`type OptScope = DirectStyleScope[Option]`).
+    val scopeClass = typeOf[DirectStyleScope[Option]].typeSymbol
+    def isThisScopes(parameter: Type): Boolean = {
+      val byValue = parameter match {
+        case TypeRef(_, byName, List(underlying)) if byName == definitions.ByNameParamClass => underlying
+        case _                                                                              => parameter
+      }
+      byValue.baseType(scopeClass).typeArgs match {
+        case List(scopeF) => appliedType(scopeF, typeOf[Any]) <:< appliedType(fCtor, typeOf[Any])
+        case _            => false
+      }
     }
 
     // Typechecked first with a placeholder body, so that the scope value and the closure have symbols to refer to.
