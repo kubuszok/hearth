@@ -14,6 +14,8 @@ final private class CtorEngineFixtures(val c: blackbox.Context) extends MacroCom
 
   def testCtor2FromUntypedOfSwappedAliasImpl: c.Expr[Data] = testCtor2FromUntypedOfSwappedAlias
 
+  def testTypeConstructorArityImpl: c.Expr[Data] = testTypeConstructorArity
+
   def testDecomposedCtorInQuoteImpl[A: c.WeakTypeTag]: c.Expr[Data] = testDecomposedCtorInQuote[A]
 }
 
@@ -24,6 +26,8 @@ object CtorEngineFixtures {
   def testCtorK1OfAliasFixingAParameter: Data = macro CtorEngineFixtures.testCtorK1OfAliasFixingAParameterImpl
 
   def testCtor2FromUntypedOfSwappedAlias: Data = macro CtorEngineFixtures.testCtor2FromUntypedOfSwappedAliasImpl
+
+  def testTypeConstructorArity: Data = macro CtorEngineFixtures.testTypeConstructorArityImpl
 
   def testDecomposedCtorInQuote[A]: Data = macro CtorEngineFixtures.testDecomposedCtorInQuoteImpl[A]
 }

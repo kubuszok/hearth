@@ -21,6 +21,10 @@ object CtorEngineFixtures {
   private def testCtor2FromUntypedOfSwappedAliasImpl(using q: Quotes): Expr[Data] =
     new CtorEngineFixtures(q).testCtor2FromUntypedOfSwappedAlias
 
+  inline def testTypeConstructorArity: Data = ${ testTypeConstructorArityImpl }
+  private def testTypeConstructorArityImpl(using q: Quotes): Expr[Data] =
+    new CtorEngineFixtures(q).testTypeConstructorArity
+
   inline def testDecomposedCtorInQuote[A]: Data = ${ testDecomposedCtorInQuoteImpl[A] }
   private def testDecomposedCtorInQuoteImpl[A: Type](using q: Quotes): Expr[Data] =
     new CtorEngineFixtures(q).testDecomposedCtorInQuote[A]

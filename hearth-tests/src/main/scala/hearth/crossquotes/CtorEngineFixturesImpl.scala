@@ -59,6 +59,20 @@ trait CtorEngineFixturesImpl { this: MacroCommons =>
     )
   }
 
+  def testTypeConstructorArity: Expr[Data] = {
+    implicit val IntType: Type[Int] = Type.of[Int]
+    def arity(untyped: UntypedType): Data = Data(CrossQuotes.typeConstructorArity(untyped))
+    Expr(
+      Data.map(
+        "class" -> arity(Type.Ctor2.of[Arity2].asUntyped),
+        "alias" -> arity(Type.Ctor2.of[Alias.Swapped2].asUntyped),
+        "alias fixing a parameter" -> arity(Type.CtorK1.of[Alias.HigherKindedFixedExtra].asUntyped),
+        "higher-kinded class" -> arity(Type.CtorK1.of[HigherKinded1].asUntyped),
+        "proper type" -> arity(UntypedType.fromTyped[Int])
+      )
+    )
+  }
+
   def testDecomposedCtorInQuote[A: Type]: Expr[Data] = Type.decompose1[A] match {
     case Some((gCtor, arg)) =>
       import arg.Underlying as Arg
