@@ -76,6 +76,18 @@ built-in constructors follow the same convention (they extend `Type.Ctor`, their
 argument, they are implemented with the engine); they are generated only because there are 22 arities with bounds and
 `setX` methods, and because they cache the engine's per-constructor state.
 
+## Binary compatibility
+
+- `Type.Ctor` is a new nested trait; `Type.CtorN.Bounded` and `Type.CtorK1` gain it as a parent. Its only member,
+  `asUntyped`, they already declare (on Scala 2 with the body that reads the `HKT` field of anonymous classes expanded by
+  older macros), so classes compiled against 0.4.7 still implement it. No MiMa filter is needed.
+- The helpers live in the companion `object Ctor`, not in the trait: a concrete member of a trait that macro-expanded
+  user code implements (`Bounded`) would be a new forwarder obligation. The object is a new module accessor of the nested
+  trait `TypeConstructors#Ctors`, which only Hearth's own `Type` object implements, so its `ReversedMissingMethodProblem`
+  is filtered (like `Types#TypeModule.Cache`).
+- `Type.Ctor.Of.fromQuoted` is public because the code the Scala 3 plugin generates in the user's macro calls it; the
+  engine and its helpers on `CrossQuotes` are `private[hearth]`.
+
 ## Edge-case matrix
 
 `✓` - supported and tested (the test is named in the last column); `✗` - rejected, with the error message; `doc` -
