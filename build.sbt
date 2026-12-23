@@ -39,10 +39,10 @@ val scala2Axis: VirtualAxis.ScalaVersionAxis = VirtualAxis.scalaVersionAxis(vers
 // then override scalaVersion to the regression version in their row's configure callback.
 val tierNextLts = ScalaTierAxis("NextLts", "next-lts")
 val tierNext = ScalaTierAxis("Next", "next")
-// Experimental symbol-aware (post-typer) Scala 3 cross-quotes, run on the same tests at each Scala 3 tier.
-val tierTypedCq = ScalaTierAxis("TypedCq", "typed-cq")
-val tierTypedCqNextLts = ScalaTierAxis("TypedCqNextLts", "typed-cq-next-lts")
-val tierTypedCqNext = ScalaTierAxis("TypedCqNext", "typed-cq-next")
+// Scala 3 cross-quotes rewrite by symbol after the typer by default; these rows keep testing the old syntactic
+// rewriting (`-P:hearth.cross-quotes:typed=false`), which users can still opt into.
+val tierUntypedCq = ScalaTierAxis("UntypedCq", "untyped-cq")
+val tierUntypedCqNextLts = ScalaTierAxis("UntypedCqNextLts", "untyped-cq-next-lts")
 
 // Version-range helpers for scalacOptions.
 def scala3Minor(sv: String): Option[Int] =
@@ -215,6 +215,7 @@ val jvmOnlySettings = Seq(
 
 // Source directory settings for each test tier. LTS rows include scala-lts* dirs (shared with Next-LTS).
 // Next-LTS rows additionally include scala-next-lts* dirs. Next rows include scala-next* dirs only.
+// All of them include scala-typed-cq* dirs, which only the untyped cross-quotes rows leave out.
 def tierSourceDirs(tiers: String*): Seq[Setting[?]] = {
   def resolveDirs(srcDir: java.nio.file.Path, scope: String, sv: String): Seq[File] =
     tiers.flatMap { tier =>
@@ -226,7 +227,7 @@ def tierSourceDirs(tiers: String*): Seq[Setting[?]] = {
     }
   // The tier rows inherit the settings of the project's LTS row, so its tier directories have to be dropped before
   // a row adds its own - appending alone would compile `scala-lts*` sources on the Next tier too.
-  val tierDir = "scala-(lts|next-lts|next)(-2|-3)?".r
+  val tierDir = "scala-(lts|next-lts|next|typed-cq)(-2|-3)?".r
   def withoutTierDirs(dirs: Seq[File]): Seq[File] = dirs.filterNot(dir => tierDir.pattern.matcher(dir.getName).matches)
   Seq(
     Compile / unmanagedSourceDirectories := withoutTierDirs((Compile / unmanagedSourceDirectories).value) ++
@@ -236,16 +237,15 @@ def tierSourceDirs(tiers: String*): Seq[Setting[?]] = {
   )
 }
 
-val ltsSourceDirs: Seq[Setting[?]] = tierSourceDirs("lts")
-val nextLtsSourceDirs: Seq[Setting[?]] = tierSourceDirs("lts", "next-lts")
-val nextSourceDirs: Seq[Setting[?]] = tierSourceDirs("next")
-// Tests that only the typed cross-quotes can pass live in scala-typed-cq*/.
-val typedCqSourceDirs: Seq[Setting[?]] = tierSourceDirs("lts", "typed-cq")
-val typedCqNextLtsSourceDirs: Seq[Setting[?]] = tierSourceDirs("lts", "next-lts", "typed-cq")
-val typedCqNextSourceDirs: Seq[Setting[?]] = tierSourceDirs("next", "typed-cq")
-// Custom rows do not get the platform directories, but the typed LTS/Next-LTS rows should run every test the LTS JVM
-// row runs. (The Next row's -Werror rejects some of them, as the default Next row does not compile them either.)
-val typedCqJvmSourceDirs: Seq[Setting[?]] = Seq(
+// Tests that only the default, typed Scala 3 cross-quotes can pass live in scala-typed-cq-3/: every row compiles them
+// except the untyped ones.
+val ltsSourceDirs: Seq[Setting[?]] = tierSourceDirs("lts", "typed-cq")
+val nextLtsSourceDirs: Seq[Setting[?]] = tierSourceDirs("lts", "next-lts", "typed-cq")
+val nextSourceDirs: Seq[Setting[?]] = tierSourceDirs("next", "typed-cq")
+val untypedCqSourceDirs: Seq[Setting[?]] = tierSourceDirs("lts")
+val untypedCqNextLtsSourceDirs: Seq[Setting[?]] = tierSourceDirs("lts", "next-lts")
+// Custom rows do not get the platform directories, but the untyped rows should run every test the LTS JVM row runs.
+val untypedCqJvmSourceDirs: Seq[Setting[?]] = Seq(
   Test / unmanagedSourceDirectories += sourceDirectory.value / "test" / "scalajvm"
 )
 
@@ -256,7 +256,7 @@ def crossQuotesPluginOptions(typed: Boolean): Def.Initialize[Task[Seq[String]]] 
     s"-Xplugin:${jar.getAbsolutePath}",
     s"-Jdummy=${jar.lastModified}",
     s"-P:hearth.cross-quotes:logging=$logCrossQuotes"
-  ) ++ (if (typed) Seq("-P:hearth.cross-quotes:typed=true") else Seq.empty)
+  ) ++ (if (typed) Seq.empty else Seq("-P:hearth.cross-quotes:typed=false"))
 }
 
 val dependencies = Seq(
@@ -614,29 +614,21 @@ lazy val root = (project in file("."))
           "Quickly clean Next JVM tests"
         ).alias("quick-clean-next"),
         UsefulTask(
-          "hearthTestsTypedCq/test",
-          "Quickly run Scala 3 LTS JVM tests with the experimental typed cross-quotes"
-        ).alias("quick-test-typed-cq"),
+          "hearthTestsUntypedCq/test",
+          "Quickly run Scala 3 LTS JVM tests with the old, untyped cross-quotes (typed=false)"
+        ).alias("quick-test-untyped-cq"),
         UsefulTask(
-          "hearthTestsTypedCq/clean",
-          "Quickly clean Scala 3 LTS JVM tests with the experimental typed cross-quotes"
-        ).alias("quick-clean-typed-cq"),
+          "hearthTestsUntypedCq/clean",
+          "Quickly clean Scala 3 LTS JVM tests with the old, untyped cross-quotes (typed=false)"
+        ).alias("quick-clean-untyped-cq"),
         UsefulTask(
-          "hearthTestsTypedCqNextLts/test",
-          "Quickly run Next-LTS (Scala 3.9) JVM tests with the experimental typed cross-quotes"
-        ).alias("quick-test-typed-cq-next-lts"),
+          "hearthTestsUntypedCqNextLts/test",
+          "Quickly run Next-LTS (Scala 3.9) JVM tests with the old, untyped cross-quotes (typed=false)"
+        ).alias("quick-test-untyped-cq-next-lts"),
         UsefulTask(
-          "hearthTestsTypedCqNextLts/clean",
-          "Quickly clean Next-LTS (Scala 3.9) JVM tests with the experimental typed cross-quotes"
-        ).alias("quick-clean-typed-cq-next-lts"),
-        UsefulTask(
-          "hearthTestsTypedCqNext/test",
-          "Quickly run Next (Scala 3.10) JVM tests with the experimental typed cross-quotes"
-        ).alias("quick-test-typed-cq-next"),
-        UsefulTask(
-          "hearthTestsTypedCqNext/clean",
-          "Quickly clean Next (Scala 3.10) JVM tests with the experimental typed cross-quotes"
-        ).alias("quick-clean-typed-cq-next")
+          "hearthTestsUntypedCqNextLts/clean",
+          "Quickly clean Next-LTS (Scala 3.9) JVM tests with the old, untyped cross-quotes (typed=false)"
+        ).alias("quick-clean-untyped-cq-next-lts")
       )
     )
   )
@@ -912,41 +904,29 @@ lazy val hearthTests = projectMatrix
       )
       .disablePlugins(MimaPlugin, WelcomePlugin)
   }
-  // Typed cross-quotes rows: the same tests, with the experimental symbol-aware Scala 3 cross-quotes.
-  .customRow(true, None, Seq(versions.scala3), Seq(tierTypedCq, VirtualAxis.jvm)) { p =>
+  // Untyped cross-quotes rows: the same tests, with the old syntactic Scala 3 cross-quotes (opt-out from the default).
+  .customRow(true, None, Seq(versions.scala3), Seq(tierUntypedCq, VirtualAxis.jvm)) { p =>
     p.settings(noPublishSettings *)
-      .settings(typedCqSourceDirs *)
-      .settings(typedCqJvmSourceDirs *)
+      .settings(untypedCqSourceDirs *)
+      .settings(untypedCqJvmSourceDirs *)
       .settings(
         ideSkipProject := true,
         bspEnabled := false,
         scalafmtOnCompile := false,
-        scalacOptions ++= crossQuotesPluginOptions(typed = true).value
+        scalacOptions ++= crossQuotesPluginOptions(typed = false).value
       )
       .disablePlugins(MimaPlugin, WelcomePlugin)
   }
-  .customRow(true, None, Seq(versions.scala3), Seq(tierTypedCqNextLts, VirtualAxis.jvm)) { p =>
+  .customRow(true, None, Seq(versions.scala3), Seq(tierUntypedCqNextLts, VirtualAxis.jvm)) { p =>
     p.settings(scalaVersion := versions.scala3NextLts)
       .settings(noPublishSettings *)
-      .settings(typedCqNextLtsSourceDirs *)
-      .settings(typedCqJvmSourceDirs *)
+      .settings(untypedCqNextLtsSourceDirs *)
+      .settings(untypedCqJvmSourceDirs *)
       .settings(
         ideSkipProject := true,
         bspEnabled := false,
         scalafmtOnCompile := false,
-        scalacOptions ++= crossQuotesPluginOptions(typed = true).value
-      )
-      .disablePlugins(MimaPlugin, WelcomePlugin)
-  }
-  .customRow(true, None, Seq(versions.scala3), Seq(tierTypedCqNext, VirtualAxis.jvm)) { p =>
-    p.settings(scalaVersion := versions.scala3Next)
-      .settings(noPublishSettings *)
-      .settings(typedCqNextSourceDirs *)
-      .settings(
-        ideSkipProject := true,
-        bspEnabled := false,
-        scalafmtOnCompile := false,
-        scalacOptions ++= crossQuotesPluginOptions(typed = true).value
+        scalacOptions ++= crossQuotesPluginOptions(typed = false).value
       )
       .disablePlugins(MimaPlugin, WelcomePlugin)
   }

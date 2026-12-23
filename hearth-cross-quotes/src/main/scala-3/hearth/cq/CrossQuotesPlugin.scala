@@ -32,7 +32,9 @@ import scala.jdk.OptionConverters.*
 
 final class CrossQuotesPlugin extends StandardPlugin {
   val name = CrossQuotesSettings.crossQuotesName
-  val description = "Rewrites Expr.quote/splice into native quotes"
+  val description =
+    "Rewrites Hearth's Expr.quote/Expr.splice/Type.of/Type.CtorN.of into native quotes (after the typer, by symbol)"
+  override val optionsHelp: Option[String] = Some(CrossQuotesSettings.optionsHelpForScala3)
 
   override def init(options: List[String]): List[PluginPhase] = {
     val loggingEnabled = CrossQuotesSettings.parseLoggingSettingsForScala3(options)
