@@ -5,7 +5,8 @@ import dotty.tools.dotc.ast.TreeMapWithImplicits
 import dotty.tools.dotc.ast.tpd
 import dotty.tools.dotc.ast.tpd.*
 import dotty.tools.dotc.ast.untpd
-import dotty.tools.dotc.core.Annotations.ConcreteBodyAnnotation
+import dotty.tools.dotc.core.Annotations.{ConcreteAnnotation, ConcreteBodyAnnotation}
+import dotty.tools.dotc.core.Constants.Constant
 import dotty.tools.dotc.core.Contexts.*
 import dotty.tools.dotc.core.Decorators.*
 import dotty.tools.dotc.core.Flags.*
@@ -439,9 +440,24 @@ final private class CrossQuotesTypedTreeMap(
       if visible.isEmpty then Nil
       else {
         referencedTypeImplicits ++= visible
+        visible.foreach(exemptFromUnusedWarnings)
         List(ref(stubs.ignore).appliedTo(repeated(visible.map(ref(_)), TypeTree(defn.AnyType))))
       }
     }
+
+  /** Marks `sym` as `@scala.annotation.unused`.
+    *
+    * `-Wunused` starts collecting references right after the typer, before this phase adds its own, and references from
+    * the generated `ignore(...)` are not always counted (e.g. not with coverage instrumentation enabled). The
+    * annotation is checked when the warning is reported, so it works whatever the order of phases.
+    */
+  private def exemptFromUnusedWarnings(sym: Symbol)(using Context): Unit = {
+    val unusedAnnotation = getClassIfDefined("scala.annotation.unused")
+    // `Annotation.apply` returns a different type since Scala 3.9, so a plugin built on 3.3 calls the constructor.
+    if unusedAnnotation.isClass && !sym.hasAnnotation(unusedAnnotation) then sym.addAnnotation(
+      new ConcreteAnnotation(New(unusedAnnotation.typeRef, List(Literal(Constant("")))))
+    )
+  }
 
   /** `given casted$T: scala.quoted.Type[T] = <Hearth evidence of T>`, if there is one in the implicit scope. */
   private def typeTag(commons: Type, tpe: Type, span: Span)(using Context): Option[Tree] = {
@@ -473,6 +489,7 @@ final private class CrossQuotesTypedTreeMap(
           val name = tpe.typeSymbol.name.show.filter(_.isLetterOrDigit)
           val tag =
             newSymbol(ctx.owner, termName(s"casted$name$$$counter"), Given | Synthetic, quotedType, coord = span)
+          exemptFromUnusedWarnings(tag)
           Some(ValDef(tag.asTerm, value))
         }
       }
