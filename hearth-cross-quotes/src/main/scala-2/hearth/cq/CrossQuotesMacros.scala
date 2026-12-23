@@ -603,7 +603,7 @@ final class CrossQuotesMacros(val c: blackbox.Context) extends ShowCodePrettySca
             )
         }
       } else
-        // Wrapped in `Option` for the same reason as the stub of `Type.CtorN.of`: inferring a bare type would dealias it.
+        // Wrapped in `Option`: the tag of a bare type, inferred through `convertProvidedTypesForCrossQuotes`, is dealiased.
         q"$ctx.weakTypeTag[_root_.scala.Option[$C]].tpe.typeArgs.head.dealias.typeArgs.last"
     val convertProvidedTypesForCrossQuotes = freshName("convertProvidedTypesForCrossQuotes")
     val termInner = freshName("Inner")
