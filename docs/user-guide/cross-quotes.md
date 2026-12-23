@@ -906,22 +906,17 @@ Since Cross-Quotes rewrites some code into the native macro representations of e
     That forced us to create `Type.CtorN` to have a structure allowing us to `apply` and `unapply` `Type`s. They have to be maintained manually,
     so we only support `Type.Ctor1` to `Type.Ctor22`, each accepting only proper types as type parameters.
 
-    However, Scala 2 is also much worse than Scala 3 at figuring out which types have to be applied to a type constructor
-    [to match a type alias](https://scastie.scala-lang.org/MateuszKubuszok/eGoFqkeUSGarPvoeo3OZow/7).
+    A type alias or a type lambda can be used as the constructor, on both Scala 2 and Scala 3: an alias such as
+    `type Swap[A, B] = Either[B, A]`, a [kind-projector](https://github.com/typelevel/kind-projector) lambda
+    (`Either[String, *]`, `Lambda[(a, b) => Map[b, a]]`) or a Scala 3 type lambda (`[a, b] =>> Map[b, a]`), written in
+    `Type.CtorN.of[...]` or passed for a macro's own type parameter. `apply` and `unapply` use the alias's own parameter
+    order: `Type.Ctor2.of[Swap].unapply(Type.of[Either[String, Int]])` gives `(Int, String)`. A constructor that uses a
+    parameter twice (`[a] =>> (a, a)`) matches only types whose positions agree, and one that ignores a parameter
+    (`type Const[A] = Int`) never matches, because the ignored argument cannot be recovered. Applying such a
+    constructor inside `Expr.quote` (`F[Int]` in the quoted code) works as well.
 
-    This means that `Type.Ctor2.of[TypeAliasSwappingParams]` would `apply` the value, but it won't figure out the parameters that have to be passed.
-    (There is a best-effort approach that matches a `Type` against a type alias only when it's using that exact alias, with no unaliasing, widening, etc).
-
-    For the same reason, using [kind-projector](https://github.com/typelevel/kind-projector) on Scala 2 cannot be supported.
-    The exception is a macro's own type parameter (`def derived[Alg[_[_]]]`): a type alias or a kind-projector lambda
-    fixing some of the arguments (`type L[F[_]] = Alg[F, String]`, `Lambda[F[_] => Alg[F, String]]`) passed for it
-    works with `Type.CtorK1.of[Alg]` and as a type argument inside `Expr.quote`. Applying it inside `Expr.quote`
-    (`Alg[F]` in the quoted code) works for an alias, but not for a lambda.
-
-    We might improve the support for type constructors in the future but
-    **full support for arbitrary type aliases and kind projections will probably never be possible**.
-
-    However, quite often it can be workarounded by using unaliased full type constructor, and then partially applying some types to it:
+    The lambda syntax differs between Scala 2 and Scala 3 (and between kind-projector settings), so in code shared by
+    both prefer a named alias, or the full type constructor with some of its arguments fixed:
 
     ```scala
     // Assuming given Type[String]

@@ -38,6 +38,41 @@ object CrossCtorTestGen {
     case _ => s"Container$n"
   }
 
+  /** Pairwise-distinct type arguments (source name, printed name): with the same type in every position, a type
+    * argument read from the wrong position would go unnoticed.
+    */
+  val distinctTypes: Seq[(String, String)] = Seq(
+    "Int" -> "scala.Int",
+    "String" -> "java.lang.String",
+    "Boolean" -> "scala.Boolean",
+    "Long" -> "scala.Long",
+    "Double" -> "scala.Double",
+    "Char" -> "scala.Char",
+    "Short" -> "scala.Short",
+    "Byte" -> "scala.Byte",
+    "Float" -> "scala.Float",
+    "Unit" -> "scala.Unit"
+  ) ++ (11 to 22).map(i => s"Distinct$i" -> s"hearth.examples.kinds.Distinct$i")
+
+  def distinct(n: Int): String = distinctTypes.take(n).map(_._1).mkString(", ")
+  def typeOfDistinct(n: Int): String = distinctTypes.take(n).map(t => s"Type.of[${t._1}]").mkString(", ")
+  def distinctPrinted(n: Int): Seq[String] = distinctTypes.take(n).map(_._2)
+
+  /** The type fixed by `setX` in tests, different from all [[distinctTypes]]. */
+  val fixed = "Fixed"
+  val fixedPrinted = "hearth.examples.kinds.Fixed"
+
+  /** `ctor.unapply(...)` (a single value for arity 1, a tuple otherwise) as the printed extracted type arguments. */
+  def unappliedArgs(call: String, arity: Int): String = {
+    val vars = (1 to arity).map(i => s"a$i")
+    val list = vars.map(v => s"Data($v.plainPrint)").mkString("Data.list(", ", ", ")")
+    val mapped = if (arity == 1) s"$call.map(a1 => $list)" else s"$call.map { case (${vars.mkString(", ")}) => $list }"
+    s"""$mapped.getOrElse(Data("<none>"))"""
+  }
+
+  /** The spec-side expected value of [[unappliedArgs]]. */
+  def expectedArgs(printed: Seq[String]): String = printed.map(p => s"""Data("$p")""").mkString("Data.list(", ", ", ")")
+
   /** N copies of "Int" comma-separated */
   def ints(n: Int): String = Seq.fill(n)("Int").mkString(", ")
 
@@ -215,7 +250,7 @@ object CrossCtorTestGen {
        |    hearth.fp.ignore(FC)
        |    Expr(
        |      Data.map(
-       |        "fOfInts" -> Data(FC.apply[${ints(n)}](using ${typeOfInts(n)}).plainPrint)
+       |        "fOfDistinctTypes" -> Data(FC.apply[${distinct(n)}](using ${typeOfDistinct(n)}).plainPrint)
        |      )
        |    )
        |  }
@@ -378,30 +413,10 @@ object CrossCtorTestGen {
       val k = keyPrefix(n)
       val t = typeName(n)
 
-      // apply line
-      val applyTypes = n match {
-        case 1 => "Int"
-        case 2 => "String, Int"
-        case _ => ints(n)
-      }
-      val applyUsing = n match {
-        case 1 => "Type.of[Int]"
-        case 2 => "Type.of[String], Type.of[Int]"
-        case _ => typeOfInts(n)
-      }
-      allEntries += s"""        "${k}Apply" -> Data(${prefix}From.apply[$applyTypes](using $applyUsing).plainPrint)"""
-
-      // unapplyMatch line
-      val matchTypes = n match {
-        case 1 => "String"   // Option[String]
-        case 2 => "String, Int" // Either[String, Int]
-        case _ => ints(n)
-      }
-      allEntries += s"""        "${k}UnapplyMatch" -> Data(${prefix}From.unapply(Type.of[$t[$matchTypes]]).isDefined.toString)"""
-
-      // unapplyNoMatch line
+      allEntries += s"""        "${k}Apply" -> Data(${prefix}From.apply[${distinct(n)}](using ${typeOfDistinct(n)}).plainPrint)"""
+      allEntries += s"""        "${k}Unapply" -> ${unappliedArgs(s"${prefix}From.unapply(Type.of[$t[${distinct(n)}]])", n)}"""
       val noMatchType = if (n == 1) "List[String]" else "Option[String]"
-      allEntries += s"""        "${k}UnapplyNoMatch" -> Data(${prefix}From.unapply(Type.of[$noMatchType]).isDefined.toString)"""
+      allEntries += s"""        "${k}UnapplyNoMatch" -> ${unappliedArgs(s"${prefix}From.unapply(Type.of[$noMatchType])", n)}"""
 
       // asUntyped line
       allEntries += s"""        "${k}AsUntyped" -> Data(UntypedType.plainPrint(${prefix}From.asUntyped))"""
@@ -426,24 +441,6 @@ object CrossCtorTestGen {
     val t = typeName(n)
     val methodName = s"verifyExtractedCtor$n$t"
 
-    val applyTypes = n match {
-      case 1 => "Int"
-      case 2 => "String, Int"
-      case 3 => "Int, String, Boolean"
-      case _ => ints(n)
-    }
-    val applyUsing = n match {
-      case 1 => "Type.of[Int]"
-      case 2 => "Type.of[String], Type.of[Int]"
-      case 3 => "Type.of[Int], Type.of[String], Type.of[Boolean]"
-      case _ => typeOfInts(n)
-    }
-    val unapplyTypes = n match {
-      case 1 => "String" // Option[String]
-      case 2 => "String, Int" // Either[String, Int]
-      case 3 => "Int, String, Boolean"
-      case _ => ints(n)
-    }
     val noMatchType = if (n == 1) "List[String]" else "Option[String]"
 
     val sb = new StringBuilder
@@ -451,9 +448,9 @@ object CrossCtorTestGen {
     sb ++= s"  def $methodName(ctor: Type.Ctor$n[$t]): Expr[Data] =\n"
     sb ++= s"    Expr(\n"
     sb ++= s"      Data.map(\n"
-    sb ++= s"""        "apply" -> Data(ctor.apply[$applyTypes](using $applyUsing).plainPrint),\n"""
-    sb ++= s"""        "unapplyMatch" -> Data(ctor.unapply(Type.of[$t[$unapplyTypes]]).isDefined.toString),\n"""
-    sb ++= s"""        "unapplyNoMatch" -> Data(ctor.unapply(Type.of[$noMatchType]).isDefined.toString)\n"""
+    sb ++= s"""        "apply" -> Data(ctor.apply[${distinct(n)}](using ${typeOfDistinct(n)}).plainPrint),\n"""
+    sb ++= s"""        "unapply" -> ${unappliedArgs(s"ctor.unapply(Type.of[$t[${distinct(n)}]])", n)},\n"""
+    sb ++= s"""        "unapplyNoMatch" -> ${unappliedArgs(s"ctor.unapply(Type.of[$noMatchType])", n)}\n"""
     sb ++= s"      )\n"
     sb ++= s"    )\n"
     sb.toString
@@ -485,15 +482,23 @@ object CrossCtorTestGen {
       val lastLetter = ArityGen.paramName(n - 1)
       val setApplyCount = n - 1 // after setting one param, apply takes N-1 params
 
-      // setA entries
-      allEntries += s"""        "${k}SetAApply" -> Data($v.setA[Int](using Type.of[Int]).apply[${ints(setApplyCount)}](using ${typeOfInts(setApplyCount)}).plainPrint)"""
-      allEntries += s"""        "${k}SetAUnapplyMatch" -> Data($v.setA[Int](using Type.of[Int]).unapply(Type.of[$t[${ints(n)}]]).isDefined.toString)"""
-      allEntries += s"""        "${k}SetAUnapplyNoMatch" -> Data($v.setA[Int](using Type.of[Int]).unapply(Type.of[Option[String]]).isDefined.toString)"""
+      val rest = distinct(setApplyCount)
+      val restTypeOfs = typeOfDistinct(setApplyCount)
+      val withFixedFirst = s"$t[$fixed, $rest]"
+      val withFixedLast = s"$t[$rest, $fixed]"
+      val noneFixed = s"$t[${distinct(n)}]"
+      val setA = s"$v.setA[$fixed](using Type.of[$fixed])"
+      val setLast = s"$v.set$lastLetter[$fixed](using Type.of[$fixed])"
 
-      // setLast entries
-      allEntries += s"""        "${k}Set${lastLetter}Apply" -> Data($v.set$lastLetter[Int](using Type.of[Int]).apply[${ints(setApplyCount)}](using ${typeOfInts(setApplyCount)}).plainPrint)"""
-      allEntries += s"""        "${k}Set${lastLetter}UnapplyMatch" -> Data($v.set$lastLetter[Int](using Type.of[Int]).unapply(Type.of[$t[${ints(n)}]]).isDefined.toString)"""
-      allEntries += s"""        "${k}Set${lastLetter}UnapplyNoMatch" -> Data($v.set$lastLetter[Int](using Type.of[Int]).unapply(Type.of[Option[String]]).isDefined.toString)"""
+      allEntries += s"""        "${k}SetAApply" -> Data($setA.apply[$rest](using $restTypeOfs).plainPrint)"""
+      allEntries += s"""        "${k}SetAUnapply" -> ${unappliedArgs(s"$setA.unapply(Type.of[$withFixedFirst])", setApplyCount)}"""
+      allEntries += s"""        "${k}SetAUnapplyOtherFixed" -> ${unappliedArgs(s"$setA.unapply(Type.of[$noneFixed])", setApplyCount)}"""
+      allEntries += s"""        "${k}SetAUnapplyNoMatch" -> ${unappliedArgs(s"$setA.unapply(Type.of[Option[String]])", setApplyCount)}"""
+
+      allEntries += s"""        "${k}Set${lastLetter}Apply" -> Data($setLast.apply[$rest](using $restTypeOfs).plainPrint)"""
+      allEntries += s"""        "${k}Set${lastLetter}Unapply" -> ${unappliedArgs(s"$setLast.unapply(Type.of[$withFixedLast])", setApplyCount)}"""
+      allEntries += s"""        "${k}Set${lastLetter}UnapplyOtherFixed" -> ${unappliedArgs(s"$setLast.unapply(Type.of[$noneFixed])", setApplyCount)}"""
+      allEntries += s"""        "${k}Set${lastLetter}UnapplyNoMatch" -> ${unappliedArgs(s"$setLast.unapply(Type.of[Option[String]])", setApplyCount)}"""
     }
 
     for ((entry, idx) <- allEntries.zipWithIndex) {
@@ -572,16 +577,9 @@ object CrossCtorTestGen {
   // ---------------------------------------------------------------------------
 
   /** Type arguments of the `CtorSingletons` vals (and of their declared types in the spec). */
-  private def singletonArgs(n: Int): Seq[String] = n match {
-    case 1 => Seq("String")
-    case 2 => Seq("String", "Int")
-    case _ => Seq.fill(n)("Int")
-  }
+  private def singletonArgs(n: Int): Seq[String] = distinctTypes.take(n).map(_._1)
 
-  private def singletonArgsPrinted(n: Int): Seq[String] = singletonArgs(n).map {
-    case "String" => "java.lang.String"
-    case other    => s"scala.$other"
-  }
+  private def singletonArgsPrinted(n: Int): Seq[String] = distinctPrinted(n)
 
   private def singletonDeclaredType(n: Int): String = s"${typeName(n)}[${singletonArgs(n).mkString(", ")}]"
 
@@ -607,8 +605,8 @@ object CrossCtorTestGen {
     for (n <- 1 to maxArity) {
       val tpe = singletonDeclaredType(n)
       val value = n match {
-        case 1 => "Some(\"a\")"
-        case 2 => "Right(1)"
+        case 1 => "Some(1)"
+        case 2 => "Right(\"a\")"
         case _ => s"new $tpe {}"
       }
       sb ++= s"  val ${singletonVal(n)}: $tpe = $value\n"
@@ -622,8 +620,8 @@ object CrossCtorTestGen {
     sb ++= "object CtorVariance {\n"
     for (n <- 1 to maxArity) {
       sb ++= s"  trait ${varianceName(n)}[${varianceParams(n)}]\n"
-      sb ++= s"  class ${varianceName(n)}Sub extends ${varianceName(n)}[${ints(n)}]\n"
-      sb ++= s"  val variance$n: ${varianceName(n)}[${ints(n)}] = new ${varianceName(n)}Sub\n"
+      sb ++= s"  class ${varianceName(n)}Sub extends ${varianceName(n)}[${distinct(n)}]\n"
+      sb ++= s"  val variance$n: ${varianceName(n)}[${distinct(n)}] = new ${varianceName(n)}Sub\n"
     }
     sb ++= "}\n"
     sb.toString
@@ -1201,6 +1199,7 @@ object CrossCtorTestGen {
          |package crossquotes
          |
          |import hearth.data.Data
+         |import hearth.examples.kinds.*
          |
          |/** Tests for Type.CtorN injection into cross-quotes.
          |  *
@@ -1639,13 +1638,7 @@ object CrossCtorTestGen {
 
   /** Apply result type string for the testCtorFromUntyped test. */
   private def fromUntypedApplyResult(n: Int): String = {
-    val fqn = scala3Fqn(n)
-    val args = n match {
-      case 1 => "scala.Int"
-      case 2 => "java.lang.String, scala.Int"
-      case _ => Seq.fill(n)("scala.Int").mkString(", ")
-    }
-    s"$fqn[$args]"
+    s"${scala3Fqn(n)}[${distinctPrinted(n).mkString(", ")}]"
   }
 
   private def genSpecCtorUnapplyOnSubtypes(maxArity: Int): String = {
@@ -1654,11 +1647,11 @@ object CrossCtorTestGen {
     sb ++= "      test(\"CtorN.of and CtorN.fromUntyped unapply return the real type arguments for all arities\") {\n"
     sb ++= "        CrossCtorInjectionFixtures.testCtorUnapplyOnSubtypes <==> Data.map(\n"
     val entries = (1 to maxArity).flatMap { n =>
-      val ints = Seq.fill(n)("Data(\"scala.Int\")").mkString("Data.list(", ", ", ")")
+      val args = expectedArgs(distinctPrinted(n))
       Seq(
-        s"""          "ctor$n.of" -> $ints""",
-        s"""          "ctor$n.fromUntyped" -> $ints""",
-        s"""          "ctor$n.of on singleton" -> $ints"""
+        s"""          "ctor$n.of" -> $args""",
+        s"""          "ctor$n.fromUntyped" -> $args""",
+        s"""          "ctor$n.of on singleton" -> $args"""
       )
     }
     sb ++= entries.mkString(",\n")
@@ -1717,8 +1710,8 @@ object CrossCtorTestGen {
       val s2untyped = scala2Fqn(n)
 
       allEntries += s"""          "${k}Apply" -> Data("$applyResult")"""
-      allEntries += s"""          "${k}UnapplyMatch" -> Data("true")"""
-      allEntries += s"""          "${k}UnapplyNoMatch" -> Data("false")"""
+      allEntries += s"""          "${k}Unapply" -> ${expectedArgs(distinctPrinted(n))}"""
+      allEntries += s"""          "${k}UnapplyNoMatch" -> Data("<none>")"""
 
       val untypedEntry = new StringBuilder
       untypedEntry ++= s"""          "${k}AsUntyped" -> Data(\n"""
@@ -1753,20 +1746,15 @@ object CrossCtorTestGen {
         case _ => s"$t[Int, ...]"
       }
 
-      val applyResult = n match {
-        case 1 => "scala.Option[scala.Int]"
-        case 2 => "scala.util.Either[java.lang.String, scala.Int]"
-        case 3 => "hearth.examples.kinds.Arity3[scala.Int, java.lang.String, scala.Boolean]"
-        case _ => s"${scala3Fqn(n)}[${Seq.fill(n)("scala.Int").mkString(", ")}]"
-      }
+      val applyResult = s"${scala3Fqn(n)}[${distinctPrinted(n).mkString(", ")}]"
 
       sb ++= s"""      test("should work for Ctor$n extracted from $sourceDesc") {\n"""
       sb ++= s"""        CrossCtorInjectionFixtures.testCtorExtract$n <==> Data.map(\n"""
       sb ++= s"""          "apply" -> Data(\n"""
       sb ++= s"""            "$applyResult"\n"""
       sb ++= s"""          ),\n"""
-      sb ++= s"""          "unapplyMatch" -> Data("true"),\n"""
-      sb ++= s"""          "unapplyNoMatch" -> Data("false")\n"""
+      sb ++= s"""          "unapply" -> ${expectedArgs(distinctPrinted(n))},\n"""
+      sb ++= s"""          "unapplyNoMatch" -> Data("<none>")\n"""
       sb ++= s"""        )\n"""
       sb ++= s"""      }\n\n"""
     }
@@ -1789,15 +1777,18 @@ object CrossCtorTestGen {
         val k = keyPrefix(n)
         val lastLetter = ArityGen.paramName(n - 1)
         val fqn = scala3Fqn(n)
-        val allInts = Seq.fill(n)("scala.Int").mkString(", ")
-        val typeStr = s"$fqn[$allInts]"
+        val rest = distinctPrinted(n - 1)
+        val fixedFirst = s"$fqn[${(fixedPrinted +: rest).mkString(", ")}]"
+        val fixedLast = s"$fqn[${(rest :+ fixedPrinted).mkString(", ")}]"
 
-        allEntries += s"""          "${k}SetAApply" -> Data(\n            "$typeStr"\n          )"""
-        allEntries += s"""          "${k}SetAUnapplyMatch" -> Data("true")"""
-        allEntries += s"""          "${k}SetAUnapplyNoMatch" -> Data("false")"""
-        allEntries += s"""          "${k}Set${lastLetter}Apply" -> Data(\n            "$typeStr"\n          )"""
-        allEntries += s"""          "${k}Set${lastLetter}UnapplyMatch" -> Data("true")"""
-        allEntries += s"""          "${k}Set${lastLetter}UnapplyNoMatch" -> Data("false")"""
+        allEntries += s"""          "${k}SetAApply" -> Data(\n            "$fixedFirst"\n          )"""
+        allEntries += s"""          "${k}SetAUnapply" -> ${expectedArgs(rest)}"""
+        allEntries += s"""          "${k}SetAUnapplyOtherFixed" -> Data("<none>")"""
+        allEntries += s"""          "${k}SetAUnapplyNoMatch" -> Data("<none>")"""
+        allEntries += s"""          "${k}Set${lastLetter}Apply" -> Data(\n            "$fixedLast"\n          )"""
+        allEntries += s"""          "${k}Set${lastLetter}Unapply" -> ${expectedArgs(rest)}"""
+        allEntries += s"""          "${k}Set${lastLetter}UnapplyOtherFixed" -> Data("<none>")"""
+        allEntries += s"""          "${k}Set${lastLetter}UnapplyNoMatch" -> Data("<none>")"""
       }
 
       for ((entry, idx) <- allEntries.zipWithIndex) {
@@ -1855,13 +1846,11 @@ object CrossCtorTestGen {
 
     // Ctor2..Ctor22
     for (n <- 2 to maxArity) {
-      val fqn = scala3Fqn(n)
-      val allInts = Seq.fill(n)("scala.Int").mkString(", ")
-      val applyResult = s"$fqn[$allInts]"
+      val applyResult = s"${scala3Fqn(n)}[${distinctPrinted(n).mkString(", ")}]"
 
       sb ++= s"""      test("should resolve types when F comes from Type.Ctor$n context bound") {\n"""
       sb ++= s"""        CrossCtorInjectionFixtures.testTypeOfWithCtor${n}ContextBound <==> Data.map(\n"""
-      sb ++= s"""          "fOfInts" -> Data(\n"""
+      sb ++= s"""          "fOfDistinctTypes" -> Data(\n"""
       sb ++= s"""            "$applyResult"\n"""
       sb ++= s"""          )\n"""
       sb ++= s"""        )\n"""

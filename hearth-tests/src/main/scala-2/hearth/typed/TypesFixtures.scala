@@ -95,6 +95,17 @@ final private class TypesFixtures(val c: blackbox.Context) extends MacroCommonsS
     testCtor1OfOwnTypeParameter[F](Type.Ctor1.of[F])
   def testCtor2OfOwnTypeParameterImpl[F[_, _]](implicit F: Type[F[Any, Any]]): c.Expr[String] =
     testCtor2OfOwnTypeParameter[F](Type.Ctor2.of[F])
+  def testCtor1ArgumentOrderImpl[F[_], A: c.WeakTypeTag](implicit F: c.WeakTypeTag[F[Any]]): c.Expr[Data] =
+    testCtor1ArgumentOrder[F, A](Type.Ctor1.of[F])
+  def testCtor2ArgumentOrderImpl[F[_, _], A: c.WeakTypeTag](implicit F: c.WeakTypeTag[F[Any, Any]]): c.Expr[Data] =
+    testCtor2ArgumentOrder[F, A](Type.Ctor2.of[F])
+  def testCtor3ArgumentOrderImpl[F[_, _, _], A: c.WeakTypeTag](implicit
+      F: c.WeakTypeTag[F[Any, Any, Any]]
+  ): c.Expr[Data] =
+    testCtor3ArgumentOrder[F, A](Type.Ctor3.of[F])
+  def testReversed22ArgumentOrderImpl: c.Expr[Data] = testReversed22ArgumentOrder
+  def testQuoteApplyingCtor1OfOwnTypeParameterImpl[F[_]](implicit F: c.WeakTypeTag[F[Any]]): c.Expr[String] =
+    testQuoteApplyingCtor1OfOwnTypeParameter[F](Type.Ctor1.of[F])
   def testCtorK1OfOwnTypeParameterImpl[Alg[_[_]]](implicit Alg: c.WeakTypeTag[Alg[Option]]): c.Expr[String] =
     testCtorK1OfOwnTypeParameter[Alg](Type.CtorK1.of[Alg])
   def testQuoteApplyingCtorK1OfOwnTypeParameterImpl[Alg[_[_]]](implicit
@@ -204,6 +215,12 @@ object TypesFixtures {
 
   def testCtor1OfOwnTypeParameter[F[_]]: String = macro TypesFixtures.testCtor1OfOwnTypeParameterImpl[F]
   def testCtor2OfOwnTypeParameter[F[_, _]]: String = macro TypesFixtures.testCtor2OfOwnTypeParameterImpl[F]
+  def testCtor1ArgumentOrder[F[_], A]: Data = macro TypesFixtures.testCtor1ArgumentOrderImpl[F, A]
+  def testCtor2ArgumentOrder[F[_, _], A]: Data = macro TypesFixtures.testCtor2ArgumentOrderImpl[F, A]
+  def testCtor3ArgumentOrder[F[_, _, _], A]: Data = macro TypesFixtures.testCtor3ArgumentOrderImpl[F, A]
+  def testReversed22ArgumentOrder: Data = macro TypesFixtures.testReversed22ArgumentOrderImpl
+  def testQuoteApplyingCtor1OfOwnTypeParameter[F[_]]: String =
+    macro TypesFixtures.testQuoteApplyingCtor1OfOwnTypeParameterImpl[F]
   def testCtorK1OfOwnTypeParameter[Alg[_[_]]]: String = macro TypesFixtures.testCtorK1OfOwnTypeParameterImpl[Alg]
   def testQuoteApplyingCtorK1OfOwnTypeParameter[Alg[_[_]]]: String =
     macro TypesFixtures.testQuoteApplyingCtorK1OfOwnTypeParameterImpl[Alg]

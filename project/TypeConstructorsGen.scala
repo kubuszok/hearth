@@ -211,8 +211,8 @@ object TypeConstructorsGen {
     sb ++= s"        *\n"
     sb ++= s"        * The Scala-2 workaround for the missing `AnyKind` kind: `$cn` is what lets you build `Type[HKT[...]]`\n"
     sb ++= s"        * and pattern-match a `Type` back into its arguments. Only proper (ground) type parameters are\n"
-    sb ++= s"        * supported; type aliases that reorder/rename params and kind-projector syntax are not (Scala 2\n"
-    sb ++= s"        * limitation).\n"
+    sb ++= s"        * supported. `HKT` can be a type alias or a type lambda (also kind-projector's); `apply`/`unapply` use\n"
+    sb ++= s"        * its own parameter order, and `unapply` never matches if it ignores some parameter.\n"
     sb ++= s"        *\n"
     sb ++= s"        * @see https://scala-hearth.readthedocs.io/en/stable/cross-quotes/\n"
     sb ++= s"        *\n"
@@ -369,6 +369,15 @@ object TypeConstructorsGen {
     }
   }
 
+  /** The `Some(...)` of an unapply result built from `args: List[Any]` of `TypeRepr`s (from `unifyTypeArguments`). */
+  private def unifiedSome3(n: Int): String = {
+    val items = (0 until n).map { i =>
+      val idx = i + 1
+      s"args($i).asInstanceOf[TypeRepr].asType.asInstanceOf[Type[${ArityGen.lower(idx)}]].as_<:??<:[${ArityGen.lower(idx)}, ${ArityGen.upper(idx)}]"
+    }
+    if (n == 1) items.head else items.mkString("(", ", ", ")")
+  }
+
   private def fromUntypedImpl3(n: Int): String = {
     val sb = new StringBuilder
     sb ++= s"        class FromUntypedImpl[${ArityGen.boundsPairs(n)}, HKT[${ArityGen.hktSlots(n)}]](hktRepr: UntypedType) extends Bounded[${boundsAndHkt(n)}] {\n"
@@ -389,6 +398,10 @@ object TypeConstructorsGen {
     sb ++= s"            given quotes: scala.quoted.Quotes = CrossQuotes.ctx\n"
     sb ++= s"            import quotes.reflect.*\n"
     sb ++= s"            val rawRepr = TypeRepr.of[A](using A.asInstanceOf[scala.quoted.Type[A]])\n"
+    // An alias or lambda that does not apply its parameters in order (`[a, b] =>> F[b, a]`) shares its head symbol with
+    // its body, so neither `=:=` on the head nor `baseType` below would read the arguments in the right order.
+    sb ++= s"            if (CrossQuotes.needsUnification(hktRepr))\n"
+    sb ++= s"              return CrossQuotes.unifyTypeArguments(hktRepr, rawRepr).map(args => ${unifiedSome3(n)})\n"
     val matchVars = (0 until n).map(lp).mkString(", ")
     val someArgs = (0 until n).map { i =>
       val idx = i + 1
@@ -437,6 +450,10 @@ object TypeConstructorsGen {
       sb ++= s"          }\n"
     }
 
+    sb ++= s"          private lazy val needsUnification: Boolean = {\n"
+    sb ++= s"            given quotes: scala.quoted.Quotes = CrossQuotes.ctx\n"
+    sb ++= s"            CrossQuotes.needsUnification(quotes.reflect.TypeRepr.of[HKT])\n"
+    sb ++= s"          }\n"
     // Cached head symbol for the unapply fast path (Symbol identity is stable across nested splices of one expansion).
     sb ++= s"          private lazy val fastPathHktSymbol: AnyRef = {\n"
     sb ++= s"            given quotes: scala.quoted.Quotes = CrossQuotes.ctx\n"
@@ -531,6 +548,14 @@ object TypeConstructorsGen {
         s"arg$i.asType.asInstanceOf[Type[${ArityGen.lower(idx)}]].as_<:??<:[${ArityGen.lower(idx)}, ${ArityGen.upper(idx)}]"
       }
       .mkString(", ")
+    // The fast path and the quote pattern read the arguments of an alias or lambda that reorders, repeats, fixes or
+    // ignores its parameters as if it were its body's constructor (a quote pattern also solves an ignored one to `Nothing`).
+    sb ++= s"            if (needsUnification) {\n"
+    sb ++= s"              import quotes.reflect.*\n"
+    sb ++= s"              return CrossQuotes\n"
+    sb ++= s"                .unifyTypeArguments(TypeRepr.of[HKT], TypeRepr.of[A](using A.asInstanceOf[scala.quoted.Type[A]]))\n"
+    sb ++= s"                .map(args => ${unifiedSome3(n)})\n"
+    sb ++= s"            }\n"
     sb ++= s"            {\n"
     sb ++= s"              import quotes.reflect.*\n"
     sb ++= s"              def fastPathIsWildcard(t: TypeRepr): Boolean = t match {\n"
@@ -737,8 +762,8 @@ object TypeConstructorsGen {
     sb ++= s"        *\n"
     sb ++= s"        * The Scala-2 workaround for the missing `AnyKind` kind: `$cn` is what lets you build `Type[HKT[...]]`\n"
     sb ++= s"        * and pattern-match a `Type` back into its arguments. Only proper (ground) type parameters are\n"
-    sb ++= s"        * supported; type aliases that reorder/rename params and kind-projector syntax are not (Scala 2\n"
-    sb ++= s"        * limitation).\n"
+    sb ++= s"        * supported. `HKT` can be a type alias or a type lambda (also kind-projector's); `apply`/`unapply` use\n"
+    sb ++= s"        * its own parameter order, and `unapply` never matches if it ignores some parameter.\n"
     sb ++= s"        *\n"
     sb ++= s"        * @see https://scala-hearth.readthedocs.io/en/stable/cross-quotes/\n"
     sb ++= s"        *\n"

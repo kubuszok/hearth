@@ -1487,7 +1487,7 @@ final class CrossQuotesMacros(val c: blackbox.Context) extends ShowCodePrettySca
         )
         // `typeSymbol` of an alias or a type lambda fixing some arguments (`type L[F[_]] = Alg[F, String]`) is the
         // aliased class, which takes a different number of type parameters. A named alias is spliced as the alias itself
-        // (as the source would name it); a lambda, which has no name, as the type itself. `Any`/`Nothing` are
+        // (as the source would name it); a lambda, which has no name, as a type projection. `Any`/`Nothing` are
         // kind-polymorphic, so they stand for any constructor through their symbol.
         val ttag = c.parse(
           s"""{
@@ -1498,7 +1498,7 @@ final class CrossQuotesMacros(val c: blackbox.Context) extends ShowCodePrettySca
              |  if (sym == $ctx.universe.definitions.AnyClass || sym == $ctx.universe.definitions.NothingClass ||
              |      sym.asType.typeParams.size == hkt.typeParams.size) $ctx.universe.Ident(sym)
              |  else if (alias.isType && alias.asType.isAliasType) $ctx.universe.Ident(alias)
-             |  else $ctx.universe.TypeTree(hkt)
+             |  else CrossQuotes.typeConstructorTree(hkt).asInstanceOf[$ctx.universe.Tree]
              |}""".stripMargin
         )
         _root_.scala.Some(Cache(stub, symbol, ttag))

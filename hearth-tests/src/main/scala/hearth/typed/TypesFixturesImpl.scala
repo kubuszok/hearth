@@ -1049,6 +1049,85 @@ trait TypesFixturesImpl { this: MacroCommons =>
     implicit val StringType: Type[String] = stringType
     Expr(ctor.apply[Int, String].plainPrint)
   }
+
+  /** Applies distinct types to `ctor` and reads the type arguments of `A` back, so their order is observable. */
+  def testCtor1ArgumentOrder[F[_], A: Type](ctor: Type.Ctor1[F]): Expr[Data] = {
+    implicit val IntType: Type[Int] = intType
+    Expr(
+      Data.map(
+        "applied" -> Data(ctor.apply[Int].plainPrint),
+        "unapplied" -> ctor.unapply(Type[A]).fold(Data("<none>"))(a => Data.list(Data(a.plainPrint)))
+      )
+    )
+  }
+  def testCtor2ArgumentOrder[F[_, _], A: Type](ctor: Type.Ctor2[F]): Expr[Data] = {
+    implicit val IntType: Type[Int] = intType
+    implicit val StringType: Type[String] = stringType
+    Expr(
+      Data.map(
+        "applied" -> Data(ctor.apply[Int, String].plainPrint),
+        "unapplied" -> ctor.unapply(Type[A]).fold(Data("<none>")) { case (a, b) =>
+          Data.list(Data(a.plainPrint), Data(b.plainPrint))
+        }
+      )
+    )
+  }
+  def testCtor3ArgumentOrder[F[_, _, _], A: Type](ctor: Type.Ctor3[F]): Expr[Data] = {
+    implicit val IntType: Type[Int] = intType
+    implicit val StringType: Type[String] = stringType
+    implicit val BooleanType: Type[Boolean] = Type.of[Boolean]
+    Expr(
+      Data.map(
+        "applied" -> Data(ctor.apply[Int, String, Boolean].plainPrint),
+        "unapplied" -> ctor.unapply(Type[A]).fold(Data("<none>")) { case (a, b, c) =>
+          Data.list(Data(a.plainPrint), Data(b.plainPrint), Data(c.plainPrint))
+        }
+      )
+    )
+  }
+
+  /** Applies the macro's own type parameter `F` inside `Expr.quote`. */
+  def testQuoteApplyingCtor1OfOwnTypeParameter[F[_]](ctor: Type.Ctor1[F]): Expr[String] = {
+    implicit val FCtor: Type.Ctor1[F] = ctor
+    Expr.quote {
+      val applied: List[F[Int]] = Nil
+      "applied " + applied.size
+    }
+  }
+
+  /** `Type.Ctor22.of` an alias reversing all 22 type arguments, unapplied on the type it stands for. */
+  def testReversed22ArgumentOrder: Expr[Data] = {
+    import hearth.examples.kinds.*
+    val ctor = Type.Ctor22.of[Alias.Reversed22]
+    val reversed = Type.of[Arity22[
+      Distinct22,
+      Distinct21,
+      Distinct20,
+      Distinct19,
+      Distinct18,
+      Distinct17,
+      Distinct16,
+      Distinct15,
+      Distinct14,
+      Distinct13,
+      Distinct12,
+      Distinct11,
+      Unit,
+      Float,
+      Byte,
+      Short,
+      Char,
+      Double,
+      Long,
+      Boolean,
+      String,
+      Int
+    ]]
+    Expr(ctor.unapply(reversed).fold(Data("<none>")) { args =>
+      Data.list(args.productIterator.map(arg => Data(arg.asInstanceOf[??].plainPrint)).toList*)
+    })
+  }
+
   def testCtorK1OfOwnTypeParameter[Alg[_[_]]](ctor: Type.CtorK1[Alg]): Expr[String] =
     Expr(ctor.apply[Option](using Type.Ctor1.of[Option]).plainPrint)
 

@@ -181,8 +181,11 @@ object CrossQuotesMacrosGen {
     sb ++= s"      val unapplyDef = q${tq}\n"
     sb ++= s"      def unapply[$$${ArityGen.paramName(0)}](A: Type[$$${ArityGen.paramName(0)}]): $unapplyReturn = {\n"
     sb ++= s"        val A0 = A.asInstanceOf[$$ctx.WeakTypeTag[$$${ArityGen.paramName(0)}]].tpe\n"
-    sb ++= s"        A0.dealias.widen.baseType(HKT.typeSymbol) match {\n"
     val tpList = (1 to n).map(i => s"tp$i").mkString(", ")
+    // An alias or lambda that does not apply its parameters in order (`Lambda[(a, b) => F[b, a]]`) has its body's
+    // class as `typeSymbol`, so `baseType` below would read the arguments in the body's order.
+    sb ++= s"        if (needsUnification) unified(A0)\n"
+    sb ++= s"        else A0.dealias.widen.baseType(HKT.typeSymbol) match {\n"
     sb ++= s"          case TypeRef(pre, _, _root_.scala.List($tpList)) if prefixMatches(pre) =>\n"
     sb ++= s"            matchResult($tpList)\n"
     // A WILDCARD type argument (`HKT[?]`, e.g. a `SomeFlag[?]` DSL member) makes `baseType` return a
@@ -214,7 +217,21 @@ object CrossQuotesMacrosGen {
     sb ++= s"        else true\n"
     sb ++= s"      }\n"
     sb ++= s"      $tq\n"
-    sb ++= s"      List(matchResultDef, withinBoundsDef, prefixMatchesDef, unapplyDef)\n"
+    sb ++= s"      List(matchResultDef, withinBoundsDef, prefixMatchesDef, unapplyDef) ++ buildUnifiedDefs()\n"
+    sb ++= s"    }\n"
+    sb ++= s"\n"
+    // A separate builder: one with every quasiquote of the unapply exceeds the JVM method size limit for Ctor20+.
+    val tpListU = (1 to n).map(i => s"tp$i").mkString(", ")
+    sb ++= s"    def buildUnifiedDefs(): List[c.Tree] = {\n"
+    sb ++= s"      val needsUnificationDef = q${tq}private lazy val needsUnification: _root_.scala.Boolean = CrossQuotes.needsUnification(HKT)${tq}\n"
+    sb ++= s"      val unifiedDef = q${tq}\n"
+    sb ++= s"      private def unified(A0: $$ctx.Type): $matchResultReturn = CrossQuotes.unifyTypeArguments(HKT, A0) match {\n"
+    sb ++= s"        case _root_.scala.Some(_root_.scala.List($tpListU)) =>\n"
+    sb ++= s"          matchResult(${(1 to n).map(i => s"tp$i.asInstanceOf[$$ctx.Type]").mkString(", ")})\n"
+    sb ++= s"        case _ => _root_.scala.None\n"
+    sb ++= s"      }\n"
+    sb ++= s"      $tq\n"
+    sb ++= s"      List(needsUnificationDef, unifiedDef)\n"
     sb ++= s"    }\n"
     sb ++= s"\n"
 
@@ -326,8 +343,11 @@ object CrossQuotesMacrosGen {
     sb ++= s"      val unapplyDef = q${tq}\n"
     sb ++= s"      def unapply[$$${ArityGen.paramName(0)}](A: Type[$$${ArityGen.paramName(0)}]): $unapplyReturn = {\n"
     sb ++= s"        val A0 = A.asInstanceOf[$$ctx.WeakTypeTag[$$${ArityGen.paramName(0)}]].tpe\n"
-    sb ++= s"        A0.dealias.widen.baseType(HKT.typeSymbol) match {\n"
     val tpList = (1 to n).map(i => s"tp$i").mkString(", ")
+    // An alias or lambda that does not apply its parameters in order (`Lambda[(a, b) => F[b, a]]`) has its body's
+    // class as `typeSymbol`, so `baseType` below would read the arguments in the body's order.
+    sb ++= s"        if (needsUnification) unified(A0)\n"
+    sb ++= s"        else A0.dealias.widen.baseType(HKT.typeSymbol) match {\n"
     sb ++= s"          case TypeRef(pre, _, _root_.scala.List($tpList)) if prefixMatches(pre) =>\n"
     sb ++= s"            matchResult($tpList)\n"
     // A WILDCARD type argument (`HKT[?]`, e.g. a `SomeFlag[?]` DSL member) makes `baseType` return a
@@ -359,7 +379,21 @@ object CrossQuotesMacrosGen {
     sb ++= s"        else true\n"
     sb ++= s"      }\n"
     sb ++= s"      $tq\n"
-    sb ++= s"      List(matchResultDef, withinBoundsDef, prefixMatchesDef, unapplyDef)\n"
+    sb ++= s"      List(matchResultDef, withinBoundsDef, prefixMatchesDef, unapplyDef) ++ buildUnifiedDefs()\n"
+    sb ++= s"    }\n"
+    sb ++= s"\n"
+    // A separate builder: one with every quasiquote of the unapply exceeds the JVM method size limit for Ctor20+.
+    val tpListU = (1 to n).map(i => s"tp$i").mkString(", ")
+    sb ++= s"    def buildUnifiedDefs(): List[c.Tree] = {\n"
+    sb ++= s"      val needsUnificationDef = q${tq}private lazy val needsUnification: _root_.scala.Boolean = CrossQuotes.needsUnification(HKT)${tq}\n"
+    sb ++= s"      val unifiedDef = q${tq}\n"
+    sb ++= s"      private def unified(A0: $$ctx.Type): $matchResultReturn = CrossQuotes.unifyTypeArguments(HKT, A0) match {\n"
+    sb ++= s"        case _root_.scala.Some(_root_.scala.List($tpListU)) =>\n"
+    sb ++= s"          matchResult(${(1 to n).map(i => s"tp$i.asInstanceOf[$$ctx.Type]").mkString(", ")})\n"
+    sb ++= s"        case _ => _root_.scala.None\n"
+    sb ++= s"      }\n"
+    sb ++= s"      $tq\n"
+    sb ++= s"      List(needsUnificationDef, unifiedDef)\n"
     sb ++= s"    }\n"
     sb ++= s"\n"
 

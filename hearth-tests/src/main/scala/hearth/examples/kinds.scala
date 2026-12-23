@@ -29,6 +29,25 @@ trait Arity22[A, B, C, D, E, F, G, H, I, J, K, L, M, N, O, P, Q, R, S, T, U, V]
 // We do not support Type.Ctor23.of[...] and above.
 trait Arity23[A, B, C, D, E, F, G, H, I, J, K, L, M, N, O, P, Q, R, S, T, U, V, W]
 
+/** Type arguments that differ from each other and from the standard types used next to them in Ctor tests, so a type
+  * argument read from the wrong position is caught.
+  */
+final class Distinct11
+final class Distinct12
+final class Distinct13
+final class Distinct14
+final class Distinct15
+final class Distinct16
+final class Distinct17
+final class Distinct18
+final class Distinct19
+final class Distinct20
+final class Distinct21
+final class Distinct22
+
+/** The type argument a test fixes with `setX`, different from every argument applied next to it. */
+final class Fixed
+
 trait HigherKinded1[F[_]]
 
 /** A higher-kinded algebra with an extra, plain type parameter. */
@@ -94,6 +113,12 @@ object Alias {
   type Extra1[A] = Unit
   type FixedFront1[A] = Arity2[Unit, A]
   type FixedBack1[A] = Arity2[A, Unit]
+
+  type Swapped2[A, B] = Arity2[B, A]
+  type Rotated3[A, B, C] = Arity3[C, A, B]
+  type Duplicated1[A] = Arity2[A, A]
+  type Reversed22[A, B, C, D, E, F, G, H, I, J, K, L, M, N, O, P, Q, R, S, T, U, V] =
+    Arity22[V, U, T, S, R, Q, P, O, N, M, L, K, J, I, H, G, F, E, D, C, B, A]
 
   type Renamed2[A, B] = Arity2[A, B]
   type Extra2[A, B] = Arity1[A]

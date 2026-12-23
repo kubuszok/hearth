@@ -2380,6 +2380,79 @@ final class TypesSpec extends MacroSuite {
       }
     }
 
+    group("Type.CtorN apply/unapply keep the type arguments in the order of the constructor's own parameters") {
+      import TypesFixtures.{testCtor1ArgumentOrder, testCtor2ArgumentOrder, testCtor3ArgumentOrder}
+      import examples.kinds.*
+
+      test("an alias swapping its parameters") {
+        testCtor2ArgumentOrder[Alias.Swapped2, Arity2[String, Int]] <==> Data.map(
+          "applied" -> Data("hearth.examples.kinds.Arity2[java.lang.String, scala.Int]"),
+          "unapplied" -> Data.list(Data("scala.Int"), Data("java.lang.String"))
+        )
+        testCtor2ArgumentOrder[Alias.Swapped2, Arity2[Int, String]] <==> Data.map(
+          "applied" -> Data("hearth.examples.kinds.Arity2[java.lang.String, scala.Int]"),
+          "unapplied" -> Data.list(Data("java.lang.String"), Data("scala.Int"))
+        )
+      }
+
+      test("an alias rotating its parameters") {
+        testCtor3ArgumentOrder[Alias.Rotated3, Arity3[Boolean, Int, String]] <==> Data.map(
+          "applied" -> Data("hearth.examples.kinds.Arity3[scala.Boolean, scala.Int, java.lang.String]"),
+          "unapplied" -> Data.list(Data("scala.Int"), Data("java.lang.String"), Data("scala.Boolean"))
+        )
+      }
+
+      test("an alias using its parameter twice matches only when both positions agree") {
+        testCtor1ArgumentOrder[Alias.Duplicated1, Arity2[Long, Long]] <==> Data.map(
+          "applied" -> Data("hearth.examples.kinds.Arity2[scala.Int, scala.Int]"),
+          "unapplied" -> Data.list(Data("scala.Long"))
+        )
+        testCtor1ArgumentOrder[Alias.Duplicated1, Arity2[Int, String]] <==> Data.map(
+          "applied" -> Data("hearth.examples.kinds.Arity2[scala.Int, scala.Int]"),
+          "unapplied" -> Data("<none>")
+        )
+      }
+
+      test("an alias fixing one argument matches only that argument") {
+        testCtor1ArgumentOrder[Alias.FixedFront1, Arity2[Unit, Long]] <==> Data.map(
+          "applied" -> Data("hearth.examples.kinds.Arity2[scala.Unit, scala.Int]"),
+          "unapplied" -> Data.list(Data("scala.Long"))
+        )
+        testCtor1ArgumentOrder[Alias.FixedFront1, Arity2[Int, Long]] <==> Data.map(
+          "applied" -> Data("hearth.examples.kinds.Arity2[scala.Unit, scala.Int]"),
+          "unapplied" -> Data("<none>")
+        )
+      }
+
+      test("an alias ignoring its parameter cannot recover it") {
+        testCtor1ArgumentOrder[Alias.Extra1, Unit] <==> Data.map(
+          "applied" -> Data("scala.Unit"),
+          "unapplied" -> Data("<none>")
+        )
+      }
+
+      test("Expr.quote applying an alias fixing one argument") {
+        TypesFixtures.testQuoteApplyingCtor1OfOwnTypeParameter[Alias.FixedFront1] <==> "applied 0"
+      }
+
+      test("an alias reversing 22 parameters") {
+        TypesFixtures.testReversed22ArgumentOrder <==> Data.list(
+          (Seq(
+            "scala.Int",
+            "java.lang.String",
+            "scala.Boolean",
+            "scala.Long",
+            "scala.Double",
+            "scala.Char",
+            "scala.Short",
+            "scala.Byte",
+            "scala.Float",
+            "scala.Unit"
+          ) ++ (11 to 22).map(i => s"hearth.examples.kinds.Distinct$i")).map(Data(_))*
+        )
+      }
+    }
+
     group("Type.Ctor1.of / Type.CtorK1.of on the macro's own type parameter") {
       import TypesFixtures.{testCtor1OfOwnTypeParameter, testCtor2OfOwnTypeParameter, testCtorK1OfOwnTypeParameter}
 

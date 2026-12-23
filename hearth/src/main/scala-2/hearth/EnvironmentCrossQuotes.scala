@@ -99,6 +99,133 @@ trait EnvironmentCrossQuotesSupport { this: Environments =>
       }
     }
 
+    /** Whether the type arguments of a type matched against the constructor `hkt` cannot be read off the base type of
+      * `hkt`'s class, because `hkt` is a type lambda or an alias that does not apply its parameters in order (`type
+      * Swap[A, B] = Either[B, A]`, `Lambda[a => (a, a)]`, `type Fixed[A] = Either[String, A]`) - then
+      * [[unifyTypeArguments]] has to be used.
+      *
+      * Takes a `Type` of the current macro context ([[ctx]]).
+      *
+      * @since 0.4.8
+      */
+    def needsUnification(hkt: Any): Boolean = {
+      val c = ctx[scala.reflect.macros.blackbox.Context]
+      new CtorUnification[c.type](c).needsUnification(hkt.asInstanceOf[c.Type])
+    }
+
+    /** The type arguments that applied to the constructor `hkt` give a supertype of `tpe` (in the order of `hkt`'s own
+      * parameters), or `None` if there are none, or `hkt` ignores some of its parameters so they cannot be recovered.
+      *
+      * Takes `Type`s of the current macro context ([[ctx]]) and returns them.
+      *
+      * @since 0.4.8
+      */
+    def unifyTypeArguments(hkt: Any, tpe: Any): Option[List[Any]] = {
+      val c = ctx[scala.reflect.macros.blackbox.Context]
+      new CtorUnification[c.type](c).unify(hkt.asInstanceOf[c.Type], tpe.asInstanceOf[c.Type])
+    }
+
+    /** A type tree of the constructor `hkt`, which can be applied to type arguments in generated code.
+      *
+      * A type lambda (`Lambda[a => Either[String, a]]`, `({ type L[a] = Either[String, a] })#L`) is a `PolyType`, and a
+      * `TypeTree` holding one cannot be applied: the compiler types `AppliedTypeTree(TypeTree(polyType), args)` as
+      * `Any[args]`. So it is emitted as a type projection of a refinement declaring the lambda as a type member, which
+      * is what kind-projector itself emits.
+      *
+      * Takes a `Type` of the current macro context ([[ctx]]) and returns its `Tree`.
+      *
+      * @since 0.4.8
+      */
+    def typeConstructorTree(hkt: Any): Any = {
+      val c = ctx[scala.reflect.macros.blackbox.Context]
+      import c.universe.*
+      hkt.asInstanceOf[Type] match {
+        case PolyType(params, result) =>
+          def paramDef(param: Symbol): TypeDef =
+            TypeDef(
+              Modifiers(Flag.PARAM),
+              param.name.toTypeName,
+              param.asType.typeParams.map(paramDef),
+              TypeBoundsTree(EmptyTree, EmptyTree)
+            )
+          def mentionsParam(tpe: Type): Boolean = tpe.exists(part => params.contains(part.typeSymbol))
+          def toTree(tpe: Type): Tree = tpe match {
+            case TypeRef(_, sym, args) if params.contains(sym) =>
+              if (args.isEmpty) Ident(sym.name.toTypeName)
+              else AppliedTypeTree(Ident(sym.name.toTypeName), args.map(toTree))
+            case TypeRef(pre, sym, args) if args.nonEmpty && mentionsParam(tpe) =>
+              AppliedTypeTree(c.internal.gen.mkAttributedRef(pre, sym), args.map(toTree))
+            case other => TypeTree(other)
+          }
+          val name = TypeName(c.freshName("Lambda"))
+          SelectFromTypeTree(
+            CompoundTypeTree(
+              Template(Nil, noSelfType, List(TypeDef(NoMods, name, params.map(paramDef), toTree(result))))
+            ),
+            name
+          )
+        case other => TypeTree(other)
+      }
+    }
+
+    private class CtorUnification[C <: scala.reflect.macros.blackbox.Context](val c: C) {
+      import c.universe.*
+
+      private def holesAndBody(hkt: Type): (List[Symbol], Type) = {
+        val holes = hkt.typeParams
+        (holes, if (holes.isEmpty) hkt else appliedType(hkt, holes.map(_.asType.toType)).dealias)
+      }
+
+      private def isHole(holes: List[Symbol], tpe: Type): Boolean =
+        tpe.typeArgs.isEmpty && holes.contains(tpe.typeSymbol)
+
+      private def containsHole(holes: List[Symbol], tpe: Type): Boolean =
+        tpe.exists(part => holes.contains(part.typeSymbol))
+
+      // Holes can only be read back from positions where they are type arguments of an applied type.
+      private def isSupported(holes: List[Symbol], tpe: Type): Boolean = tpe.dealias match {
+        case t if isHole(holes, t) => true
+        case TypeRef(_, sym, args) => !holes.contains(sym) && args.forall(isSupported(holes, _))
+        case t                     => !containsHole(holes, t)
+      }
+
+      def needsUnification(hkt: Type): Boolean = {
+        val (holes, body) = holesAndBody(hkt)
+        val appliesParametersInOrder =
+          !holes.contains(body.typeSymbol) && body.typeArgs.size == holes.size &&
+            body.typeArgs.zip(holes).forall { case (arg, hole) => isHole(List(hole), arg) }
+        holes.nonEmpty && !appliesParametersInOrder && isSupported(holes, body)
+      }
+
+      def unify(hkt: Type, tpe: Type): Option[List[Any]] = {
+        val (holes, body) = holesAndBody(hkt)
+        val found = scala.collection.mutable.Map.empty[Symbol, Type]
+        def loop(pattern: Type, scrutinee: Type): Boolean = {
+          val p = pattern.dealias
+          val t = scrutinee.dealias.widen
+          if (isHole(holes, p)) found.get(p.typeSymbol) match {
+            case Some(previous) => previous =:= t
+            case None           => found(p.typeSymbol) = t; true
+          }
+          else if (!containsHole(holes, p)) t =:= p
+          else
+            p match {
+              case TypeRef(_, sym, patternArgs) =>
+                val base = if (sym.isClass) t.baseType(sym) else t
+                base.typeSymbol == sym && base.typeArgs.size == patternArgs.size &&
+                patternArgs.zip(base.typeArgs).forall { case (a, b) => loop(a, b) }
+              case _ => false
+            }
+        }
+        val scrutinee = tpe.dealias.widen
+        if (holes.isEmpty || !loop(body, scrutinee) || found.size != holes.size) None
+        else {
+          val args = holes.map(found)
+          if (scrutinee <:< appliedType(hkt, args)) Some(args) else None
+        }
+      }
+    }
+
     private def stripFreeTypesIn(
         ctx: scala.reflect.macros.blackbox.Context
     )(expr: ctx.Expr[Any]): ctx.Expr[Any] = {

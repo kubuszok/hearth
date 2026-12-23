@@ -23,6 +23,132 @@ trait EnvironmentCrossQuotesSupport { this: Environments =>
       untyped.asInstanceOf[q.reflect.TypeRepr].asType
     }
 
+    /** Whether the type arguments of a type matched against the constructor `hkt` cannot be read off the base type of
+      * `hkt`'s class, because `hkt` is a type lambda or an alias that does not apply its parameters in order (`type
+      * Swap[A, B] = Either[B, A]`, `[a] =>> (a, a)`, `Either[String, _]`) - then [[unifyTypeArguments]] has to be used.
+      *
+      * Takes a `TypeRepr` of the current context.
+      *
+      * @since 0.4.8
+      */
+    final def needsUnification(hkt: Any): Boolean = {
+      given q: scala.quoted.Quotes = currentCtx
+      val unification = new CtorUnification(using q)
+      unification.needsUnification(hkt.asInstanceOf[unification.q.reflect.TypeRepr])
+    }
+
+    /** The type arguments that applied to the constructor `hkt` give a supertype of `tpe` (in the order of `hkt`'s own
+      * parameters), or `None` if there are none, or `hkt` ignores some of its parameters so they cannot be recovered.
+      *
+      * Takes `TypeRepr`s of the current context and returns them.
+      *
+      * @since 0.4.8
+      */
+    final def unifyTypeArguments(hkt: Any, tpe: Any): Option[List[Any]] = {
+      given q: scala.quoted.Quotes = currentCtx
+      val unification = new CtorUnification(using q)
+      unification.unify(
+        hkt.asInstanceOf[unification.q.reflect.TypeRepr],
+        tpe.asInstanceOf[unification.q.reflect.TypeRepr]
+      )
+    }
+
+    private class CtorUnification(using val q: scala.quoted.Quotes) {
+      import q.reflect.*
+
+      private def lambdaOf(hkt: TypeRepr): Option[TypeLambda] = hkt match {
+        case lambda: TypeLambda => Some(lambda)
+        case _                  =>
+          hkt.dealias match {
+            case lambda: TypeLambda => Some(lambda)
+            case _                  => None
+          }
+      }
+
+      private def holeIndex(lambda: TypeLambda, tpe: TypeRepr): Option[Int] = tpe match {
+        case ref: ParamRef if ref.binder == lambda => Some(ref.paramNum)
+        case _                                     => None
+      }
+
+      // Unknown shapes are assumed to contain a hole, so they are left to the other unapply paths.
+      private def containsHole(lambda: TypeLambda, tpe: TypeRepr): Boolean = tpe match {
+        case ref: ParamRef                 => ref.binder == lambda
+        case AppliedType(tycon, args)      => containsHole(lambda, tycon) || args.exists(containsHole(lambda, _))
+        case AndType(left, right)          => containsHole(lambda, left) || containsHole(lambda, right)
+        case OrType(left, right)           => containsHole(lambda, left) || containsHole(lambda, right)
+        case TypeBounds(low, high)         => containsHole(lambda, low) || containsHole(lambda, high)
+        case Refinement(parent, _, info)   => containsHole(lambda, parent) || containsHole(lambda, info)
+        case AnnotatedType(underlying, _)  => containsHole(lambda, underlying)
+        case ByNameType(underlying)        => containsHole(lambda, underlying)
+        case _: TypeRef | _: TermRef       => false
+        case _: ThisType | _: ConstantType => false
+        case _                             => true
+      }
+
+      // Holes can only be read back from positions where they are type arguments of an applied type.
+      private def isSupported(lambda: TypeLambda, tpe: TypeRepr): Boolean = tpe.dealias match {
+        case t if holeIndex(lambda, t).isDefined => true
+        case AppliedType(tycon, args)            => !containsHole(lambda, tycon) && args.forall(isSupported(lambda, _))
+        case t                                   => !containsHole(lambda, t)
+      }
+
+      def needsUnification(hkt: TypeRepr): Boolean = lambdaOf(hkt).exists { lambda =>
+        val body = lambda.resType.dealias
+        val appliesParametersInOrder = body match {
+          case AppliedType(tycon, args) =>
+            !containsHole(lambda, tycon) && args.size == lambda.paramNames.size &&
+            args.zipWithIndex.forall { case (arg, idx) => holeIndex(lambda, arg).contains(idx) }
+          case _ => false
+        }
+        !appliesParametersInOrder && isSupported(lambda, body)
+      }
+
+      def unify(hkt: TypeRepr, tpe: TypeRepr): Option[List[Any]] = lambdaOf(hkt).flatMap { lambda =>
+        val found = scala.collection.mutable.Map.empty[Int, TypeRepr]
+        def widened(t: TypeRepr): TypeRepr = {
+          val dealiased = t.dealias
+          if dealiased.isSingleton then dealiased.widen.dealias else dealiased
+        }
+        def loop(pattern: TypeRepr, scrutinee: TypeRepr): Boolean = {
+          val p = pattern.dealias
+          holeIndex(lambda, p) match {
+            case Some(idx) =>
+              found.get(idx) match {
+                case Some(previous) => previous =:= scrutinee
+                case None           => found(idx) = scrutinee; true
+              }
+            case None if !containsHole(lambda, p) => widened(scrutinee) =:= p
+            case None                             =>
+              p match {
+                case AppliedType(tycon, patternArgs) =>
+                  val sym = tycon.typeSymbol
+                  val t = widened(scrutinee)
+                  val base = if sym.isClassDef then t.baseType(sym) else t
+                  base match {
+                    case AppliedType(baseTycon, baseArgs) =>
+                      (if sym.isClassDef then baseTycon.typeSymbol == sym else baseTycon =:= tycon) &&
+                      baseArgs.size == patternArgs.size &&
+                      patternArgs.zip(baseArgs).forall { case (a, b) => loop(a, b) }
+                    case _ => false
+                  }
+                case _ => false
+              }
+          }
+        }
+        val scrutinee = widened(tpe.asInstanceOf[TypeRepr])
+        val arity = lambda.paramNames.size
+        if !loop(lambda.resType, scrutinee) || found.size != arity then None
+        else {
+          val args = List.tabulate(arity)(found)
+          val hasWildcard = args.exists {
+            case TypeBounds(_, _) => true
+            case _                => false
+          }
+          if hasWildcard || scrutinee <:< hkt.appliedTo(args) then Some(args) else None
+        }
+      }
+    }
+
     protected var currentCtx: scala.quoted.Quotes = _
 
     /** The `Quotes` the macro was entered with (the outermost context). Set once by the platform on construction. */

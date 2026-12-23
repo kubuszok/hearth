@@ -12,6 +12,14 @@ final private class TypesFixtures(q: Quotes) extends MacroCommonsScala3(using q)
   def ctor1OfOwnTypeParameter[F[_]: scala.quoted.Type]: Expr[String] = testCtor1OfOwnTypeParameter[F](Type.Ctor1.of[F])
   def ctor2OfOwnTypeParameter[F[_, _]: scala.quoted.Type]: Expr[String] =
     testCtor2OfOwnTypeParameter[F](Type.Ctor2.of[F])
+  def ctor1ArgumentOrder[F[_]: scala.quoted.Type, A: scala.quoted.Type]: Expr[Data] =
+    testCtor1ArgumentOrder[F, A](Type.Ctor1.of[F])
+  def ctor2ArgumentOrder[F[_, _]: scala.quoted.Type, A: scala.quoted.Type]: Expr[Data] =
+    testCtor2ArgumentOrder[F, A](Type.Ctor2.of[F])
+  def quoteApplyingCtor1OfOwnTypeParameter[F[_]: scala.quoted.Type]: Expr[String] =
+    testQuoteApplyingCtor1OfOwnTypeParameter[F](Type.Ctor1.of[F])
+  def ctor3ArgumentOrder[F[_, _, _]: scala.quoted.Type, A: scala.quoted.Type]: Expr[Data] =
+    testCtor3ArgumentOrder[F, A](Type.Ctor3.of[F])
   @scala.annotation.nowarn("msg=unused local definition") // left behind by the plugin's `CtorK1.of` expansion
   def ctorK1OfOwnTypeParameter[Alg[_[_]]: scala.quoted.Type]: Expr[String] =
     testCtorK1OfOwnTypeParameter[Alg](Type.CtorK1.of[Alg])
@@ -284,6 +292,28 @@ object TypesFixtures {
   inline def testCtor2OfOwnTypeParameter[F[_, _]]: String = ${ testCtor2OfOwnTypeParameterImpl[F] }
   private def testCtor2OfOwnTypeParameterImpl[F[_, _]: Type](using q: Quotes): Expr[String] =
     new TypesFixtures(q).ctor2OfOwnTypeParameter[F]
+
+  inline def testCtor1ArgumentOrder[F[_], A]: Data = ${ testCtor1ArgumentOrderImpl[F, A] }
+  private def testCtor1ArgumentOrderImpl[F[_]: Type, A: Type](using q: Quotes): Expr[Data] =
+    new TypesFixtures(q).ctor1ArgumentOrder[F, A]
+
+  inline def testCtor2ArgumentOrder[F[_, _], A]: Data = ${ testCtor2ArgumentOrderImpl[F, A] }
+  private def testCtor2ArgumentOrderImpl[F[_, _]: Type, A: Type](using q: Quotes): Expr[Data] =
+    new TypesFixtures(q).ctor2ArgumentOrder[F, A]
+
+  inline def testCtor3ArgumentOrder[F[_, _, _], A]: Data = ${ testCtor3ArgumentOrderImpl[F, A] }
+  private def testCtor3ArgumentOrderImpl[F[_, _, _]: Type, A: Type](using q: Quotes): Expr[Data] =
+    new TypesFixtures(q).ctor3ArgumentOrder[F, A]
+
+  inline def testQuoteApplyingCtor1OfOwnTypeParameter[F[_]]: String = ${
+    testQuoteApplyingCtor1OfOwnTypeParameterImpl[F]
+  }
+  private def testQuoteApplyingCtor1OfOwnTypeParameterImpl[F[_]: Type](using q: Quotes): Expr[String] =
+    new TypesFixtures(q).quoteApplyingCtor1OfOwnTypeParameter[F]
+
+  inline def testReversed22ArgumentOrder: Data = ${ testReversed22ArgumentOrderImpl }
+  private def testReversed22ArgumentOrderImpl(using q: Quotes): Expr[Data] =
+    new TypesFixtures(q).testReversed22ArgumentOrder
 
   inline def testCtorK1OfOwnTypeParameter[Alg[_[_]]]: String = ${ testCtorK1OfOwnTypeParameterImpl[Alg] }
   private def testCtorK1OfOwnTypeParameterImpl[Alg[_[_]]: Type](using q: Quotes): Expr[String] =
