@@ -73,8 +73,9 @@ final private class MacroAdaptersTreeMap(loggingEnabled: (Option[JFile], Int, In
   import MacroAdaptersTreeMap.*
 
   private def log(message: => String, src: SourcePosition): Unit =
-    if loggingEnabled(src.source.jfile.toScala, src.startLine + 1, src.startColumn + 1) then
-      ctx.reporter.report(new Diagnostic.Info(message, src))
+    if loggingEnabled(src.source.jfile.toScala, src.startLine + 1, src.startColumn + 1) then ctx.reporter.report(
+      new Diagnostic.Info(message, src)
+    )
 
   // Entry points that `generate` already reported problems for.
   private val alreadyReported = scala.collection.mutable.Set.empty[DefDef]
@@ -99,16 +100,16 @@ final private class MacroAdaptersTreeMap(loggingEnabled: (Option[JFile], Int, In
   }
 
   private def isAnnotation(annotation: Tree): Boolean = annotation match {
-    case Apply(fun, _)                                 => isAnnotation(fun)
+    case Apply(fun, _)                                     => isAnnotation(fun)
     case Select(New(tpt), name) if name == nme.CONSTRUCTOR => isAnnotationName(tpt)
-    case New(tpt)                                      => isAnnotationName(tpt)
-    case _                                             => false
+    case New(tpt)                                          => isAnnotationName(tpt)
+    case _                                                 => false
   }
 
   private def isHolder(tree: Tree): Boolean = tree match {
-    case module: ModuleDef                 => module.mods.annotations.exists(isAnnotation)
+    case module: ModuleDef              => module.mods.annotations.exists(isAnnotation)
     case cls: TypeDef if cls.isClassDef => cls.mods.annotations.exists(isAnnotation)
-    case _                                 => false
+    case _                              => false
   }
 
   override def transform(tree: Tree)(using Context): Tree = tree match {
@@ -203,10 +204,10 @@ final private class MacroAdaptersTreeMap(loggingEnabled: (Option[JFile], Int, In
   }
 
   private def ctorName(tparam: TypeDef): Option[String] = holesOf(tparam) match {
-    case Nil                                                  => None
-    case holes if holes.forall(holesOf(_).isEmpty)            => Some(s"Ctor${holes.size}")
+    case Nil                                                                               => None
+    case holes if holes.forall(holesOf(_).isEmpty)                                         => Some(s"Ctor${holes.size}")
     case List(hole) if holesOf(hole).forall(holesOf(_).isEmpty) && holesOf(hole).size == 1 => Some("CtorK1")
-    case _                                                    => Some("")
+    case _                                                                                 => Some("")
   }
 
   private def isRepeated(tpt: Tree): Boolean = tpt match {
@@ -233,7 +234,8 @@ final private class MacroAdaptersTreeMap(loggingEnabled: (Option[JFile], Int, In
           Option.when(dd.tpt.isEmpty)(s"$name needs an explicit result type" -> dd),
           methodTree match {
             case Literal(Constant(_: String)) => None
-            case _ => Some(s"the method name passed to MacroAdapters.forward in $name has to be a string literal" -> methodTree)
+            case _                            =>
+              Some(s"the method name passed to MacroAdapters.forward in $name has to be a string literal" -> methodTree)
           }
         ).flatten ++ vparams.collect {
           case param if isRepeated(param.tpt) =>
@@ -379,7 +381,7 @@ final private class MacroAdaptersTreeMap(loggingEnabled: (Option[JFile], Int, In
   def reportStrayMarkers(tree: Tree): Unit = new UntypedTreeTraverser {
     override def traverse(tree: Tree)(using Context): Unit = tree match {
       case dd: DefDef if alreadyReported.contains(dd) => ()
-      case Marker(_, _) =>
+      case Marker(_, _)                               =>
         error(
           "MacroAdapters.forward[Bundle](\"method\") can only be the body of an inline def in an object, a class or a trait annotated with @MacroAdapters (extension methods are not supported)",
           tree

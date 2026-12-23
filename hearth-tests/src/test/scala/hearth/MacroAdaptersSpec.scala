@@ -21,7 +21,10 @@ final class MacroAdaptersSpec extends MacroSuite {
     }
 
     test("forwards value parameters as Exprs") {
-      valueParameters(AdapterSubject("a"), "subject") <==> "subject: AdapterSubject(a) (hearth.examples.adapters.AdapterSubject)"
+      valueParameters(
+        AdapterSubject("a"),
+        "subject"
+      ) <==> "subject: AdapterSubject(a) (hearth.examples.adapters.AdapterSubject)"
     }
 
     test("forwards implicit/using parameters as ordinary Exprs") {

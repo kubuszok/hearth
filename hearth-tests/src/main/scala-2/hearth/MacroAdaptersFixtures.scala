@@ -7,7 +7,9 @@ import scala.language.experimental.macros
 import scala.reflect.macros.blackbox
 
 // Final, like most bundles: the generated glue creates the bundle instead of extending it.
-final private class MacroAdaptersFixtures(val c: blackbox.Context) extends MacroCommonsScala2 with MacroAdaptersFixturesImpl
+final private class MacroAdaptersFixtures(val c: blackbox.Context)
+    extends MacroCommonsScala2
+    with MacroAdaptersFixturesImpl
 
 @MacroAdapters
 object MacroAdaptersFixtures {
