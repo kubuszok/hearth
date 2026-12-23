@@ -1151,18 +1151,14 @@ final class CrossQuotesMacros(val c: blackbox.Context) extends ShowCodePrettySca
   private def isSubstitutableConstructor(hkt: Type): Boolean =
     !hkt.typeSymbol.isClass || isConstructorLabel(hkt.typeSymbol)
 
-  /** Extracts the HKT (last type arg) from a `Type.CtorN.Bounded[L1, U1, ..., LN, UN, HKT]` type.
-    *
-    * Returns `Some(HKT)` if the type (after dealiasing) matches the pattern, `None` otherwise.
+  /** The constructor of a type constructor evidence: the last type argument of a type extending `Type.Ctor`
+    * (`Type.CtorN.Bounded[L1, U1, ..., HKT]`, `Type.CtorK1[HKT]`, or an evidence defined by the user for another kind).
     */
-  private def extractCtorHKT(tpe: Type): Option[Type] = tpe.dealias match {
-    case TypeRef(_, sym, args) if args.nonEmpty =>
-      if (sym.name.toString == "Bounded" && sym.owner.name.toString.startsWith("Ctor"))
-        Some(args.last)
-      else if (sym.name.toString == "CtorK1")
-        Some(args.last)
-      else None
-    case _ => None
+  private def extractCtorHKT(tpe: Type): Option[Type] = {
+    val dealiased = tpe.dealias
+    if (dealiased.baseClasses.exists(_.fullName == "hearth.typed.TypeConstructors.Ctors.Ctor"))
+      dealiased.typeArgs.lastOption.filter(_.typeParams.nonEmpty)
+    else None
   }
 
   /** Collects implicit vals of type Type[X] from the enclosing method body, where X is a type parameter.

@@ -83,6 +83,7 @@ final private class CrossQuotesStubs(
     val typeOf: Symbol,
     val ctorOf: Map[Symbol, CtorStub],
     val ctorTraits: List[Symbol],
+    val ctorMarker: Symbol,
     val ignore: Symbol
 )
 private object CrossQuotesStubs {
@@ -137,6 +138,7 @@ private object CrossQuotesStubs {
           typeOf = method(typeCrossQuotes, "of"),
           ctorOf = (ctorOf ++ ctorK1Of).filter(_._1.exists),
           ctorTraits = ctorTraits.filter(_.exists),
+          ctorMarker = nested(ctorsTrait, "Ctor"),
           ignore = getPackageClassIfDefined("hearth.fp").info.decl(termName("package")).symbol match {
             case packageObject if packageObject.exists => packageObject.moduleClass.info.decl(termName("ignore")).symbol
             case _                                     => NoSymbol
@@ -426,7 +428,7 @@ final private class CrossQuotesTypedTreeMap(
         val sym = widened.typeSymbol
         // `Type#derivesFrom` got a defaulted parameter in Scala 3.9, so it is not called directly.
         def derivesFromEvidence = widened.classSymbols.exists { cls =>
-          cls.derivesFrom(defn.QuotedTypeClass) || stubs.ctorTraits.exists(cls.derivesFrom)
+          cls.derivesFrom(defn.QuotedTypeClass) || isCtorEvidenceClass(cls)
         }
         (sym.name == typeName("Type") && sym.isOwnedByMacroCommons) || derivesFromEvidence
       }
@@ -464,6 +466,36 @@ final private class CrossQuotesTypedTreeMap(
     )
   }
 
+  // `Type.CtorN`, `Type.CtorK1` and the constructors of other kinds defined by users all extend `Type.Ctor`.
+  private def isCtorEvidenceClass(cls: Symbol)(using Context): Boolean =
+    if stubs.ctorMarker.exists then cls.derivesFrom(stubs.ctorMarker) else stubs.ctorTraits.exists(cls.derivesFrom)
+
+  /** The constructor of a type constructor evidence: by convention the last type argument of its type. */
+  private def ctorOfEvidence(evidence: Type)(using Context): Option[Type] =
+    if !evidence.classSymbols.exists(isCtorEvidenceClass) then None
+    else
+      evidence.dealias match {
+        case AppliedType(_, args) => args.lastOption
+        case _                    => None
+      }
+
+  /** The types of the implicit values in scope that are evidences of the constructor `tpe` - for the kinds that Hearth
+    * has no built-in constructor for, they are the only way to find one, since the type of the evidence to summon is
+    * unknown.
+    */
+  private def ctorEvidenceTypesInScope(tpe: Type)(using Context): List[Type] = {
+    val found = scala.collection.mutable.ListBuffer.empty[Type]
+    var implicits = ctx.implicits
+    while implicits != null do {
+      implicits.refs.foreach { ref =>
+        val evidence = ref.underlyingRef.widen.finalResultType
+        if ctorOfEvidence(evidence).exists(_ =:= tpe) && !found.exists(_ =:= evidence) then found += evidence
+      }
+      implicits = implicits.outerImplicits
+    }
+    found.toList
+  }
+
   /** `given casted$T: scala.quoted.Type[T] = <Hearth evidence of T>`, if there is one in the implicit scope. */
   private def typeTag(commons: Type, tpe: Type, span: Span)(using Context): Option[Tree] = {
     val quotedType = defn.QuotedTypeClass.typeRef.appliedTo(tpe)
@@ -478,26 +510,30 @@ final private class CrossQuotesTypedTreeMap(
       else if hkParams.size == 1 && hkParams.head.paramInfo.hiBound.typeParams.forall(
         _.paramInfo.hiBound.typeParams.isEmpty
       ) then (typeModule.select(typeName("CtorK1")).appliedTo(tpe), true)
-      else (NoType, false)
-    if !evidenceType.exists then None
-    else
-      summonEvidence(evidenceType, span).flatMap { found =>
-        // In a Scala 3-only bundle `Type` is `scala.quoted.Type`, and Staging finds the evidence on its own.
-        if found.tpe <:< quotedType then None
-        else {
-          val value =
-            if isHigherKinded then crossQuotes(commons)
-              .select(termName("untypedToQuotedType"))
-              .appliedTo(found.select(termName("asUntyped")))
-              .cast(quotedType)
-            else found.cast(quotedType)
-          val name = tpe.typeSymbol.name.show.filter(_.isLetterOrDigit)
-          val tag =
-            newSymbol(ctx.owner, termName(s"casted$name$$$counter"), Given | Synthetic, quotedType, coord = span)
-          exemptFromUnusedWarnings(tag)
-          Some(ValDef(tag.asTerm, value))
+      else (NoType, true)
+    val evidence =
+      if !isHigherKinded then summonEvidence(evidenceType, span)
+      else
+        (if evidenceType.exists then summonEvidence(evidenceType, span) else None).orElse {
+          ctorEvidenceTypesInScope(tpe).iterator.flatMap(summonEvidence(_, span)).nextOption()
         }
+    evidence.flatMap { found =>
+      // In a Scala 3-only bundle `Type` is `scala.quoted.Type`, and Staging finds the evidence on its own.
+      if found.tpe <:< quotedType then None
+      else {
+        val value =
+          if isHigherKinded then crossQuotes(commons)
+            .select(termName("untypedToQuotedType"))
+            .appliedTo(found.select(termName("asUntyped")))
+            .cast(quotedType)
+          else found.cast(quotedType)
+        val name = tpe.typeSymbol.name.show.filter(_.isLetterOrDigit)
+        val tag =
+          newSymbol(ctx.owner, termName(s"casted$name$$$counter"), Given | Synthetic, quotedType, coord = span)
+        exemptFromUnusedWarnings(tag)
+        Some(ValDef(tag.asTerm, value))
       }
+    }
   }
 
   private def summonEvidence(evidenceType: Type, span: Span)(using Context): Option[Tree] = {
