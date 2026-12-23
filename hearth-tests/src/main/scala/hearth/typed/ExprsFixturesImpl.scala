@@ -2678,6 +2678,30 @@ trait ExprsFixturesImpl { this: MacroCommons =>
     expr.matchOn(matched, unmatched)
   }
 
+  def testMatchCaseDirectStyleScope[A: Type, B: Type](expr: Expr[A]): Expr[B] = {
+    import MatchCase.unsafe.*
+    import fp.DirectStyle.runSafe
+    val matched = MatchCase.typeMatch[B]("matched")
+    val unmatched: MatchCase[Expr[B]] = fp.DirectStyle.scope[MatchCase] {
+      val a: Expr[A] = runSafe(MatchCase.typeMatch[A]("unmatched"))
+      if (Type[A] <:< Type.of[AnyRef] && Type[B] <:< Type.of[AnyRef]) {
+        Expr.quote(Expr.splice(a).asInstanceOf[B])
+      } else runtimeFail[B]
+    }
+    expr.matchOn(matched, unmatched)
+  }
+
+  /** `runSafe` inside `Expr.splice`, inside `Expr.quote`, inside `DirectStyle.scope`. */
+  def testDirectStyleScopeInsideSplice[A: Type](expr: Expr[A]): Expr[Data] = {
+    import fp.DirectStyle.runSafe
+    val spliced: Option[Expr[String]] = Some(Expr("spliced"))
+    fp.DirectStyle
+      .scope[Option] {
+        Expr.quote(Data(Expr.splice(runSafe(spliced)) + " " + Expr.splice(expr).toString))
+      }
+      .getOrElse(Expr.quote(Data("<none>")))
+  }
+
   def testValDefsDirectStyleAndClose[A: Type, B: Type](expr: Expr[A]): Expr[B] = {
     val valDefs: ValDefs[Expr[B]] = fp.DirectStyle[ValDefs].scoped { runSafe =>
       val a: Expr[A] = runSafe(ValDefs.createDef(expr, "a"))

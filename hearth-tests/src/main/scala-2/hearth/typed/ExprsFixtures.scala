@@ -178,6 +178,10 @@ final private class ExprsFixtures(val c: blackbox.Context) extends MacroCommonsS
   def testValDefBuilderDirectStyleAndCloseImpl[A: c.WeakTypeTag, B: c.WeakTypeTag](expr: c.Expr[A]): c.Expr[B] =
     testValDefBuilderDirectStyleAndClose[A, B](expr)
 
+  def testMatchCaseDirectStyleScopeImpl[A: c.WeakTypeTag, B: c.WeakTypeTag](expr: c.Expr[A]): c.Expr[B] =
+    testMatchCaseDirectStyleScope[A, B](expr)
+  def testDirectStyleScopeInsideSpliceImpl[A: c.WeakTypeTag](expr: c.Expr[A]): c.Expr[Data] =
+    testDirectStyleScopeInsideSplice[A](expr)
   def testLambdaBuilderDirectStyleImpl[A: c.WeakTypeTag](expr: c.Expr[A]): c.Expr[Data] =
     testLambdaBuilderDirectStyle[A](expr)
 
@@ -345,6 +349,8 @@ object ExprsFixtures {
   def testValDefBuilderDirectStyleAndClose[A, B](expr: A): B =
     macro ExprsFixtures.testValDefBuilderDirectStyleAndCloseImpl[A, B]
 
+  def testMatchCaseDirectStyleScope[A, B](expr: A): B = macro ExprsFixtures.testMatchCaseDirectStyleScopeImpl[A, B]
+  def testDirectStyleScopeInsideSplice[A](expr: A): Data = macro ExprsFixtures.testDirectStyleScopeInsideSpliceImpl[A]
   def testLambdaBuilderDirectStyle[A](expr: A): Data = macro ExprsFixtures.testLambdaBuilderDirectStyleImpl[A]
 
   def testBidirectionalCodecs: Data = macro ExprsFixtures.testBidirectionalCodecsImpl
