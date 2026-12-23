@@ -125,12 +125,37 @@ Results on 2026-12-23:
 - the typed-only tests do not compile in the default mode (`Found: (20 : Int) Required: Expr[A]` for the lookalike
   `Expr.quote(Expr.splice(20))`, `Found: Type[Int] Required: String` for the lookalike `Type.of[Int]`).
 
+### Hearth itself and downstream projects in typed mode
+
+To check that the typed mode can replace the default one everywhere, on 2026-12-23:
+
+- Hearth's own library (`hearth`, Scala 3 JVM) was compiled with `typed=true`: `hearth/mimaReportBinaryIssues` passes,
+  `hearthTests` (default mode) passes 2196 tests and `hearthTestsTypedCq` 2198 against it (`MioSpec`'s 50 ms timeout
+  test failed once under a load average of ~40 and passed on rerun, also in the default mode);
+- that build was published locally (`publish-local-for-tests`, `0.4.7-9-ge8a2e230-SNAPSHOT`) and Kindlings, Chimney
+  and pipez (their `master`) were built against it with `-P:hearth.cross-quotes:typed=true` added next to every
+  `hearth-cross-quotes` plugin, and their Scala 3 JVM tests run:
+
+| Project   | Scala 3 | Command                                                   | Result                           |
+|-----------|---------|-----------------------------------------------------------|----------------------------------|
+| Kindlings | 3.8.4   | `test-jvm-3`                                              | 9733 tests, 0 failed             |
+| Chimney   | 3.9.0   | `test` of all JVM modules (as `ci-jvm-3`, no coverage)    | 1688 tests, 0 failed             |
+| pipez     | 3.8.4   | `test-jvm-3`                                              | 64 tests, 0 failed               |
+
+  The only change any of them needed: Chimney's `-Wnonunit-statement` flags one `Expr.splice(expr)` statement
+  (see the caveat below); the run turned that one warning into an info with `-Wconf:msg=unused value of type:i`.
+  These runs also show the one plugin jar (built with 3.3.9) working on Scala 3.8.4.
+
 ## Caveats
 
 - **Transparent inline calls inside `Expr.quote`.** The stub's argument is typed as ordinary code at staging level 0,
   and the typer expands `transparent inline` calls only at level 0, so such a call is expanded while compiling the
   macro, not when the quote is spliced. Non-transparent inline calls are fine (the Inlining phase runs later and
   respects levels). Shared code cannot use `transparent inline` anyway (Scala 2).
+- **`-Wnonunit-statement`.** `Expr.splice(expr)` used as a statement inside `Expr.quote` (with a non-`Unit` type) is
+  reported as "unused value of type A": the typer sees a call of the stub returning `A`, and the lint runs in the
+  typer, before this phase. The default mode does not warn, because the typer sees a native splice, which the lint
+  skips. Writing `val _ = Expr.splice(expr)` avoids it. (Chimney has one such statement.)
 - **Errors.** A missing tag is reported by Staging as "Reference to A within quotes requires a given
   scala.quoted.Type[A]", at the exact position. It could be pre-empted with a message naming Hearth's `Type[A]`.
 - **Mutually recursive template-level implicit `Type`s of abstract types** are not guarded against the lazy-init
