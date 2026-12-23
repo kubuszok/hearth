@@ -1186,3 +1186,19 @@ You can enable logging to see how Cross Quotes transforms your code:
     ```
 
 This will show you the transformation from Cross Quotes syntax to the native Scala 2/3 syntax.
+
+### Experimental: symbol-aware rewriting on Scala 3
+
+By default the Scala 3 plugin rewrites `Expr.quote`/`Expr.splice`/`Type.of`/`Type.CtorN.of` before type checking, so
+it also rewrites unrelated code that only looks like them (e.g. your own `object Expr { def quote ... }`), and it has
+to guess where the `Type[A]` values come from. With
+
+```
+-P:hearth.cross-quotes:typed=true
+```
+
+it instead rewrites only the calls of Hearth's own methods after type checking, and finds `Type[A]` values with a
+regular implicit search (context bounds, implicit parameters, local implicits, `import e.Underlying as U`, ...).
+It is experimental: report anything that compiles without it but not with it. One difference to know about: a
+`transparent inline` method called inside `Expr.quote` is expanded when the macro is compiled, not when the quote is
+spliced (shared code cannot use `transparent inline` anyway, because of Scala 2).
