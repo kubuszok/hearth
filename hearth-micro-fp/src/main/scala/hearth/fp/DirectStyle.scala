@@ -62,6 +62,32 @@ object DirectStyle {
 
   def apply[F[_]](implicit F: DirectStyle[F]): DirectStyle[F] = F
 
+  /** Direct-style block in which [[runSafe]] extracts values of `F[X]`, without naming the `runSafe` function:
+    *
+    * {{{
+    * import hearth.fp.DirectStyle.{runSafe, scope}
+    *
+    * scope[Option] {
+    *   val a = runSafe(Option(1))
+    *   val b = runSafe(Option(2))
+    *   a + b
+    * } // Some(3)
+    * }}}
+    *
+    * Nested scopes may use the same or different `F`s: [[runSafe]] belongs to the innermost scope of its `F`.
+    *
+    * It works the same as [[DirectStyle.scoped]] (with the same stack-safety caveat), and both can be mixed.
+    *
+    * @since 0.4.8
+    */
+  def scope[F[_]]: ScopeBuilder[F] = new ScopeBuilder[F]
+
+  /** Extracts the value of `value` inside the innermost [[scope]] of the same `F`.
+    *
+    * @since 0.4.8
+    */
+  def runSafe[F[_], A](value: => F[A])(implicit scope: DirectStyleScope[F]): A = scope.runSafe(value)
+
   final class RunSafe[F[_]](directStyle: DirectStyle[F]) {
     def apply[A](value: => F[A]): A = directStyle.runUnsafe(this.asOwner)(value)
     private[DirectStyle] def asOwner: ScopeOwner[F] = this.asInstanceOf[ScopeOwner[F]]

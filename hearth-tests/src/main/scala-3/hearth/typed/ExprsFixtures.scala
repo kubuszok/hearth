@@ -474,6 +474,18 @@ object ExprsFixtures {
   private def testValDefBuilderDirectStyleAndCloseImpl[A: Type, B: Type](expr: Expr[A])(using q: Quotes): Expr[B] =
     new ExprsFixtures(q).testValDefBuilderDirectStyleAndClose[A, B](expr)
 
+  inline def testMatchCaseDirectStyleScope[A, B](inline expr: A): B = ${
+    testMatchCaseDirectStyleScopeImpl[A, B]('expr)
+  }
+  private def testMatchCaseDirectStyleScopeImpl[A: Type, B: Type](expr: Expr[A])(using q: Quotes): Expr[B] =
+    new ExprsFixtures(q).testMatchCaseDirectStyleScope[A, B](expr)
+
+  inline def testDirectStyleScopeInsideSplice[A](inline expr: A): Data = ${
+    testDirectStyleScopeInsideSpliceImpl[A]('expr)
+  }
+  private def testDirectStyleScopeInsideSpliceImpl[A: Type](expr: Expr[A])(using q: Quotes): Expr[Data] =
+    new ExprsFixtures(q).testDirectStyleScopeInsideSplice[A](expr)
+
   inline def testLambdaBuilderDirectStyle[A](inline expr: A): Data = ${ testLambdaBuilderDirectStyleImpl[A]('expr) }
   private def testLambdaBuilderDirectStyleImpl[A: Type](expr: Expr[A])(using q: Quotes): Expr[Data] =
     new ExprsFixtures(q).testLambdaBuilderDirectStyle[A](expr)

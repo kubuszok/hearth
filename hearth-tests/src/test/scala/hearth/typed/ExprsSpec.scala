@@ -643,6 +643,18 @@ final class ExprsSpec extends MacroSuite {
         def run = testMatchCaseDirectStyle[Seq[Int], List[Int]](List(1, 2, 3)) ==> List(1, 2, 3)
         run
       }
+
+      test("DirectStyle.scope should allow using direct style with MatchCase in a macro") {
+        import ExprsFixtures.testMatchCaseDirectStyleScope
+
+        @scala.annotation.nowarn // suppress "unreachable code" error
+        def run = testMatchCaseDirectStyleScope[Seq[Int], List[Int]](List(1, 2, 3)) ==> List(1, 2, 3)
+        run
+      }
+
+      test("DirectStyle.scope should extract values used in Expr.splice inside Expr.quote") {
+        ExprsFixtures.testDirectStyleScopeInsideSplice(42) <==> Data("spliced 42")
+      }
     }
 
     group("lazy val holders: ValDefs.use moves the cached lazy vals of a scope to holder objects") {

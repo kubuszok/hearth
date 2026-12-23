@@ -412,6 +412,32 @@ Provides a way to write effectful code in a direct style, similar to using `for`
     // Some(value = "Alice is 30 years old and lives in New York")
     ```
 
+Since 0.4.8 `DirectStyle.scope[F] { ... }` does the same without naming the `runSafe` function: `DirectStyle.runSafe`
+extracts values inside the innermost `scope` of the same `F` (on Scala 3 through a context function, on Scala 2 through
+a macro). Scopes can be nested, with the same or different `F`s, and mixed with `scoped`. `MIO.scope { ... }` is the
+same for `MIO`. Using `runSafe` outside of a matching `scope` is a compile error.
+
+!!! example "Direct style with `scope`"
+
+    ```scala
+    //> using dep com.kubuszok::hearth-micro-fp:{{ hearth_version() }}
+    //> using dep com.lihaoyi::pprint::{{ libraries.pprint }}
+    //> using options -Xsource:3
+    import hearth.fp.DirectStyle.{runSafe, scope}
+    import hearth.fp.instances.*
+
+    val result: Option[String] = scope[Option] {
+      val name: String = runSafe(Some("Alice"))
+      val age: Int = runSafe(Some(30))
+      val inner: Option[Int] = scope[Option](runSafe(Option.empty[Int]))
+
+      s"$name is $age years old, inner: $inner"
+    }
+    pprint.pprintln(result)
+    // expected output:
+    // Some(value = "Alice is 30 years old, inner: None")
+    ```
+
 !!! example "Direct style with error handling"
 
     ```scala
