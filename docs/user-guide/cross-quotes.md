@@ -294,6 +294,57 @@ On Scala 2 the evidence has to be an implicit parameter or an implicit val of an
 `Type.CtorN`). On Scala 3 the typed rewriting (the default) finds it among the implicits in scope; the old rewriting
 (`typed=false`) only recognises `Type.CtorN` and `Type.CtorK1`.
 
+#### User-defined type constructors
+
+For a kind Hearth does not ship (`Alg[_[_], _]`, `Res[_, _[_]]`, `BiAlg[_[_], _[_]]`, `HK[_[_, _]]`, ...) you can define
+a type constructor that works like `Type.CtorN` (since 0.4.8): written once in code shared by Scala 2 and Scala 3, with
+`apply`/`unapply`, created with `of[HKT]`, and used by Cross Quotes when it is in implicit scope. Nothing is generated
+and no compiler flag is needed - the bodies are one line each, with the helpers of `Type.Ctor`:
+
+!!! example "A type constructor of kind `(* -> *, *) -> *`"
+
+    ```scala
+    trait AlgebraCtors { this: MacroCommons =>
+
+      trait CtorK2[HKT[_[_], _]] extends Type.Ctor {
+        final def apply[F[_], A](implicit F: Type.Ctor1[F], A: Type[A]): Type[HKT[F, A]] =
+          Type.Ctor.applyArguments[HKT[F, A]](this)(F.asUntyped, UntypedType.fromTyped[A])
+        final def unapply[X](X: Type[X]): Option[(Type.Ctor1[AnyK1], ??)] =
+          Type.Ctor.unapplyArguments(this, X).map { args =>
+            (Type.Ctor1.fromUntyped[AnyK1](args(0)), UntypedType.toTyped[Any](args(1)).as_??)
+          }
+      }
+      object CtorK2 {
+        def of[HKT[_[_], _]](implicit HKT: Type.Ctor.Of[CtorK2[HKT]]): CtorK2[HKT] = fromUntyped[HKT](HKT.asUntyped)
+        def fromUntyped[HKT[_[_], _]](untyped: UntypedType): CtorK2[HKT] = new CtorK2[HKT] {
+          val asUntyped: UntypedType = untyped
+        }
+      }
+
+      def example[G[_[_], _]](implicit G: CtorK2[G]): Expr[Option[G[Option, Int]]] = {
+        CtorK2.of[Alg].unapply(Type.of[Alg[List, String]]) // Some((Ctor1 of List, String))
+        Expr.quote(Option.empty[G[Option, Int]])           // G is the constructor of the evidence
+      }
+    }
+    ```
+
+The convention: the trait extends `Type.Ctor` and the constructor is its **last type parameter**. Then:
+
+- `Type.Ctor.applyArguments[R](ctor)(args*)` applies the constructor to the untyped arguments (proper types and type
+  constructors, in the order of the constructor's parameters) and fails the expansion with an explanation if their
+  number or kinds do not match;
+- `Type.Ctor.unapplyArguments(ctor, tpe)` reads the arguments back like `Type.CtorN.unapply` does: through subtypes,
+  aliases and lambdas that reorder or fix parameters (`None` if the constructor ignores one);
+- `Type.Ctor.Of[C]` is the untyped constructor of the evidence type `C`. It is created where it is summoned (a macro on
+  Scala 2, the plugin on Scala 3), so `of[HKT]` is an ordinary method. For a type parameter it is the `asUntyped` of
+  the evidence in scope.
+
+Mistakes in the constructor's type are reported while the macro library compiles, e.g.
+`Type.Ctor.Of[Misordered[HigherKinded1, Int]]: the last type argument of Misordered[HigherKinded1, Int] (Int) is not a type
+constructor, while by convention the constructor is the last type argument of a Type.Ctor`. On Scala 3 user-defined
+constructors need the typed rewriting (the default): with `typed=false`, `Type.Ctor.Of` does not compile and evidences
+of other kinds are not recognised in quotes. The helpers do not check the bounds of the constructor's parameters.
+
 ### Expression Quoting and Splicing
 
 #### `Expr.quote`
