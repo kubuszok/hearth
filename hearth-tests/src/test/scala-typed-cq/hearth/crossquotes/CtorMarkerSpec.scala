@@ -7,7 +7,9 @@ final class CtorMarkerSpec extends MacroSuite {
 
   group("Cross-Quotes: implicit values extending Type.Ctor are evidences of their last type argument") {
 
-    test("for a kind without a built-in constructor (F[_[_], _]) in Type.of, Expr.quote, nested quotes, lambdas, anonymous classes") {
+    test(
+      "for a kind without a built-in constructor (F[_[_], _]) in Type.of, Expr.quote, nested quotes, lambdas, anonymous classes"
+    ) {
       CtorMarkerFixtures.testEvidenceOfUnsupportedKind <==> Data.map(
         "Type.of" -> Data(
           "scala.Option[hearth.examples.kinds.HigherKindedWithExtra[scala.Option, java.lang.String]]"

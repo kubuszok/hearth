@@ -17,5 +17,6 @@ object CtorMarkerFixtures {
 
   def testEvidenceOfUnsupportedKind: Data = macro CtorMarkerFixtures.testEvidenceOfUnsupportedKindImpl
 
-  def testEvidenceOfOtherTypeForSupportedKind: Data = macro CtorMarkerFixtures.testEvidenceOfOtherTypeForSupportedKindImpl
+  def testEvidenceOfOtherTypeForSupportedKind: Data =
+    macro CtorMarkerFixtures.testEvidenceOfOtherTypeForSupportedKindImpl
 }
