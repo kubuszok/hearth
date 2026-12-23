@@ -36,7 +36,8 @@ final class CrossQuotesPlugin extends StandardPlugin {
 
   override def init(options: List[String]): List[PluginPhase] = {
     val loggingEnabled = CrossQuotesSettings.parseLoggingSettingsForScala3(options)
-    List(new CrossQuotesPhase(loggingEnabled))
+    if CrossQuotesSettings.parseTypedSettingForScala3(options) then List(new CrossQuotesTypedPhase(loggingEnabled))
+    else List(new CrossQuotesPhase(loggingEnabled))
   }
 }
 
