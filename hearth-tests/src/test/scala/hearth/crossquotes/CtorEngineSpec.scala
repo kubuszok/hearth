@@ -38,6 +38,19 @@ final class CtorEngineSpec extends MacroSuite {
     }
   }
 
+  group("CtorEngine") {
+
+    test("reads the number of type parameters of any type constructor") {
+      CtorEngineFixtures.testTypeConstructorArity <==> Data.map(
+        "class" -> Data(2),
+        "alias" -> Data(2),
+        "alias fixing a parameter" -> Data(1),
+        "higher-kinded class" -> Data(1),
+        "proper type" -> Data(0)
+      )
+    }
+  }
+
   group("Type.decompose1") {
 
     test("gives a constructor usable to summon a type class of it and inside Expr.quote") {
