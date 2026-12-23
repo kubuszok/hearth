@@ -6,7 +6,7 @@ package fp
   * @since 0.4.8
   */
 @scala.annotation.implicitNotFound(
-  "runSafe(...) can only be used inside DirectStyle.scope[F] { ... } (or MIO.scope { ... }) with the same F, found none for ${F}"
+  "runSafe(...), and any method taking an implicit DirectStyleScope[F], can only be used inside DirectStyle.scope[F] { ... } (or MIO.scope { ... }) with the same F, found none for ${F}"
 )
 final class DirectStyleScope[-F[_]](runSafe: DirectStyle.RunSafe[F]) {
 

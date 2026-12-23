@@ -7,6 +7,7 @@ import hearth.fp.effect.*
 final class DirectStyleScopeSpec extends Suite {
 
   type E[A] = Either[String, A]
+  type OptionScope = DirectStyleScope[Option]
 
   final case class Point(x: Int, y: Int)
 
@@ -102,6 +103,15 @@ final class DirectStyleScopeSpec extends Suite {
       } ==> Some(6)
     }
 
+    test("helper methods take the scope through a type alias or by name") {
+      def viaAlias(o: Option[Int])(implicit scope: OptionScope): Int = runSafe(o)
+      def byName(o: Option[Int])(implicit scope: => DirectStyleScope[Option]): Int = scope.run(o)
+
+      scope[Option](viaAlias(Option(1)) + byName(Option(2))) ==> Some(3)
+      scope[Option](viaAlias(None)) ==> None
+      scope[Option](byName(None)) ==> None
+    }
+
     test("mixes with DirectStyle.scoped in both directions") {
       DirectStyle[Option].scoped { outer =>
         outer(Option(1)) + scope[Option](runSafe(Option(2))).getOrElse(0)
@@ -109,6 +119,11 @@ final class DirectStyleScopeSpec extends Suite {
       scope[Option] {
         DirectStyle[Option].scoped(inner => inner(Option(1)) + runSafe(Option(2))).getOrElse(0)
       } ==> Some(3)
+    }
+
+    test("MIO.Scope is the implicit parameter of MIO helpers") {
+      def sum(a: MIO[Int], b: MIO[Int])(implicit scope: MIO.Scope): Int = runSafe(a) + runSafe(b)
+      MIO.scope(sum(MIO.pure(1), MIO.pure(2))).unsafe.runSync._2 ==> Right(3)
     }
 
     test("MIO.scope keeps logs and errors") {

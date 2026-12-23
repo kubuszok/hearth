@@ -452,6 +452,13 @@ object MIO {
     */
   def scope: fp.ScopeBuilder[MIO] = DirectStyle.scope[MIO]
 
+  /** The implicit parameter of a helper that uses [[hearth.fp.DirectStyle.runSafe]] on `MIO` values when called inside
+    * [[MIO.scope]]: `def helper(implicit scope: MIO.Scope): Int = runSafe(mio)`.
+    *
+    * @since 0.4.8
+    */
+  type Scope = fp.DirectStyleScope[MIO]
+
   /** Whether each Log.scoped should also benchmark the scope duration. */
   var benchmarkScopes: Boolean = false
 
