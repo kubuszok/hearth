@@ -32,8 +32,9 @@ trait MIOIntegrations { this: MacroTypedCommons =>
       *
       * A `StackOverflowError` thrown during the run (e.g. by a very deep recursive derivation) fails the expansion with
       * a compilation error instead of crashing the compiler. `renderFailure` receives an empty log (the logs are lost
-      * with the overflowed stack) and a `StackOverflowError` whose message names the macro and suggests increasing the
-      * stack size (`-Xss`); the original error is its cause.
+      * with the overflowed stack) and a `StackOverflowError` whose message names the macro, says that this is a
+      * limitation of the Scala compiler, and suggests a larger stack for the compiler's JVM (`-Xss8m`, per build tool
+      * in the FAQ); the original error is its cause.
       *
       * @see
       *   [[Environment.withMioTimeout]] for the single, global timeout this installs
@@ -90,10 +91,11 @@ trait MIOIntegrations { this: MacroTypedCommons =>
           // Fatal, so MIO does not turn it into a failure, and the run's state (with the logs) is gone with the stack.
           case overflow: StackOverflowError =>
             val explained = new StackOverflowError(
-              s"Macro '$macroName' failed with a StackOverflowError: the derivation recursed deeper than the stack " +
-                "of the compiler's thread allows. Increase the stack size of the JVM running the compiler, e.g. with " +
-                "-Xss64m (sbt: add -Xss64m to .jvmopts or SBT_OPTS). Logs are not available, they were lost together " +
-                "with the overflowed stack."
+              s"Macro '$macroName' failed with a StackOverflowError: recursion during the macro expansion exhausted " +
+                "the stack of the compiler's thread. This is a limitation of the Scala compiler, usually solved by a " +
+                "larger stack for the JVM running the compiler, e.g. -Xss8m, see " +
+                "https://scala-hearth.readthedocs.io/en/stable/faq/#how-to-fix-a-macro-failing-with-stackoverflowerror " +
+                "(logs are not available, they were lost with the stack)."
             )
             explained.initCause(overflow)
             val msg = renderFailure("", fp.data.NonEmptyVector.one[Throwable](explained))

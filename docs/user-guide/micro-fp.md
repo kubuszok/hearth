@@ -1528,7 +1528,8 @@ collected so far (and the flame graph, if [benchmarking](#benchmarking-scopes-an
 Raise it for macros that legitimately do a lot of work: `mio.runToExprOrFail("MyMacro", timeout = 10.seconds)(...)`.
 A `StackOverflowError` thrown during the run (e.g. by a very deep recursive derivation) also fails the expansion with an
 error instead of crashing the compiler: `renderFailure` gets an empty log (the logs are lost with the overflowed stack)
-and a `StackOverflowError` whose message names the macro and suggests a larger stack (e.g. `-Xss64m` in `.jvmopts`).
+and a `StackOverflowError` whose message names the macro and suggests a larger stack for the compiler's JVM
+(`-Xss8m`, see [the FAQ](faq.md#how-to-fix-a-macro-failing-with-stackoverflowerror) for each build tool).
 (Before Hearth 0.4.8 the error crashed the compiler, so libraries had to catch it themselves.)
 `runToExprOrFail` should be called only once, at the top of the macro expansion - to use a value of another `MIO`
 inside the program, `flatMap` it (or use [`DirectStyle`](#directstyle)) instead of running it separately. Calling it
