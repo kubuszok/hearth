@@ -9,7 +9,13 @@ import scala.language.experimental.macros
   *
   * @since 0.4.8
   */
-final class DirectStyleScope[F[_]](val runSafe: DirectStyle.RunSafe[F])
+final class DirectStyleScope[-F[_]](runSafe: DirectStyle.RunSafe[F]) {
+
+  /** Extracts `value` - `F` is contravariant, so a scope of `Option` also extracts a `Some[A]`, whose `F` is inferred
+    * as `Some`.
+    */
+  def run[A](value: => F[A]): A = runSafe(value)
+}
 object DirectStyleScope {
 
   /** Fills in the `DirectStyleScope` while `scope[F] { ... }`'s body is typechecked, before the macro replaces it.
@@ -35,11 +41,11 @@ final class ScopeBuilder[F[_]] {
 }
 
 /** Scala 2 has no context functions, so `body` is typechecked with `DirectStyleScope.notInScope` filling in every
-  * `DirectStyleScope[F]` that [[DirectStyle.runSafe]] needs. This macro replaces those of its own `F` with the `DirectStyleScope` of a
-  * `DirectStyle.scoped` block, and moves `body` into that block. Scopes nested in `body` are expanded first, so they have
-  * already replaced theirs: the remaining ones belong to this scope.
+  * `DirectStyleScope[F]` that [[DirectStyle.runSafe]] needs. This macro replaces those of its own `F` with the
+  * `DirectStyleScope` of a `DirectStyle.scoped` block, and moves `body` into that block. Scopes nested in `body` are
+  * expanded first, so they have already replaced theirs: the remaining ones belong to this scope.
   */
-private[fp] final class ScopeBuilderMacros(val c: scala.reflect.macros.blackbox.Context) {
+final private[fp] class ScopeBuilderMacros(val c: scala.reflect.macros.blackbox.Context) {
   import c.universe.*
 
   def applyImpl[F[_], A](body: c.Tree)(F: c.Tree)(implicit
@@ -48,11 +54,12 @@ private[fp] final class ScopeBuilderMacros(val c: scala.reflect.macros.blackbox.
   ): c.Tree = {
     val fCtor = FTag.tpe.typeConstructor
     val notInScope = typeOf[DirectStyleScope.type].member(TermName("notInScope"))
-    def isThisScopes(tree: Tree): Boolean = tree match {
-      case TypeApply(fun, List(f)) if fun.symbol == notInScope =>
-        appliedType(f.tpe, typeOf[Any]) =:= appliedType(fCtor, typeOf[Any])
-      case _ => false
-    }
+    val runSafe = typeOf[DirectStyle.type].member(TermName("runSafe"))
+    // `DirectStyleScope` is contravariant, so the fallback is inferred as `notInScope[Any]`: the `F` that the value was
+    // extracted from is `runSafe`'s own type argument. `runSafe(Some(a))` infers it as `Some`, which a scope of `Option`
+    // serves.
+    def isThisScopes(runSafeF: Type): Boolean =
+      appliedType(runSafeF, typeOf[Any]) <:< appliedType(fCtor, typeOf[Any])
 
     // Typechecked first with a placeholder body, so that the scope value and the closure have symbols to refer to.
     val scopeName = TermName(c.freshName("scope"))
@@ -73,11 +80,14 @@ private[fp] final class ScopeBuilderMacros(val c: scala.reflect.macros.blackbox.
 
     var replaced = 0
     val withScope = new Transformer {
-      override def transform(tree: Tree): Tree =
-        if (isThisScopes(tree)) {
+      override def transform(tree: Tree): Tree = tree match {
+        case Apply(call @ Apply(TypeApply(fun, List(f, _)), _), List(fallback @ TypeApply(fallbackFun, _)))
+            if fun.symbol == runSafe && fallbackFun.symbol == notInScope && isThisScopes(f.tpe) =>
           replaced += 1
-          c.internal.setType(Ident(scopeSymbol), scopeSymbol.info)
-        } else super.transform(tree)
+          val scope = c.internal.setPos(c.internal.setType(Ident(scopeSymbol), scopeSymbol.info), fallback.pos)
+          treeCopy.Apply(tree, transform(call), List(scope))
+        case _ => super.transform(tree)
+      }
     }.transform(body)
     val ownedByClosure = c.internal.changeOwner(withScope, c.internal.enclosingOwner, closureSymbol)
 
@@ -86,7 +96,7 @@ private[fp] final class ScopeBuilderMacros(val c: scala.reflect.macros.blackbox.
         // A scope whose body only nests other scopes does not use its own value, which `-Wunused` would report.
         case Block(List(scope: ValDef), _) if scope.symbol == scopeSymbol =>
           if (replaced == 0) ownedByClosure else treeCopy.Block(tree, List(scope), ownedByClosure)
-        case _                                                         => super.transform(tree)
+        case _ => super.transform(tree)
       }
     }.transform(skeleton)
   }
