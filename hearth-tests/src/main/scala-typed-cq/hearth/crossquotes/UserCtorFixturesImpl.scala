@@ -88,8 +88,8 @@ trait UserCtorFixturesImpl { this: MacroCommons =>
       new CtorVariant[HKT] { val asUntyped: UntypedType = HKT.asUntyped }
   }
 
-  private implicit val OptionCtor: Type.Ctor1[Option] = Type.Ctor1.of[Option]
-  private implicit val ListCtor: Type.Ctor1[List] = Type.Ctor1.of[List]
+  implicit private val OptionCtor: Type.Ctor1[Option] = Type.Ctor1.of[Option]
+  implicit private val ListCtor: Type.Ctor1[List] = Type.Ctor1.of[List]
 
   private def printed(tpe: ??): Data = Data(tpe.plainPrint)
   private def printedCtor1(ctor: Type.Ctor1[AnyK1]): Data = {

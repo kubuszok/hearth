@@ -70,7 +70,9 @@ final class UserCtorSpec extends MacroSuite {
 
     test("as implicit evidences in Type.of, Expr.quote, nested quotes, lambdas, anonymous classes and of[G]") {
       UserCtorFixtures.testUserCtorsInQuotes <==> Data.map(
-        "Type.of" -> Data(s"scala.util.Either[$Alg[scala.Option, scala.Int], hearth.examples.userctors.BiAlg[scala.Some, scala.Option]]"),
+        "Type.of" -> Data(
+          s"scala.util.Either[$Alg[scala.Option, scala.Int], hearth.examples.userctors.BiAlg[scala.Some, scala.Option]]"
+        ),
         "of a type parameter" -> Data(s"$Alg[$List, scala.Int]"),
         "Expr.quote" -> Data(true),
         "lambda" -> Data(true),
