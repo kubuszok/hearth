@@ -83,6 +83,8 @@ single Scala version needs neither the adapters nor the Cross Quotes plugin (see
         // set to true OR file1.scala|file2.scala|... (not commas: the compiler splits settings on commas)
         // to debug cross-quotes generation on Scala 3
         "-P:hearth.cross-quotes:logging=false"
+        // since 0.4.8 Scala 3 rewrites cross-quotes after type checking; if your macro needs
+        // the old rewriting, add "-P:hearth.cross-quotes:typed=false" (and report an issue)
       )
       case Some((2, 13)) => Seq(
         // set to true OR file1.scala|file2.scala|... (not commas: the compiler splits settings on commas)

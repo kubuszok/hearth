@@ -1,15 +1,16 @@
 # Typed (symbol-aware) Cross-Quotes on Scala 3
 
-An **experimental, opt-in** mode of the Scala 3 Cross-Quotes compiler plugin, enabled with
-`-P:hearth.cross-quotes:typed=true`. Without the option the plugin behaves exactly as before.
+The **default** mode of the Scala 3 Cross-Quotes compiler plugin since 0.4.8 (it was introduced as an opt-in with
+`typed=true`). The old pre-typer phase (`CrossQuotesPhase`) stays as a fallback, selected with
+`-P:hearth.cross-quotes:typed=false`, for users whose macros the typed mode cannot compile yet.
 
 It is implemented in `hearth-cross-quotes/src/main/scala-3/hearth/cq/CrossQuotesTypedPhase.scala`; the option is parsed
-by `CrossQuotesSettings.parseTypedSettingForScala3`, and `CrossQuotesPlugin.init` registers either the old phase or the
-new one, never both.
+by `CrossQuotesSettings.parseTypedSettingForScala3` (`true` unless `typed=false` is passed; `typed`/`typed=true` are
+accepted), and `CrossQuotesPlugin.init` registers either the typed phase or the old one, never both.
 
 ## Why
 
-The default Scala 3 plugin (`CrossQuotesPhase`) runs between the parser and the typer, so it can only look at
+The old Scala 3 plugin phase (`CrossQuotesPhase`, now the `typed=false` fallback) runs between the parser and the typer, so it can only look at
 syntax:
 
 - it rewrites everything that *looks like* `Expr.quote`, `Expr.splice`, `Type.of`, `Type.CtorN.of`, e.g. a local
@@ -95,25 +96,31 @@ Compiler internals are not binary compatible across these versions, so:
 - `TypeRef(prefix, sym)`/`TermRef(prefix, sym)` are not called (they fail with `Names$Designator` on later
   compilers) - `prefix.select(sym)` is used instead.
 
-Any new compiler API used by the phase has to be checked on the Next-LTS and Next tiers (`quick-test-typed-cq-next-lts`,
-`quick-test-typed-cq-next`), which run the jar built at the LTS version.
+Any new compiler API used by the phase has to be checked on the Next-LTS and Next tiers (`quick-test-next-lts`,
+`quick-test-next`), which run the jar built at the LTS version.
 
 ## Tests
 
-`hearth-tests` has three more rows that compile and run the whole suite with `typed=true`:
+Every Scala 3 row of the build (the library itself, `hearth-tests` on all platforms and tiers, the sandwich tests)
+uses the typed mode, because it is the default. Two more rows keep the old phase tested, compiling and running the
+whole `hearth-tests` suite with `typed=false`:
 
-| Row                         | Scala  | Aliases                                                           |
-|-----------------------------|--------|-------------------------------------------------------------------|
-| `hearthTestsTypedCq`        | 3.3.9  | `quick-clean-typed-cq ; quick-test-typed-cq`                      |
-| `hearthTestsTypedCqNextLts` | 3.9.0  | `quick-clean-typed-cq-next-lts ; quick-test-typed-cq-next-lts`    |
-| `hearthTestsTypedCqNext`    | 3.10.x | `quick-clean-typed-cq-next ; quick-test-typed-cq-next`            |
+| Row                           | Scala  | Aliases                                                            |
+|-------------------------------|--------|--------------------------------------------------------------------|
+| `hearthTestsUntypedCq`        | 3.3.9  | `quick-clean-untyped-cq ; quick-test-untyped-cq` (also run by `ci-jvm-3`) |
+| `hearthTestsUntypedCqNextLts` | 3.9.0  | `quick-clean-untyped-cq-next-lts ; quick-test-untyped-cq-next-lts` |
 
-They also compile `src/*/scala-typed-cq-3/` (tests that only the typed mode can pass: lookalike `Expr.quote`,
-`Expr.splice` and `Type.of` in a macro bundle and outside of macro code) and `src/test/scalajvm/`, so that
-`hearthTestsTypedCq` runs every test of the LTS JVM row. The library itself (`hearth`) is still compiled in the
-default mode.
+They compile `src/test/scalajvm/` too, so they run every test of the LTS JVM row, but not `src/*/scala-typed-cq-3/`:
+tests that only the typed mode can pass (lookalike `Expr.quote`, `Expr.splice` and `Type.of` in a macro bundle and
+outside of macro code), which every other Scala 3 row compiles.
 
-Results on 2026-12-23:
+There is no untyped row for the Next tier (3.10): the default Next row cannot compile `ExprsSpec` on 3.10
+("Recursion limit exceeded", a 3.10 limit unrelated to Cross-Quotes) and is not run by CI, the old phase works before
+the typer and so depends on fewer compiler internals than the typed one, and the Next-LTS untyped row already runs the
+LTS-built jar on a later compiler.
+
+Results of the opt-in phase, before it became the default (the rows were then called `hearthTestsTypedCq*`), on
+2026-12-23:
 
 - `hearthTestsTypedCq` (3.3.9): 2198 tests passed - the 2196 tests of `hearthTests` plus the 2 typed-only ones.
   The default-mode `hearthTests` still passes (2196);
@@ -164,6 +171,26 @@ To check that the typed mode can replace the default one everywhere, on 2026-12-
 - `Type.CtorN[F]` evidence is searched with `Nothing`/`Any` bounds; an `UpperBounded`/`Bounded` evidence of `F` is
   not found (the old plugin did not recognize it either).
 
+### Results with the typed mode as the default
+
+On 2026-12-23, with the library itself (`hearth` on JVM, JS and Native) compiled in the typed mode:
+
+| Row                           | Scala   | Mode      | Result                                                        |
+|-------------------------------|---------|-----------|---------------------------------------------------------------|
+| `hearthTests`                 | 3.3.9   | typed     | 2214 passed (incl. the 2 typed-only tests)                    |
+| `hearthTestsUntypedCq`        | 3.3.9   | untyped   | 2212 passed (the same tests without the 2 typed-only ones)    |
+| `hearthTests2`                | 2.13.16 | -         | 1969 passed                                                   |
+| `hearthSandwichTests` / `2`   | 3.3.9 / 2.13.16 | typed / - | 9 / 10 passed                                                 |
+| `hearthTestsNextLts`          | 3.9.0   | typed     | 1766 passed (this row does not compile `src/test/scalajvm/`)  |
+| `hearthTestsUntypedCqNextLts` | 3.9.0   | untyped   | 2308 passed                                                   |
+| `hearthTests2NextLts`         | 2.13.18 | -         | 1492 passed                                                   |
+| `hearthSandwichTestsNextLts`  | 3.9.0   | typed     | 9 passed                                                      |
+
+`hearth/mimaReportBinaryIssues` (and `hearth2`, `hearthMicroFp`, `hearthBetterPrinters`) passes, and the JS and
+Native test sources of `hearth-tests` compile. The timing tests `MioSpec` (50 ms timeout) and
+`DirectStyleExecutorSpec` (thread reuse) failed once each under a load average of ~24, unrelated to Cross-Quotes; the
+final `quick-clean ; quick-test ; quick-test-untyped-cq` passed without failures.
+
 ## Binary compatibility
 
 Nothing in the published library changes: no file of `hearth`, `hearth-micro-fp`, `hearth-better-printers` or
@@ -171,13 +198,12 @@ Nothing in the published library changes: no file of `hearth`, `hearth-micro-fp`
 it emits call existing public members (`CrossQuotes.ctx`, `CrossQuotes.nestedCtx`,
 `CrossQuotes.untypedToQuotedType`, `Type.CtorN.Bounded.Impl`, `Type.CtorK1.Impl`, `hearth.fp.ignore`), and the code it
 generates is the same kind of code the default mode generates. `hearth-cross-quotes` itself is not checked by MiMa
-(it is a compiler plugin). So the typed mode can ship in 0.4.x as an opt-in.
+(it is a compiler plugin). So the typed mode could ship in 0.4.x, first as an opt-in and then as the default.
 
 ## What remains
 
-- Compile Hearth's own library with `typed=true` (its `std` extensions use Cross-Quotes too) and run MiMa on it.
-- Make the typed mode the default once downstream projects (Kindlings, Chimney, pipez) pass with it; then the
-  pre-typer phase and its syntactic guessing can go.
+- Remove the pre-typer phase and its syntactic guessing (`typed=false`, the untyped test rows) once users have had a
+  release or two to report problems with the typed mode.
 - User-defined type constructors (`Type.CtorK2`, ...): with matching by symbol, a constructor could be recognized
   by subtype (a stub annotated or inherited from a Hearth trait) instead of by name, and its `Impl` built the same way
   as `Type.CtorN.Bounded.Impl` here; the evidence search would need a generic "HK evidence to

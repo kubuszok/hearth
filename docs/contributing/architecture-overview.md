@@ -245,6 +245,10 @@ Expr.quote {
 
 This allows us to keep even more code shared.
 
+On Scala 3 the plugin rewrites these calls after the typer, by symbol (the default since 0.4.8, see
+[Typed Cross-Quotes on Scala 3](typed-cross-quotes-on-scala-3.md)); the old rewriting before the typer remains
+available with `-P:hearth.cross-quotes:typed=false`.
+
 ## FP module
 
 While not strictly required for writing macros it is very convenient to:

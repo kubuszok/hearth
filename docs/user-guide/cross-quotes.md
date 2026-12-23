@@ -26,6 +26,12 @@ Cross Quotes is a library that provides a unified way to write quoted expression
     //> using plugin com.kubuszok::hearth-cross-quotes::{{ hearth_version() }}
     ```
 
+!!! info "Since 0.4.8 the Scala 3 plugin rewrites Cross Quotes after type checking, by symbol"
+
+    It rewrites only calls of Hearth's own methods and finds the `Type`s that quotes need with an implicit search.
+    `-P:hearth.cross-quotes:typed=false` switches back to the old rewriting - see
+    [How the Scala 3 plugin rewrites Cross Quotes](#how-the-scala-3-plugin-rewrites-cross-quotes).
+
 !!! tip "Using a coding agent?"
 
     Install the `hearth` agent skills, so that the agent knows Hearth's API and pitfalls. In Claude Code:
@@ -59,7 +65,9 @@ This means that code using metaprogramming features cannot be shared between Sca
 Cross Quotes provides a unified API that gets transformed into the appropriate native syntax for each Scala version:
 
 - **Scala 2**: Uses a macro to transform Cross Quotes syntax into native **quasiquotes**
-- **Scala 3**: Uses a compiler plugin to transform Cross Quotes syntax into native **quotes**
+- **Scala 3**: Uses a compiler plugin to transform Cross Quotes syntax into native **quotes** (after type checking,
+  only the calls of Hearth's own methods - see
+  [How the Scala 3 plugin rewrites Cross Quotes](#how-the-scala-3-plugin-rewrites-cross-quotes))
 
 Additionally, under the hood, it passes around and sets some local copy of `blackbox.Context`/`scala.quoted.Quotes`,
 that makes the whole process possible.
@@ -956,23 +964,26 @@ Since Cross-Quotes rewrites some code into the native macro representations of e
 
     Scala 3's `Type.of[A]` and `'{ ... }: Expr[A]` do not have the same WeakTypeTag resolution issues as Scala 2.
 
-    However, they require that each such implicit is defined as an `implicit val`/parameterless `given`. If obtaining such
-    `Type` would involve any sort of implicit resolution, it would be ignored.
+    However, native quotes require that each such implicit is a `scala.quoted.Type`. Since 0.4.8 the plugin finds
+    Hearth's `Type[A]` for each abstract type used in a quote with a regular implicit search, so any implicit that
+    summoning `Type[A]` would find works (see [How the Scala 3 plugin rewrites Cross Quotes](#how-the-scala-3-plugin-rewrites-cross-quotes)).
 
-    For that reason Cross-Quotes uses a best-effort approach to detect such cases and create local `given`s to store resolved values.
-    But, just like on Scala 2, **it's more reliable to use a `def` with type bounds**, where implicits are resolved before being passed
-    into it, and the `Type.of` inside just picks the resolved values.
+    With the old rewriting (`-P:hearth.cross-quotes:typed=false`) Cross-Quotes uses a best-effort approach to detect
+    such implicits and create local `given`s to store resolved values. There, just like on Scala 2, **it's more
+    reliable to use a `def` with type bounds**, where implicits are resolved before being passed into it, and the
+    `Type.of` inside just picks the resolved values.
 
  5. **Scala 3's compiler-plugin tree-rewriting**
 
-    `Type.of`, `Expr.quote` and `Expr.splice` can only be rewritten by the compiler plugin before the trees are typed.
+    Since 0.4.8 `Type.of`, `Expr.quote` and `Expr.splice` are rewritten after type checking, and only when they are
+    Hearth's methods. A few constructs behave differently than in native quotes - see
+    [Known differences](#known-differences).
 
-    That means we cannot rely on resolved symbols or make sure that tree rewriting happens only for targeted methods.
-
-    Cross-Quotes has to assume that types like `Type[A]`, `Expr[A]`, `CrossQuotes`, ... are present and represent the types defined
-    in `MacroCommons`/`MacroTypedCommons`.
-
-    **Using Cross-Quotes with code that, e.g., uses `scala.quoted.Type.of` directly is undefined behavior (and the compiler will probably crash)**.
+    With the old rewriting (`-P:hearth.cross-quotes:typed=false`) they are rewritten before the trees are typed, so
+    the plugin cannot rely on resolved symbols or make sure that tree rewriting happens only for targeted methods: it
+    has to assume that types like `Type[A]`, `Expr[A]`, `CrossQuotes`, ... are present and represent the types
+    defined in `MacroCommons`/`MacroTypedCommons`. **Using it with code that, e.g., uses `scala.quoted.Type.of`
+    directly is undefined behavior (and the compiler will probably crash)**.
 
 While all of these are inconvenient, they can usually be worked around. The issues they cause typically occur when we are compiling the macro code, not when the user expands it, so they shouldn't be a problem for end users.
 
@@ -1187,18 +1198,98 @@ You can enable logging to see how Cross Quotes transforms your code:
 
 This will show you the transformation from Cross Quotes syntax to the native Scala 2/3 syntax.
 
-### Experimental: symbol-aware rewriting on Scala 3
+## How the Scala 3 plugin rewrites Cross Quotes
 
-By default the Scala 3 plugin rewrites `Expr.quote`/`Expr.splice`/`Type.of`/`Type.CtorN.of` before type checking, so
-it also rewrites unrelated code that only looks like them (e.g. your own `object Expr { def quote ... }`), and it has
-to guess where the `Type[A]` values come from. With
+!!! info "Changed in 0.4.8: the Scala 3 plugin rewrites Cross Quotes after type checking"
 
-```
--P:hearth.cross-quotes:typed=true
-```
+    If one of your macros stops compiling after upgrading to 0.4.8, you can switch back to the old behavior with
+    [`-P:hearth.cross-quotes:typed=false`](#switching-back-to-the-old-rewriting) - and please
+    [report an issue](https://github.com/kubuszok/hearth/issues), so that we can fix it.
 
-it instead rewrites only the calls of Hearth's own methods after type checking, and finds `Type[A]` values with a
-regular implicit search (context bounds, implicit parameters, local implicits, `import e.Underlying as U`, ...).
-It is experimental: report anything that compiles without it but not with it. One difference to know about: a
-`transparent inline` method called inside `Expr.quote` is expanded when the macro is compiled, not when the quote is
-spliced (shared code cannot use `transparent inline` anyway, because of Scala 2).
+### What changed
+
+Up to 0.4.7 the Scala 3 plugin rewrote `Expr.quote`, `Expr.splice`, `Type.of` and `Type.CtorN.of` **before type
+checking**, looking only at the syntax:
+
+- it rewrote everything that *looked like* them, e.g. your own `object Expr { def quote ... }`, or an `Expr.quote(4)`
+  that has nothing to do with macros,
+- it had to guess where the `Type[A]` values needed by a quote came from: context bounds, `implicit` parameters,
+  implicit vals in enclosing blocks and classes, imports of a fixed list of names (`Underlying`, `Returned`, ...).
+
+Since 0.4.8 it rewrites them **after type checking, by symbol**:
+
+- only the calls of Hearth's own `Expr.quote`, `Expr.splice`, `Type.of`, `Type.CtorN.of` (also `Bounded.of` and
+  `UpperBounded.of`) and `Type.CtorK1.of` are rewritten - code that only looks like them is compiled as written,
+- the `Type[A]` (`Type.CtorN[F]`, `Type.CtorK1[F]`) values that a quote needs for its abstract types and type
+  parameters are found with a regular implicit search, so every implicit that `Type[A]` would summon at that place
+  works: context bounds, `implicit`/`using` parameters of methods and classes, local implicits, and imported implicits
+  under any name (`import e.Underlying as U`).
+
+The generated code is the same kind of code as before, so nothing changes for the users of your macros, and nothing
+changes on Scala 2.
+
+### What you may notice
+
+- Code that only looked like Cross Quotes is no longer rewritten. A local `object Expr { def quote ... }` (or
+  `Type.of`) inside a class extending `MacroCommons` now means what it says.
+- The `Type[A]` that a quote uses is the one that summoning `Type[A]` would find at that place, chosen by the usual
+  Scala rules. If there is none (or two are ambiguous), the compiler reports
+  `Reference to A within quotes requires a given scala.quoted.Type[A]` at the place that uses `A`.
+- Local implicit `Type` values that a quote does not need (e.g. `implicit val IntType: Type[Int] = Type.of[Int]` kept
+  for Scala 2) are still counted as used, so `-Wunused` does not start reporting them.
+
+### Known differences
+
+- **`-Wnonunit-statement` and `Expr.splice` as a statement.** An `Expr.splice(expr)` of a non-`Unit` type, used as a
+  statement inside `Expr.quote`, is reported as "unused value of type A": the lint runs while the code is still a call
+  of `Expr.splice`. Assign it to make it explicit that the value is discarded:
+
+    ```scala
+    Expr.quote {
+      val _ = Expr.splice(sideEffect) // instead of: Expr.splice(sideEffect)
+      Expr.splice(result)
+    }
+    ```
+
+- **`transparent inline` calls inside `Expr.quote`** are expanded when the macro is compiled, not when the quote is
+  spliced. Calls of non-transparent `inline` methods are not affected. (Code shared with Scala 2 cannot use
+  `transparent inline` anyway.)
+- **Bounded type constructors.** The `Type.CtorN[F]` needed by a quote that uses `F` is searched with the default
+  `Nothing`/`Any` bounds, so a `Type.CtorN.UpperBounded`/`Type.CtorN.Bounded` value of `F` in scope is not used. (The
+  old rewriting did not recognize them either.)
+- **Implicit `Type`s of abstract types that refer to each other**, defined as members of a class (e.g.
+  `implicit lazy val A: Type[A] = ...` that needs an implicit `Type[B]` and vice versa), are not guarded against the
+  deadlock of their lazy initialization, which the old rewriting guarded against. Context bounds and implicit
+  parameters are not affected.
+
+### Switching back to the old rewriting
+
+The old rewriting is still available with the `typed=false` option of the plugin (Scala 3 only, Scala 2 does not
+use the plugin):
+
+!!! example "[sbt](https://www.scala-sbt.org/)"
+
+    ```scala
+    scalacOptions ++= CrossVersion.partialVersion(scalaVersion.value) match {
+      case Some((3, _)) => Seq("-P:hearth.cross-quotes:typed=false")
+      case _            => Seq()
+    }
+    ```
+
+!!! example "[Mill](https://mill-build.org/)"
+
+    ```scala
+    // in the Scala 3 module that has hearth-cross-quotes in its scalacPluginIvyDeps/scalacPluginMvnDeps
+    override def scalacOptions = super.scalacOptions() ++ Seq("-P:hearth.cross-quotes:typed=false")
+    ```
+
+!!! example "[Scala CLI](https://scala-cli.virtuslab.org/)"
+
+    ```scala
+    //> using target.scala {{ scala.3 }}
+    //> using plugin com.kubuszok::hearth-cross-quotes::{{ hearth_version() }}
+    //> using options "-P:hearth.cross-quotes:typed=false"
+    ```
+
+It is meant as a temporary way out: if you need it, please [report an issue](https://github.com/kubuszok/hearth/issues)
+with the code that does not compile, so that the default rewriting can be fixed before the old one is removed.
