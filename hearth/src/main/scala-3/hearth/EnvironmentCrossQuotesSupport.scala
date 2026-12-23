@@ -117,7 +117,9 @@ trait EnvironmentCrossQuotesSupport { this: Environments =>
                 case Some(previous) => previous =:= scrutinee
                 case None           => found(idx) = scrutinee; true
               }
-            case None if !containsHole(lambda, p) => widened(scrutinee) =:= p
+            // Arguments are compared and returned as written (a literal type stays a literal type); only finding a
+            // base type needs the widened type.
+            case None if !containsHole(lambda, p) => scrutinee.dealias =:= p
             case None                             =>
               p match {
                 case AppliedType(tycon, patternArgs) =>

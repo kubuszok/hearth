@@ -202,7 +202,9 @@ trait EnvironmentCrossQuotesSupport { this: Environments =>
         val found = scala.collection.mutable.Map.empty[Symbol, Type]
         def loop(pattern: Type, scrutinee: Type): Boolean = {
           val p = pattern.dealias
-          val t = scrutinee.dealias.widen
+          // Arguments are compared and returned as written (a literal type stays a literal type); only finding a base
+          // type needs the widened type.
+          val t = scrutinee.dealias
           if (isHole(holes, p)) found.get(p.typeSymbol) match {
             case Some(previous) => previous =:= t
             case None           => found(p.typeSymbol) = t; true
@@ -211,7 +213,7 @@ trait EnvironmentCrossQuotesSupport { this: Environments =>
           else
             p match {
               case TypeRef(_, sym, patternArgs) =>
-                val base = if (sym.isClass) t.baseType(sym) else t
+                val base = if (sym.isClass) t.widen.baseType(sym) else t.widen
                 base.typeSymbol == sym && base.typeArgs.size == patternArgs.size &&
                 patternArgs.zip(base.typeArgs).forall { case (a, b) => loop(a, b) }
               case _ => false

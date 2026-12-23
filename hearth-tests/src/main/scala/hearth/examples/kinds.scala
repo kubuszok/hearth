@@ -117,6 +117,7 @@ object Alias {
   type Swapped2[A, B] = Arity2[B, A]
   type Rotated3[A, B, C] = Arity3[C, A, B]
   type Duplicated1[A] = Arity2[A, A]
+  type LiteralFront1[A] = Arity2[1, A]
   type Reversed22[A, B, C, D, E, F, G, H, I, J, K, L, M, N, O, P, Q, R, S, T, U, V] =
     Arity22[V, U, T, S, R, Q, P, O, N, M, L, K, J, I, H, G, F, E, D, C, B, A]
 

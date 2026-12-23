@@ -2424,6 +2424,21 @@ final class TypesSpec extends MacroSuite {
         )
       }
 
+      test("literal type arguments are matched and extracted as written") {
+        testCtor1ArgumentOrder[Alias.LiteralFront1, Arity2[1, Long]] <==> Data.map(
+          "applied" -> Data("hearth.examples.kinds.Arity2[1, scala.Int]"),
+          "unapplied" -> Data.list(Data("scala.Long"))
+        )
+        testCtor1ArgumentOrder[Alias.LiteralFront1, Arity2[2, Long]] <==> Data.map(
+          "applied" -> Data("hearth.examples.kinds.Arity2[1, scala.Int]"),
+          "unapplied" -> Data("<none>")
+        )
+        testCtor2ArgumentOrder[Alias.Swapped2, Arity2["a", Int]] <==> Data.map(
+          "applied" -> Data("hearth.examples.kinds.Arity2[java.lang.String, scala.Int]"),
+          "unapplied" -> Data.list(Data("scala.Int"), Data("\"a\""))
+        )
+      }
+
       test("an alias ignoring its parameter cannot recover it") {
         testCtor1ArgumentOrder[Alias.Extra1, Unit] <==> Data.map(
           "applied" -> Data("scala.Unit"),
