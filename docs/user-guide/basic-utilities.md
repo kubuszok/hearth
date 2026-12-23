@@ -1073,6 +1073,10 @@ expr.annotated[java.lang.SuppressWarnings](                       // @SuppressWa
 )
 ```
 
+On Scala 2 the annotation has the position of the macro call, so the result can also be typed inside the macro (e.g.
+with `c.typecheck`). Before Hearth 0.4.8 it had no position, and a second such `@nowarn` in a file crashed scalac with
+`Position.point on NoPosition`.
+
 `expr.sourceCode` (also available as `pos.sourceCode` on any [`Position`](#position)) returns the code as the user wrote it,
 which is handy for assert-like macros that show the failing (sub)expression. It is `None` for synthetic positions that
 don't point at real source code; then `expr.plainPrint` can be used as a fallback.

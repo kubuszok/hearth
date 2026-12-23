@@ -429,10 +429,13 @@ trait ExprsScala2 extends Exprs { this: MacroCommonsScala2 =>
     // expression-position `new`, it is accepted for Java annotations like `@SuppressWarnings`. Quasiquotes are not
     // typed, so the argument trees are `untypecheck`ed before splicing (mixing typed and untyped trees crashes the
     // compiler).
+    // The annotation is positioned here, because the expansion is positioned only after the macro returns, while a
+    // macro may type the tree before (e.g. with `c.typecheck`). scalac compares the registered `@nowarn` annotations
+    // by `Position.point`, so the second position-less one would crash it (`Position.point on NoPosition`).
     override def annotated[A: Type, Ann: Type](expr: Expr[A], arguments: List[UntypedExpr]): Expr[A] = {
       val name = c.internal.reificationSupport.freshTermName("annotated$macro$")
       val argTrees = arguments.map(argument => c.untypecheck(argument.duplicate))
-      val annotation = q"new ${Type[Ann]}(..$argTrees)"
+      val annotation = atPos(c.enclosingPosition.focus)(q"new ${Type[Ann]}(..$argTrees)")
       c.Expr[A](q"""@$annotation val $name = $expr
       $name""")
     }
