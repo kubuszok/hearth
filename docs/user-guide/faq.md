@@ -472,3 +472,23 @@ See [`passQuotes` and `withQuotes`](basic-utilities.md#passquotes-and-withquotes
     If you use `Expr.quote` / `Expr.splice` ([Cross Quotes](cross-quotes.md)), the `Quotes` context is managed automatically
     and this error should not occur. If it does, please
     [file a bug report](https://github.com/kubuszok/hearth/issues/new).
+
+## How to fix a macro failing with `StackOverflowError`?
+
+A deep but legitimate recursion during macro expansion - a derivation of a deeply nested or recursive type, or the
+compiler's own recursion in the typer or the implicit search - can exhaust the stack of the thread that runs the
+compiler. This is a limitation of the Scala compiler, not a bug in the macro. Since Hearth 0.4.8 `runToExprOrFail`
+reports it as a compilation error (`Macro '...' failed with a StackOverflowError`) instead of crashing the compiler.
+
+Raising the stack size of the JVM that runs the compiler (`-Xss`) usually solves it:
+
+- **sbt**: a line `-Xss8m` in `.jvmopts` in the project's root, or start sbt with `sbt -J-Xss8m`. A running sbt server
+  keeps its old settings, so restart it.
+- **Mill**: a line `-Xss8m` in `.mill-jvm-opts` in the project's root (one option per line). Mill 1.x also accepts
+  `//| mill-jvm-opts: ["-Xss8m"]` in the header of `build.mill`.
+- **Scala CLI**: `--bloop-java-opt -Xss16m`. Scala CLI compiles in the Bloop server, which already runs with `-Xss4m`,
+  so `--java-opt` (options of the JVM running your program) does not help. Stop the running server first with
+  `scala-cli --power bloop exit`, so that it starts again with the new option.
+
+If raising the stack size does not help, the recursion is probably endless: e.g. a recursive type derived again and
+again instead of being cached (see [`ValDefsCache`](basic-utilities.md#valdefscache)).
