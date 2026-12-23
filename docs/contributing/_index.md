@@ -11,6 +11,7 @@ as well as guide agentic coding and debugging.
  2. [Guidelines for code style](guidelines-for-code-style.md) - always relevant for creating new or modifying existing code
  3. [Guidelines for tests](guidelines-for-tests.md) - relevant for writing new tests
  4. [Binary compatibility and mix-ins](binary-compatibility-and-mixins.md) - how MiMa is configured and which breakages actually affect users (mix-in linearization vs. nested additions); read before suppressing any MiMa error
+ 5. [Typed (symbol-aware) Cross-Quotes on Scala 3](typed-cross-quotes-on-scala-3.md) - the experimental `-P:hearth.cross-quotes:typed=true` mode of the Scala 3 plugin: design, test rows, compiler-version compatibility, caveats
 
 
 ## Instructions for adding new code, tests and documentation

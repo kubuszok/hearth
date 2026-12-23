@@ -243,7 +243,8 @@ val nextSourceDirs: Seq[Setting[?]] = tierSourceDirs("next")
 val typedCqSourceDirs: Seq[Setting[?]] = tierSourceDirs("lts", "typed-cq")
 val typedCqNextLtsSourceDirs: Seq[Setting[?]] = tierSourceDirs("lts", "next-lts", "typed-cq")
 val typedCqNextSourceDirs: Seq[Setting[?]] = tierSourceDirs("next", "typed-cq")
-// Custom rows do not get the platform directories, but the typed rows should run every test the LTS JVM row runs.
+// Custom rows do not get the platform directories, but the typed LTS/Next-LTS rows should run every test the LTS JVM
+// row runs. (The Next row's -Werror rejects some of them, as the default Next row does not compile them either.)
 val typedCqJvmSourceDirs: Seq[Setting[?]] = Seq(
   Test / unmanagedSourceDirectories += sourceDirectory.value / "test" / "scalajvm"
 )
@@ -941,7 +942,6 @@ lazy val hearthTests = projectMatrix
     p.settings(scalaVersion := versions.scala3Next)
       .settings(noPublishSettings *)
       .settings(typedCqNextSourceDirs *)
-      .settings(typedCqJvmSourceDirs *)
       .settings(
         ideSkipProject := true,
         bspEnabled := false,

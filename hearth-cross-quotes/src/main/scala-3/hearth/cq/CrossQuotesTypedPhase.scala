@@ -95,7 +95,7 @@ private object CrossQuotesStubs {
     val exprsModule = getClassIfDefined("hearth.typed.Exprs")
     val typesModule = getClassIfDefined("hearth.typed.Types")
     if !macroCommons.exists || !exprs.exists || !types.exists || !ctors.exists || !exprsModule.exists ||
-      !typesModule.exists
+    !typesModule.exists
     then None
     else {
       def nested(owner: Symbol, name: String): Symbol = owner.info.decl(typeName(name)).symbol
@@ -123,7 +123,8 @@ private object CrossQuotesStubs {
       }
       val ctorK1Module = module(ctorsTrait, "CtorK1")
       val ctorK1Of =
-        if ctorK1Module.exists then Map(method(ctorK1Module.moduleClass, "of") -> CtorStub.K1(ctorK1Module)) else Map.empty
+        if ctorK1Module.exists then Map(method(ctorK1Module.moduleClass, "of") -> CtorStub.K1(ctorK1Module))
+        else Map.empty
 
       Some(
         new CrossQuotesStubs(
@@ -171,8 +172,9 @@ final private class CrossQuotesTypedTreeMap(
   private var referencedTypeImplicits = Set.empty[Symbol]
 
   private def log(message: => String, src: SourcePosition)(using Context): Unit =
-    if loggingEnabled(src.source.jfile.toScala, src.startLine + 1, src.startColumn + 1) then
-      ctx.reporter.report(new Diagnostic.Info(message, src))
+    if loggingEnabled(src.source.jfile.toScala, src.startLine + 1, src.startColumn + 1) then ctx.reporter.report(
+      new Diagnostic.Info(message, src)
+    )
 
   extension (sym: Symbol) private def isOwnedByMacroCommons(using Context): Boolean =
     sym.owner.isClass && stubs.macroCommons.derivesFrom(sym.owner)
@@ -203,12 +205,11 @@ final private class CrossQuotesTypedTreeMap(
     val result = super.transform(definition)
     val sym = definition.symbol
     // Calls of an inline method are expanded from the body the typer stored in an annotation, not from the `rhs`.
-    if sym.isInlineMethod then
-      sym.getAnnotation(defn.BodyAnnot).foreach { annotation =>
-        val body = annotation.tree
-        val newBody = inContext(ctx.withOwner(sym))(transform(body))
-        if newBody ne body then sym.updateAnnotation(new ConcreteBodyAnnotation(newBody))
-      }
+    if sym.isInlineMethod then sym.getAnnotation(defn.BodyAnnot).foreach { annotation =>
+      val body = annotation.tree
+      val newBody = inContext(ctx.withOwner(sym))(transform(body))
+      if newBody ne body then sym.updateAnnotation(new ConcreteBodyAnnotation(newBody))
+    }
     result
   }
 
@@ -299,10 +300,10 @@ final private class CrossQuotesTypedTreeMap(
     def ctorModuleRef(ctorModule: Symbol): Type = {
       // `Bounded.of`/`UpperBounded.of` are selected from a module nested in the `CtorN` module.
       def loop(tp: Type): Type = tp match {
-        case ref: TermRef if ref.symbol == ctorModule        => ref
+        case ref: TermRef if ref.symbol == ctorModule         => ref
         case tt: ThisType if tt.cls == ctorModule.moduleClass => tt
-        case ref: TermRef                                    => loop(ref.prefix)
-        case _                                               => NoType
+        case ref: TermRef                                     => loop(ref.prefix)
+        case _                                                => NoType
       }
       loop(ctorRef)
     }
@@ -353,13 +354,15 @@ final private class CrossQuotesTypedTreeMap(
     */
   private def commonsOf(fn: Tree, app: Tree)(using Context): Type = {
     def isModuleVal(sym: Symbol) = sym.exists && (sym == stubs.exprModuleVal || sym == stubs.typeModuleVal ||
-      sym.allOverriddenSymbols.exists(overridden => overridden == stubs.exprModuleVal || overridden == stubs.typeModuleVal))
+      sym.allOverriddenSymbols.exists(overridden =>
+        overridden == stubs.exprModuleVal || overridden == stubs.typeModuleVal
+      ))
     def loop(tp: Type): Type = tp match {
-      case ref: TermRef if isModuleVal(ref.symbol)                          => ref.prefix
-      case ref: TermRef                                                     => loop(ref.prefix)
-      case tt: ThisType if isModuleVal(tt.cls.sourceModule)                 => tt.cls.owner.thisType
+      case ref: TermRef if isModuleVal(ref.symbol)                         => ref.prefix
+      case ref: TermRef                                                    => loop(ref.prefix)
+      case tt: ThisType if isModuleVal(tt.cls.sourceModule)                => tt.cls.owner.thisType
       case tt: ThisType if tt.cls.is(ModuleClass) && !tt.cls.isStaticOwner => loop(tt.cls.owner.thisType)
-      case _                                                                => NoType
+      case _                                                               => NoType
     }
     val found = fn.tpe match {
       case ref: TermRef => loop(ref.prefix)
@@ -415,9 +418,11 @@ final private class CrossQuotesTypedTreeMap(
       def isTypeEvidence(tpe: Type): Boolean = {
         val widened = tpe.widen
         val sym = widened.typeSymbol
-        (sym.name == typeName("Type") && sym.isOwnedByMacroCommons) ||
-        widened.dealias.derivesFrom(defn.QuotedTypeClass) ||
-        stubs.ctorTraits.exists(widened.derivesFrom)
+        // `Type#derivesFrom` got a defaulted parameter in Scala 3.9, so it is not called directly.
+        def derivesFromEvidence = widened.classSymbols.exists { cls =>
+          cls.derivesFrom(defn.QuotedTypeClass) || stubs.ctorTraits.exists(cls.derivesFrom)
+        }
+        (sym.name == typeName("Type") && sym.isOwnedByMacroCommons) || derivesFromEvidence
       }
       val visible = ctx.outersIterator
         .map(_.scope)
@@ -445,10 +450,13 @@ final private class CrossQuotesTypedTreeMap(
     val hkParams = tpe.typeParams
     val (evidenceType, isHigherKinded) =
       if hkParams.isEmpty then (commons.select(typeName("Type")).appliedTo(tpe), false)
-      else if hkParams.size <= 22 && hkParams.forall(_.paramInfo.hiBound.typeParams.isEmpty) then
-        (typeModule.select(typeName(s"Ctor${hkParams.size}")).appliedTo(tpe), true)
-      else if hkParams.size == 1 && hkParams.head.paramInfo.hiBound.typeParams.forall(_.paramInfo.hiBound.typeParams.isEmpty) then
-        (typeModule.select(typeName("CtorK1")).appliedTo(tpe), true)
+      else if hkParams.size <= 22 && hkParams.forall(_.paramInfo.hiBound.typeParams.isEmpty) then (
+        typeModule.select(typeName(s"Ctor${hkParams.size}")).appliedTo(tpe),
+        true
+      )
+      else if hkParams.size == 1 && hkParams.head.paramInfo.hiBound.typeParams.forall(
+        _.paramInfo.hiBound.typeParams.isEmpty
+      ) then (typeModule.select(typeName("CtorK1")).appliedTo(tpe), true)
       else (NoType, false)
     if !evidenceType.exists then None
     else
@@ -457,14 +465,14 @@ final private class CrossQuotesTypedTreeMap(
         if found.tpe <:< quotedType then None
         else {
           val value =
-            if isHigherKinded then
-              crossQuotes(commons)
-                .select(termName("untypedToQuotedType"))
-                .appliedTo(found.select(termName("asUntyped")))
-                .cast(quotedType)
+            if isHigherKinded then crossQuotes(commons)
+              .select(termName("untypedToQuotedType"))
+              .appliedTo(found.select(termName("asUntyped")))
+              .cast(quotedType)
             else found.cast(quotedType)
           val name = tpe.typeSymbol.name.show.filter(_.isLetterOrDigit)
-          val tag = newSymbol(ctx.owner, termName(s"casted$name$$$counter"), Given | Synthetic, quotedType, coord = span)
+          val tag =
+            newSymbol(ctx.owner, termName(s"casted$name$$$counter"), Given | Synthetic, quotedType, coord = span)
           Some(ValDef(tag.asTerm, value))
         }
       }
@@ -498,7 +506,7 @@ final private class CrossQuotesTypedTreeMap(
               case TypeAlias(alias) => traverse(alias)
               case _                =>
                 if sym.isAbstractOrParamType && !excluded(sym) && !sym.isOwnedByMacroCommons &&
-                  !found.exists(_ =:= ref) && !enclosingTagged.exists(_ =:= ref)
+                !found.exists(_ =:= ref) && !enclosingTagged.exists(_ =:= ref)
                 then found += ref
                 traverseChildren(ref)
             }
@@ -508,7 +516,7 @@ final private class CrossQuotesTypedTreeMap(
     def loop(tree: Tree): Unit = tree match {
       case splice: Splice                                                      => collector.traverse(splice.tpe)
       case Apply(TypeApply(fn, List(tpt)), _) if fn.symbol == stubs.exprSplice => collector.traverse(tpt.tpe)
-      case _              =>
+      case _                                                                   =>
         if tree.hasType then collector.traverse(tree.tpe)
         tree.productIterator.foreach {
           case sub: Tree     => loop(sub)
