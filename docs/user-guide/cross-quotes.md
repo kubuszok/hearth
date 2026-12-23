@@ -325,6 +325,19 @@ These get transformed to:
 This means that we are writing the code we ultimately want to produce, so the IDE can provide all IntelliSense, syntax highlighting, etc.,
 while what actually gets generated is the expression's AST. 
 
+!!! note "Calling another macro inside `Expr.quote`"
+
+    A macro called in the quote (directly, like `TypeName.derived[A]`, or as an implicit it provides, like
+    `TypeName[A]`) is expanded where the quote is spliced, with the types the quote is used with there:
+    `Expr.quote(TypeName.derived[A].plainPrint)` gives `"scala.collection.immutable.List[scala.Int]"` for
+    `A = List[Int]`. On Scala 3 this is how `inline` calls in quotes work (except `transparent inline` ones, which
+    the plugin expands while your macro is compiled - see [How the Scala 3 plugin rewrites Cross Quotes](#how-the-scala-3-plugin-rewrites-cross-quotes)). On Scala 2 the quote's body is typed (and its
+    macros expanded) while your macro is compiled, so before Hearth 0.4.8 such a macro saw the abstract type parameter
+    and the quote gave `"A"`; now `Expr.quote` puts the macro call back into the generated code. This is not done
+    for a macro that is not public or that materializes a `scala.reflect` tag (`ClassTag`, `TypeTag`, ...): those keep
+    what they expanded to when your macro was compiled. A macro called inside `Expr.splice` runs in your macro, so it
+    is not affected.
+
 #### `Expr.splice`
 
 As its name suggests, it _splices_ (or _unquotes_) an AST of an expression back into the code:
