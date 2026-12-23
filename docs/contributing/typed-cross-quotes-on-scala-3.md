@@ -1,0 +1,157 @@
+# Typed (symbol-aware) Cross-Quotes on Scala 3
+
+An **experimental, opt-in** mode of the Scala 3 Cross-Quotes compiler plugin, enabled with
+`-P:hearth.cross-quotes:typed=true`. Without the option the plugin behaves exactly as before.
+
+It is implemented in `hearth-cross-quotes/src/main/scala-3/hearth/cq/CrossQuotesTypedPhase.scala`; the option is parsed
+by `CrossQuotesSettings.parseTypedSettingForScala3`, and `CrossQuotesPlugin.init` registers either the old phase or the
+new one, never both.
+
+## Why
+
+The default Scala 3 plugin (`CrossQuotesPhase`) runs between the parser and the typer, so it can only look at
+syntax:
+
+- it rewrites everything that *looks like* `Expr.quote`, `Expr.splice`, `Type.of`, `Type.CtorN.of`, e.g. a local
+  `object Expr { def quote ... }` in a macro bundle, or an `Expr.quote(4)` that has nothing to do with macros;
+- it has to guess where the `Type[A]` values that quotes need come from: context bounds, `implicit` parameters,
+  implicit vals in enclosing blocks and templates, imports of names listed in `ImportedCrossTypeImplicit`
+  (`Underlying`, `Returned`, ...). Anything it does not recognize fails later with a missing `scala.quoted.Type`.
+
+The typed mode decides **after the typer, by symbol**.
+
+## How it works
+
+The phase `hearth:cross-quotes-typed` runs after `typer` and before `posttyper`, so Pickler (TASTy) and Staging see
+real quotes. It is a `PluginPhase` that rewrites the whole unit in `transformUnit` with a `TreeMapWithImplicits`
+(the tree map Staging uses, which keeps the implicits of enclosing blocks, parameters and imports in the context).
+
+1. **Matching.** `CrossQuotesStubs.resolve` looks up the `@compileTimeOnly` stubs: `ExprCrossQuotes.quote`/`splice`,
+   `TypeCrossQuotes.of`, and `of` of `Type.CtorN`, `Type.CtorN.Bounded`, `Type.CtorN.UpperBounded` (N = 1..22) and
+   `Type.CtorK1`. Only calls whose `fn.symbol` is one of them are rewritten. Units compiled without Hearth on the
+   classpath are left alone.
+2. **The `MacroCommons` instance.** It is the prefix of the `Expr`/`Type` value the stub was selected from
+   (`this.Expr.quote` gives `this`), also when a Scala 3 bundle overrides that value with an `object`. `CrossQuotes`
+   is selected from it.
+3. **Trees.** The same shapes `QuotesAndSplices` produces for native quotes (identical on 3.3, 3.9 and 3.10):
+
+    ```scala
+    // Expr.quote[A](body)
+    { given casted$T$N: scala.quoted.Type[T] = <Type[T] found by implicit search>.asInstanceOf[...]
+      hearth.fp.ignore(<local implicit Type values in scope>)
+      val quotes$macro$N: scala.quoted.Quotes = this.CrossQuotes.ctx[scala.quoted.Quotes]
+      '{ body }.apply(quotes$macro$N).asInstanceOf[this.Expr[A]] }
+    // Expr.splice[A](expr)
+    ${ (quotes: Quotes) ?=> this.CrossQuotes.nestedCtx(using quotes)(expr.asInstanceOf[scala.quoted.Expr[A]]) }
+    // Type.of[A]
+    scala.quoted.Type.of[A](using quotes).asInstanceOf[this.Type[A]]
+    // Type.CtorN.of[F] (Bounded.of/UpperBounded.of pass their bounds instead of Nothing/Any)
+    new this.Type.CtorN.Bounded.Impl[Nothing, Any, ..., F]()(using scala.quoted.Type.of[Nothing], ..., scala.quoted.Type.of[F])
+    // Type.CtorK1.of[F]
+    new this.Type.CtorK1.Impl[F]()(using scala.quoted.Type.of[F])
+    ```
+
+    A quote, `Type.of` or `Ctor.of` inside a splice uses the `Quotes` of that splice's closure (as the typer would
+    pick for native quotes); outside of splices it uses `CrossQuotes.ctx`. The quote's body type is the widened
+    type of the body (what the typer infers for `'{ body }`), not the stub's `A`, and it is set with `withBodyType`
+    rather than an ascription (a `TypeTree` healed by Staging into an applied type cannot be unpickled as a path).
+    `ctx.compilationUnit.needsStaging` is set, otherwise Staging and PickleQuotes skip the unit.
+4. **`scala.quoted.Type` tags.** Level checks and type healing are left to the compiler's Staging. For each abstract
+   type or type parameter defined outside the quote and used at its level (aliases are dealiased; types of
+   `MacroCommons` itself, definitions inside enclosing quotes and the contents of splices are skipped) the phase
+   searches for Hearth's evidence with a real implicit search and emits a `given scala.quoted.Type[T]` before the
+   quote:
+    - `Type[T]` for proper types, `Type.CtorN[F]` for `F` with N proper parameters, `Type.CtorK1[F]` for
+      `F[_[_]]` (HK evidences are converted with `CrossQuotes.untypedToQuotedType(found.asUntyped)`),
+    - no tag when the evidence is already a `scala.quoted.Type` (Scala 3-only bundles, where `Type` is an alias),
+    - the search runs under `atPhase(thisPhase)` (MiniPhase transforms run with `ctx.phase` set to the next phase,
+      where implicit search asserts) and `allowsImplicitSearch = true`.
+
+    This covers context bounds, implicit/`using` parameters of methods and classes, block-local implicits and
+    imported ones (`import e.Underlying as U`) without any list of names.
+5. **Exclusions** (what the old plugin did by hand):
+    - an implicit val/def is not used in its own definition (`implicit val A: Type[A] = Type.of[A]` cannot summon
+      itself) - passed as `ignored` to the search on Scala 3.9+, filtered out of the result on 3.3;
+    - a block-local val defined after the call is not used (it would be a forward reference);
+    - a quote nested in a splice of another quote does not get its own tag for a type the enclosing call already
+      tagged: Staging then heals it with the enclosing tag. A tag defined inside the splice would be out of scope when
+      the enclosing quote is pickled (`unresolved symbols: given instance casted...`).
+6. **Inline methods.** Calls of an inline method are expanded from the body the typer stored in its `BodyAnnot`, not
+   from the `rhs`, so that body is rewritten too.
+7. **Unused warnings.** The old plugin gives every quote a `given` for each implicit `Type` in scope, so values like
+   `implicit val IntType: Type[Int] = Type.of[Int]` (often written for Scala 2) count as used. The typed mode does
+   not need them for concrete types, so it references the local implicit `Type`/`Type.CtorN`/`Type.CtorK1` values
+   visible at a rewritten call once with `hearth.fp.ignore(...)`, as the old plugin did; otherwise such code would
+   start failing on `-Wunused:locals`.
+
+## One plugin jar for all compiler versions
+
+Hearth publishes one `hearth-cross-quotes_3` jar built with the LTS compiler, and it has to run on 3.3, 3.9 and 3.10.
+Compiler internals are not binary compatible across these versions, so:
+
+- `Typer.inferImplicitArg` is called by reflection (3.9 added an `ignored: Set[Symbol]` parameter);
+- `Type#derivesFrom(cls)` is not called (3.9 added a defaulted parameter; the jar failed with `NoSuchMethodError`) -
+  `classSymbols.exists(_.derivesFrom(cls))` on the symbol denotation is used instead;
+- `TypeRef(prefix, sym)`/`TermRef(prefix, sym)` are not called (they fail with `Names$Designator` on later
+  compilers) - `prefix.select(sym)` is used instead.
+
+Any new compiler API used by the phase has to be checked on the Next-LTS and Next tiers (`quick-test-typed-cq-next-lts`,
+`quick-test-typed-cq-next`), which run the jar built at the LTS version.
+
+## Tests
+
+`hearth-tests` has three more rows that compile and run the whole suite with `typed=true`:
+
+| Row                         | Scala  | Aliases                                                           |
+|-----------------------------|--------|-------------------------------------------------------------------|
+| `hearthTestsTypedCq`        | 3.3.9  | `quick-clean-typed-cq ; quick-test-typed-cq`                      |
+| `hearthTestsTypedCqNextLts` | 3.9.0  | `quick-clean-typed-cq-next-lts ; quick-test-typed-cq-next-lts`    |
+| `hearthTestsTypedCqNext`    | 3.10.x | `quick-clean-typed-cq-next ; quick-test-typed-cq-next`            |
+
+They also compile `src/*/scala-typed-cq-3/` (tests that only the typed mode can pass: lookalike `Expr.quote`,
+`Expr.splice` and `Type.of` in a macro bundle and outside of macro code) and `src/test/scalajvm/`, so that
+`hearthTestsTypedCq` runs every test of the LTS JVM row. The library itself (`hearth`) is still compiled in the
+default mode.
+
+Results on 2026-12-23:
+
+- `hearthTestsTypedCq` (3.3.9): 2198 tests passed - the 2196 tests of `hearthTests` plus the 2 typed-only ones.
+  The default-mode `hearthTests` still passes (2196);
+- `hearthTestsTypedCqNextLts` (3.9.0, same plugin jar): 2294 tests passed;
+- `hearthTestsTypedCqNext` (3.10.2-RC2, same plugin jar): the main sources compile; the test sources fail with
+  "Recursion limit exceeded" in `ExprsSpec` (`testLazyValHolders300`) - **the same failure as the default mode**
+  on that tier.
+
+## Caveats
+
+- **Transparent inline calls inside `Expr.quote`.** The stub's argument is typed as ordinary code at staging level 0,
+  and the typer expands `transparent inline` calls only at level 0, so such a call is expanded while compiling the
+  macro, not when the quote is spliced. Non-transparent inline calls are fine (the Inlining phase runs later and
+  respects levels). Shared code cannot use `transparent inline` anyway (Scala 2).
+- **Errors.** A missing tag is reported by Staging as "Reference to A within quotes requires a given
+  scala.quoted.Type[A]", at the exact position. It could be pre-empted with a message naming Hearth's `Type[A]`.
+- **Mutually recursive template-level implicit `Type`s of abstract types** are not guarded against the lazy-init
+  deadlock the old plugin guards against (concrete types never need a tag, so this needs implicit `Type`s of abstract
+  types that summon each other).
+- `Type.CtorN[F]` evidence is searched with `Nothing`/`Any` bounds; an `UpperBounded`/`Bounded` evidence of `F` is
+  not found (the old plugin did not recognize it either).
+
+## Binary compatibility
+
+Nothing in the published library changes: no file of `hearth`, `hearth-micro-fp`, `hearth-better-printers` or
+`hearth-munit` is touched. The stubs that the typed mode matches are the existing `@compileTimeOnly` methods, the trees
+it emits call existing public members (`CrossQuotes.ctx`, `CrossQuotes.nestedCtx`,
+`CrossQuotes.untypedToQuotedType`, `Type.CtorN.Bounded.Impl`, `Type.CtorK1.Impl`, `hearth.fp.ignore`), and the code it
+generates is the same kind of code the default mode generates. `hearth-cross-quotes` itself is not checked by MiMa
+(it is a compiler plugin). So the typed mode can ship in 0.4.x as an opt-in.
+
+## What remains
+
+- Compile Hearth's own library with `typed=true` (its `std` extensions use Cross-Quotes too) and run MiMa on it.
+- Make the typed mode the default once downstream projects (Kindlings, Chimney, pipez) pass with it; then the
+  pre-typer phase and its syntactic guessing can go.
+- User-defined type constructors (`Type.CtorK2`, ...): with matching by symbol, a constructor could be recognized
+  by subtype (a stub annotated or inherited from a Hearth trait) instead of by name, and its `Impl` built the same way
+  as `Type.CtorN.Bounded.Impl` here; the evidence search would need a generic "HK evidence to
+  `scala.quoted.Type`" conversion, which `asUntyped` already provides.
+- Quotes inside inline methods may need `PrepareInlineable` (the typer calls it for native quotes there).
