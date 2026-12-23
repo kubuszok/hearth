@@ -277,6 +277,28 @@ Type constructors can be converted to and from their untyped (platform-specific)
 
 This is useful when you need to pass type constructors through APIs that work with untyped representations, or when extracting a type constructor from a `TypeRepr`/`c.universe.Type` that you obtained through reflection.
 
+#### `Type.Ctor`: what makes a value a type constructor evidence
+
+`Type.CtorN`, their `Bounded`/`UpperBounded` variants and `Type.CtorK1` extend one trait, `Type.Ctor` (since 0.4.8),
+which only declares `asUntyped`. By convention the constructor is the **last type argument** of the evidence's type
+(`Type.Ctor2[F]` is `Type.Ctor2.Bounded[Nothing, Any, Nothing, Any, F]`). Cross Quotes recognise evidences by this type,
+not by their names: an implicit value whose type extends `Type.Ctor` is used for its constructor in `Type.of` and
+`Expr.quote`, the way a `Type[A]` is used for `A`. That also holds for evidences of kinds Hearth does not ship:
+
+!!! example "An evidence of `F[_[_], _]` used in a quote"
+
+    ```scala
+    // shared code
+    trait EvidenceK2[HKT[_[_], _]] extends Type.Ctor
+
+    def emptyOf[G[_[_], _]](implicit G: EvidenceK2[G]): Expr[Option[G[Option, String]]] =
+      Expr.quote(Option.empty[G[Option, String]]) // G is the constructor G.asUntyped stands for
+    ```
+
+On Scala 2 the evidence has to be an implicit parameter or an implicit val of an enclosing method (as for
+`Type.CtorN`). On Scala 3 the typed rewriting (the default) finds it among the implicits in scope; the old rewriting
+(`typed=false`) only recognises `Type.CtorN` and `Type.CtorK1`.
+
 ### Expression Quoting and Splicing
 
 #### `Expr.quote`
@@ -1243,7 +1265,9 @@ Since 0.4.8 it rewrites them **after type checking, by symbol**:
 - the `Type[A]` (`Type.CtorN[F]`, `Type.CtorK1[F]`) values that a quote needs for its abstract types and type
   parameters are found with a regular implicit search, so every implicit that `Type[A]` would summon at that place
   works: context bounds, `implicit`/`using` parameters of methods and classes, local implicits, and imported implicits
-  under any name (`import e.Underlying as U`).
+  under any name (`import e.Underlying as U`). For a type constructor of another kind, any implicit in scope whose
+  type extends [`Type.Ctor`](#typector-what-makes-a-value-a-type-constructor-evidence) with that constructor as the
+  last type argument is used.
 
 The generated code is the same kind of code as before, so nothing changes for the users of your macros, and nothing
 changes on Scala 2.
