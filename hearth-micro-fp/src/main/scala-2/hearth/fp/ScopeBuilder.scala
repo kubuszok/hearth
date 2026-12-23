@@ -41,9 +41,10 @@ final class ScopeBuilder[F[_]] {
 }
 
 /** Scala 2 has no context functions, so `body` is typechecked with `DirectStyleScope.notInScope` filling in every
-  * `DirectStyleScope[F]` that [[DirectStyle.runSafe]] needs. This macro replaces those of its own `F` with the
-  * `DirectStyleScope` of a `DirectStyle.scoped` block, and moves `body` into that block. Scopes nested in `body` are
-  * expanded first, so they have already replaced theirs: the remaining ones belong to this scope.
+  * `DirectStyleScope[F]` that [[DirectStyle.runSafe]] (or a helper taking the scope implicitly) needs. This macro
+  * replaces those of its own `F` with the `DirectStyleScope` of a `DirectStyle.scoped` block, and moves `body` into
+  * that block. Scopes nested in `body` are expanded first, so they have already replaced theirs: the remaining ones
+  * belong to this scope.
   */
 final private[fp] class ScopeBuilderMacros(val c: scala.reflect.macros.blackbox.Context) {
   import c.universe.*
@@ -54,12 +55,13 @@ final private[fp] class ScopeBuilderMacros(val c: scala.reflect.macros.blackbox.
   ): c.Tree = {
     val fCtor = FTag.tpe.typeConstructor
     val notInScope = typeOf[DirectStyleScope.type].member(TermName("notInScope"))
-    val runSafe = typeOf[DirectStyle.type].member(TermName("runSafe"))
-    // `DirectStyleScope` is contravariant, so the fallback is inferred as `notInScope[Any]`: the `F` that the value was
-    // extracted from is `runSafe`'s own type argument. `runSafe(Some(a))` infers it as `Some`, which a scope of `Option`
-    // serves.
-    def isThisScopes(runSafeF: Type): Boolean =
-      appliedType(runSafeF, typeOf[Any]) <:< appliedType(fCtor, typeOf[Any])
+    // `DirectStyleScope` is contravariant, so the fallback itself is inferred as `notInScope[Any]`: the `F` it stands
+    // for is in the parameter it is passed to - `runSafe`'s `DirectStyleScope[Some]` for `runSafe(Some(a))`, which a
+    // scope of `Option` serves, or the `DirectStyleScope[F]` of a helper method that takes the scope implicitly.
+    def isThisScopes(parameter: Type): Boolean = parameter.typeArgs match {
+      case List(scopeF) => appliedType(scopeF, typeOf[Any]) <:< appliedType(fCtor, typeOf[Any])
+      case _            => false
+    }
 
     // Typechecked first with a placeholder body, so that the scope value and the closure have symbols to refer to.
     val scopeName = TermName(c.freshName("scope"))
@@ -78,14 +80,26 @@ final private[fp] class ScopeBuilderMacros(val c: scala.reflect.macros.blackbox.
       case _ =>
     }
 
+    def isFallback(tree: Tree): Boolean = tree match {
+      case TypeApply(fun, _) => fun.symbol == notInScope
+      case _                 => false
+    }
+
     var replaced = 0
     val withScope = new Transformer {
       override def transform(tree: Tree): Tree = tree match {
-        case Apply(call @ Apply(TypeApply(fun, List(f, _)), _), List(fallback @ TypeApply(fallbackFun, _)))
-            if fun.symbol == runSafe && fallbackFun.symbol == notInScope && isThisScopes(f.tpe) =>
-          replaced += 1
-          val scope = c.internal.setPos(c.internal.setType(Ident(scopeSymbol), scopeSymbol.info), fallback.pos)
-          treeCopy.Apply(tree, transform(call), List(scope))
+        case Apply(fun, args) if args.exists(isFallback) =>
+          val parameters = fun.tpe match {
+            case MethodType(params, _) => params.map(_.info)
+            case _                     => Nil
+          }
+          val withThisScope = args.zipAll(parameters, EmptyTree, NoType).collect {
+            case (fallback, parameter) if isFallback(fallback) && isThisScopes(parameter) =>
+              replaced += 1
+              c.internal.setPos(c.internal.setType(Ident(scopeSymbol), scopeSymbol.info), fallback.pos)
+            case (arg, _) if arg.nonEmpty => transform(arg)
+          }
+          treeCopy.Apply(tree, transform(fun), withThisScope)
         case _ => super.transform(tree)
       }
     }.transform(body)

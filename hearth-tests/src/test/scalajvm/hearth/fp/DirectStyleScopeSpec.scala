@@ -86,6 +86,22 @@ final class DirectStyleScopeSpec extends Suite {
       } ==> Some(3)
     }
 
+    test("helper methods take the scope implicitly, also from nested scopes and closures") {
+      def sum(a: Option[Int], b: Option[Int])(implicit scope: DirectStyleScope[Option]): Int =
+        runSafe(a) + runSafe(b)
+      def total[F[_]](values: List[F[Int]])(implicit scope: DirectStyleScope[F]): Int =
+        values.map(runSafe(_)).sum
+
+      scope[Option](sum(Option(1), Option(2))) ==> Some(3)
+      scope[Option](sum(Option(1), None)) ==> None
+      scope[Option](List(1, 2).map(i => sum(Option(i), Option(i))).sum) ==> Some(6)
+      scope[Option](total(List(Option(1), Option(2)))) ==> Some(3)
+      scope[E](total[E](List(Right(1), Left("error")))) ==> Left("error")
+      scope[Option] {
+        scope[E](sum(Option(1), Option(2)) + total[E](List(Right(3)))).getOrElse(0)
+      } ==> Some(6)
+    }
+
     test("mixes with DirectStyle.scoped in both directions") {
       DirectStyle[Option].scoped { outer =>
         outer(Option(1)) + scope[Option](runSafe(Option(2))).getOrElse(0)
