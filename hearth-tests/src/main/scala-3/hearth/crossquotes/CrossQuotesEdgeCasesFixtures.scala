@@ -46,6 +46,10 @@ object CrossQuotesEdgeCasesFixtures {
   private def testQuoteGenericsImpl[A: Type](value: Expr[A])(using q: Quotes): Expr[Data] =
     new CrossQuotesEdgeCasesFixtures(q).testQuoteGenerics[A](value)
 
+  inline def testMacroCallsInQuote[A]: Data = ${ testMacroCallsInQuoteImpl[A] }
+  private def testMacroCallsInQuoteImpl[A: Type](using q: Quotes): Expr[Data] =
+    new CrossQuotesEdgeCasesFixtures(q).testMacroCallsInQuote[A]
+
   inline def testQuotesInNestedMethods[F[_], A](inline fa: F[A]): Data = ${ testQuotesInNestedMethodsImpl[F, A]('fa) }
   private def testQuotesInNestedMethodsImpl[F[_]: Type, A: Type](fa: Expr[F[A]])(using q: Quotes): Expr[Data] = {
     val fixtures = new CrossQuotesEdgeCasesFixtures(q)

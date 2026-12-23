@@ -199,6 +199,13 @@ final class CrossQuotesEdgeCasesSpec extends MacroSuite {
         )
       }
 
+      test("should expand a macro called in the quote with the types the quote is spliced with") {
+        CrossQuotesEdgeCasesFixtures.testMacroCallsInQuote[List[Int]] <==> Data.map(
+          "macro called in the quote" -> Data("scala.collection.immutable.List[scala.Int]"),
+          "implicit provided by a macro in the quote" -> Data("scala.collection.immutable.List[scala.Int]")
+        )
+      }
+
       test("should use implicit Type.CtorN of the methods around the one with the quote") {
         CrossQuotesEdgeCasesFixtures.testQuotesInNestedMethods[Option, Int](Option(1)) <==> Data.map(
           "type constructor written in the quote" -> Data("Some(1)"),

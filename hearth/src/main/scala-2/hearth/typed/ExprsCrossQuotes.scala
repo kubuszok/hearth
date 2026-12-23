@@ -37,6 +37,14 @@ private[typed] trait ExprsCrossQuotes { this: Exprs =>
       * splice site under the current dynamic `Quotes`. (Scala 2 `Expr`s are untyped trees without scope tracking, so
       * this is a Scala-3-only hazard — but writing lazily is the portable habit.)
       *
+      * ==Macros called in the quote==
+      *
+      * A macro called in the quote (or providing an implicit used there) expands where the quote is spliced, with the
+      * types it is used with there: `Expr.quote(TypeName.derived[A].plainPrint)` names the actual type, not `A`. On
+      * Scala 2 the body is typed while the macro library compiles, so `Expr.quote` puts the macro call back into the
+      * generated code (since 0.4.8; not for non-public macros and `scala.reflect` tag materializers). On Scala 3 this
+      * is how `inline` calls in quotes work, except `transparent inline` ones, which expand while the macro compiles.
+      *
       * ==Automatic context management==
       *
       * Inside the block you do '''not''' summon `WeakTypeTag`s (Scala 2) or pass `scala.quoted.Quotes` (Scala 3) by

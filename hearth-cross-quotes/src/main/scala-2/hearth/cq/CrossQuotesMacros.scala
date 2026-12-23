@@ -612,6 +612,38 @@ final class CrossQuotesMacros(val c: blackbox.Context) extends ShowCodePrettySca
     * reachable via `mirror.staticModule`) and are left untouched, so `Expr.splice`/`Expr.quote` detection downstream is
     * unaffected; likewise locals, instance-nested objects and symbol-less stubs are never rewritten.
     */
+  /** The quote's body is typed before `Expr.quote` expands, so a macro called in it has already been expanded - with
+    * the quote's own types, e.g. with the abstract type parameter `A` for `TypeName.derived[A]`. Putting the macro call
+    * back makes it expand where the quote is spliced, with the types it is used with there, like an `inline` call in a
+    * Scala 3 quote. Splices are left alone: their contents run in the macro, not in the generated code.
+    *
+    * Calls that could not be written back (non-public macros and the compiler's own materializers of `scala.reflect`
+    * tags) keep their expansion.
+    */
+  private def restoreMacroCalls(tree: c.Tree): c.Tree = {
+    def isRestorable(call: Tree): Boolean = {
+      val sym = call.symbol
+      sym != null && sym != NoSymbol && sym.isMethod && sym.isPublic && !sym.fullName.startsWith("scala.reflect.")
+    }
+    def macroCall(expansion: Tree): Option[Tree] =
+      c.internal
+        .attachments(expansion)
+        .all
+        .collectFirst {
+          case attachment: Product if attachment.productPrefix == "MacroExpansionAttachment" =>
+            attachment.productElement(0).asInstanceOf[Tree]
+        }
+        .filter(call => call.nonEmpty && (call ne expansion) && isRestorable(call))
+    object restorer extends Transformer {
+      override def transform(tree: Tree): Tree = tree match {
+        case Apply(TypeApply(Select(Select(This(_) | Ident(_), TermName("Expr")), TermName("splice")), _), _) => tree
+        // The call also carries the attachment, so it is not looked up again, only its arguments are.
+        case _ => macroCall(tree).fold(super.transform(tree))(super.transform)
+      }
+    }
+    restorer.transform(tree)
+  }
+
   private def qualifyStaticModuleRefs(tree: c.Tree): c.Tree = {
     def rootedSelect(fullName: String): c.Tree =
       fullName.split('.').foldLeft(Ident(TermName("_root_")): c.Tree)((acc, part) => Select(acc, TermName(part)))
@@ -709,7 +741,7 @@ final class CrossQuotesMacros(val c: blackbox.Context) extends ShowCodePrettySca
       }
     // Qualified while the tree is still typed, so that they survive convert's print-then-reparse at a
     // separately-compiled expansion site.
-    val converted = convert(ctx)(qualifyStaticModuleRefs(expr.tree))
+    val converted = convert(ctx)(qualifyStaticModuleRefs(restoreMacroCalls(expr.tree)))
 
     // Scala 2 infers a function literal's result type from its body with literal types widened (`"a"` becomes
     // `String`), so a quoted lambda returning a literal type would not conform to its own type. Whether the result is

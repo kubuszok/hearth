@@ -454,6 +454,13 @@ trait CrossQuotesEdgeCasesFixturesImpl { this: MacroCommons =>
     }
   }
 
+  def testMacroCallsInQuote[A: Type]: Expr[Data] = Expr.quote {
+    Data.map(
+      "macro called in the quote" -> Data(hearth.typename.TypeName.derived[A].plainPrint),
+      "implicit provided by a macro in the quote" -> Data(hearth.typename.TypeName[A].plainPrint)
+    )
+  }
+
   def testQuotesInNestedMethods[F[_], A](FC: Type.Ctor1[F], fa: Expr[F[A]])(implicit A: Type[A]): Expr[Data] = {
     implicit val F: Type.Ctor1[F] = FC
     implicit val FA: Type[F[A]] = F.apply[A]
