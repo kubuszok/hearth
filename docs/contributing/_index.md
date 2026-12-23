@@ -12,6 +12,7 @@ as well as guide agentic coding and debugging.
  3. [Guidelines for tests](guidelines-for-tests.md) - relevant for writing new tests
  4. [Binary compatibility and mix-ins](binary-compatibility-and-mixins.md) - how MiMa is configured and which breakages actually affect users (mix-in linearization vs. nested additions); read before suppressing any MiMa error
  5. [Typed (symbol-aware) Cross-Quotes on Scala 3](typed-cross-quotes-on-scala-3.md) - the default (since 0.4.8) symbol-aware mode of the Scala 3 plugin and its `typed=false` fallback: design, test rows, compiler-version compatibility, caveats
+ 6. [Generated macro adapters (`@MacroAdapters`)](macro-adapters.md) - the Scala 2 macro annotation and the Scala 3 plugin phase that generate the glue between entry points and bundles: design, supported and rejected shapes with their error messages, test matrix
 
 
 ## Instructions for adding new code, tests and documentation
