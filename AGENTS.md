@@ -347,6 +347,8 @@ For the complete bug-fix workflow (reproduce → fix → verify), see [Instructi
 - `quick-clean` then `quick-test` is the standard LTS verify cycle
 - `quick-clean-next-lts` then `quick-test-next-lts` runs Next-LTS regression (3.9, 2.13.18)
 - `quick-clean-next` then `quick-test-next` runs Next regression (3.10)
+- `quick-clean-untyped-cq` then `quick-test-untyped-cq` (and `...-untyped-cq-next-lts`) run the Scala 3 tests with the
+  old, pre-typer cross-quotes phase (`-P:hearth.cross-quotes:typed=false`) - run them after changing `hearth-cross-quotes`
 - MCP supports only 1 Scala version at a time — use `sbt --client` for the other version
 
 ### Test tier structure
@@ -364,16 +366,27 @@ versions but link against LTS-compiled library artifacts (binary compatible).
 **Project naming convention:** Scala 3 is the default (no suffix). Scala 2.13 gets the `2` suffix.
 Examples: `hearth` = Scala 3, `hearth2` = Scala 2.13, `hearthTestsNextLts` = tests at 3.9.
 
+**Scala 3 cross-quotes mode:** since 0.4.8 the Scala 3 plugin rewrites cross-quotes after the typer, by symbol
+(`CrossQuotesTypedPhase`, see [Typed Cross-Quotes on Scala 3](docs/contributing/typed-cross-quotes-on-scala-3.md)), and
+every Scala 3 row (library, tests, sandwich tests) uses it by default. The old pre-typer phase is the users' opt-out
+(`-P:hearth.cross-quotes:typed=false`) and is tested by two extra JVM rows of `hearth-tests`: `hearthTestsUntypedCq`
+(3.3.9, part of `ci-jvm-3`) and `hearthTestsUntypedCqNextLts` (3.9.0). There is no untyped Next (3.10) row.
+
 ### Test source directory convention (hearth-tests)
 
-| Directory         | LTS | Next-LTS | Next | Description                                 |
-|-------------------|:---:|:--------:|:----:|---------------------------------------------|
-| `scala/`          | ✓   | ✓        | ✓    | Universal (all versions)                    |
-| `scala-2/`        | ✓   | ✓        | —    | Scala 2 only                                |
-| `scala-3/`        | ✓   | ✓        | ✓    | Universal Scala 3 (must compile on ALL 3.x) |
-| `scala-lts*`      | ✓   | ✓        | —    | Cross-compatible range only (not 3.10+)     |
-| `scala-next-lts*` | —   | ✓        | —    | Post-LTS features (2.13.17+ / 3.4–3.9)      |
-| `scala-next*`     | —   | —        | ✓    | 3.10+ only                                  |
+| Directory         | LTS | Next-LTS | Next | Untyped CQ (LTS / Next-LTS) | Description                                           |
+|-------------------|:---:|:--------:|:----:|:---------------------------:|-------------------------------------------------------|
+| `scala/`          | ✓   | ✓        | ✓    | ✓                           | Universal (all versions)                              |
+| `scala-2/`        | ✓   | ✓        | —    | —                           | Scala 2 only                                          |
+| `scala-3/`        | ✓   | ✓        | ✓    | ✓                           | Universal Scala 3 (must compile on ALL 3.x)           |
+| `scala-lts*`      | ✓   | ✓        | —    | ✓                           | Cross-compatible range only (not 3.10+)               |
+| `scala-next-lts*` | —   | ✓        | —    | Next-LTS only               | Post-LTS features (2.13.17+ / 3.4–3.9)                |
+| `scala-next*`     | —   | —        | ✓    | —                           | 3.10+ only                                            |
+| `scala-typed-cq-3/` | ✓ | ✓        | ✓    | —                           | Scala 3 code only the default, typed cross-quotes compile |
+
+The untyped rows are JVM-only and also compile `src/test/scalajvm/`. A tier directory is added to a row by
+`tierSourceDirs` in `build.sbt` (`ltsSourceDirs`, `untypedCqSourceDirs`, ...), which first drops the directories the
+row inherited from the LTS row.
 
 When 3.10 deprecation forces splitting code out of `scala-3/`, move the old-syntax version
 to `scala-lts-3/` and put the new-syntax version in `scala-next-3/`.
