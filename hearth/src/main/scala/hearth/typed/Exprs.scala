@@ -471,6 +471,12 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
         bindingsBySymbol: Map[Any, DestructuredExpr.Binding]
     ): List[DestructuredExpr.Reference]
 
+    /** Platform hook of [[DestructuredExpr.findCalls]]: walks the WHOLE `tree` and returns every call of one of
+      * `methods` (matched by symbol), in tree order - the outermost node of each call, with all its type and value
+      * arguments, also the calls nested in the receiver or the arguments of a found call.
+      */
+    private[hearth] def destructuredCalls(tree: UntypedExpr, methods: List[UntypedMethod]): List[UntypedExpr]
+
     /** Platform hook of `Annotations.parse`: the exact type an annotation expression constructs (`annotationType` is
       * only a fallback, it may be a supertype), the constructor it calls, and its arguments in the positional order of
       * the constructor's parameters (flattened across the parameter lists), or `None` if the expression is not a
@@ -2977,6 +2983,38 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
       * @since 0.4.0
       */
     final def parseUntyped(expr: UntypedExpr): DestructuredExpr = destructureExpr(expr)
+
+    /** Every call of one of `methods` anywhere in `expr`, as a [[MethodCall]] (with its typed [[MethodCall.method]],
+      * its type arguments - explicit or inferred - and value arguments in [[MethodCall.applied]], its
+      * [[MethodCall.receiver]] and its position), in tree order.
+      *
+      * Like [[DestructuredExpr.findReferences]], it walks the '''complete''' compiler tree of `expr` - also inside
+      * lambdas, pattern matches, local definitions and code that macros generated (e.g. in an instance returned by
+      * `Expr.summonImplicit`) - and matches the methods by identity, never by name; only each call found is
+      * destructured. Calls nested in the receiver or the arguments of a found call are found too, after it.
+      *
+      * {{{
+      * // the types that `placeholder[A]` of MyLib was called with in the summoned instance
+      * val placeholders = UntypedType.fromTyped[MyLib.type].unsortedMethodsNamed("placeholder")
+      * DestructuredExpr.findCalls(summoned, placeholders*).flatMap(_.applied).collect {
+      *   case types: DestructuredExpr.MethodCall.AppliedTypes => types.typeArgs.head
+      * }
+      * }}}
+      *
+      * A call that cannot be destructured as a [[MethodCall]] (e.g. of a method that is not a member of its receiver's
+      * type) is skipped.
+      *
+      * @since 0.4.8
+      */
+    final def findCalls[A](expr: Expr[A], methods: UntypedMethod*): List[MethodCall] =
+      if (methods.isEmpty) Nil
+      else
+        Expr.destructuredCalls(UntypedExpr.fromTyped(expr), methods.toList).flatMap { call =>
+          destructureExpr(call) match {
+            case methodCall: MethodCall => List(methodCall)
+            case _                      => Nil
+          }
+        }
 
     /** Extract a field access path from a lambda like `_.field1.field2`.
       *

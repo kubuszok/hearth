@@ -49,6 +49,10 @@ object DestructuredExprsFixtures {
   private def testFindReferencesImpl[A: Type](expr: Expr[A])(using q: Quotes): Expr[Data] =
     new DestructuredExprsFixtures(q).testFindReferences[A](expr)
 
+  inline def testFindCalls[A](inline expr: A): Data = ${ testFindCallsImpl[A]('expr) }
+  private def testFindCallsImpl[A: Type](expr: Expr[A])(using q: Quotes): Expr[Data] =
+    new DestructuredExprsFixtures(q).testFindCalls[A](expr)
+
   inline def testSkipContextualWrappers[A](inline expr: A): Data = ${ testSkipContextualWrappersImpl[A]('expr) }
   private def testSkipContextualWrappersImpl[A: Type](expr: Expr[A])(using q: Quotes): Expr[Data] =
     new DestructuredExprsFixtures(q).testSkipContextualWrappers[A](expr)

@@ -393,6 +393,10 @@ val mimaSettings = Seq(
     // `DestructuredExpr.findReferences` - added to the NESTED trait `Exprs#ExprModule`, `private[hearth]` and
     // implemented ONLY by Hearth's own `Expr` object (in ExprsScala2/ExprsScala3), same reasoning as `annotated` above.
     exclude[ReversedMissingMethodProblem]("hearth.typed.Exprs#ExprModule.destructuredReferences"),
+    // `destructuredCalls` - the platform hook behind `DestructuredExpr.findCalls` - added to the NESTED trait
+    // `Exprs#ExprModule`, `private[hearth]` and implemented ONLY by Hearth's own `Expr` object (in ExprsScala2/
+    // ExprsScala3), same reasoning as `annotated` above.
+    exclude[ReversedMissingMethodProblem]("hearth.typed.Exprs#ExprModule.destructuredCalls"),
     // `toSeqExpr` added to the NESTED trait `Exprs#VarArgsModule`, implemented ONLY by Hearth's own `VarArgs` object
     // (in ExprsScala2/ExprsScala3), same reasoning as `annotated` above.
     exclude[ReversedMissingMethodProblem]("hearth.typed.Exprs#VarArgsModule.toSeqExpr"),

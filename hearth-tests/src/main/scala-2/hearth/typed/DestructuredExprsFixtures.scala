@@ -37,6 +37,8 @@ final private class DestructuredExprsFixtures(val c: blackbox.Context)
   def testFindReferencesImpl[A: c.WeakTypeTag](expr: c.Expr[A]): c.Expr[Data] =
     testFindReferences[A](expr)
 
+  def testFindCallsImpl[A: c.WeakTypeTag](expr: c.Expr[A]): c.Expr[Data] = testFindCalls[A](expr)
+
   def testSkipContextualWrappersImpl[A: c.WeakTypeTag](expr: c.Expr[A]): c.Expr[Data] =
     testSkipContextualWrappers[A](expr)
 
@@ -87,6 +89,8 @@ object DestructuredExprsFixtures {
   def testParseBindings[A](expr: A): Data = macro DestructuredExprsFixtures.testParseBindingsImpl[A]
 
   def testFindReferences[A](expr: A): Data = macro DestructuredExprsFixtures.testFindReferencesImpl[A]
+
+  def testFindCalls[A](expr: A): Data = macro DestructuredExprsFixtures.testFindCallsImpl[A]
 
   def testSkipContextualWrappers[A](expr: A): Data = macro DestructuredExprsFixtures.testSkipContextualWrappersImpl[A]
 
