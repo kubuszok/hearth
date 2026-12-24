@@ -314,6 +314,50 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
         bindingsBySymbol: Map[Any, DestructuredExpr.Binding]
     ): List[DestructuredExpr.Reference] = dstrFindReferences(tree, bindingsBySymbol)
 
+    override private[hearth] def collectedCalls(
+        tree: UntypedExpr,
+        methods: List[UntypedMethod]
+    ): List[CollectedCall] = {
+      val bySymbol = methods.iterator.map(method => method.symbol -> method).toMap
+      val found = List.newBuilder[CollectedCall]
+      // `f[T](a)(b)` is `Apply(Apply(TypeApply(f, T), a), b)`: only the outermost node is the call, the inner ones are
+      // its partial applications.
+      @scala.annotation.tailrec
+      def peel(
+          term: Term,
+          typeArgs: List[TypeTree],
+          argss: List[List[Term]]
+      ): (Term, List[TypeTree], List[List[Term]]) =
+        term match {
+          case Apply(function, args)        => peel(function, typeArgs, args :: argss)
+          case TypeApply(function, targs)   => peel(function, targs, argss)
+          case Inlined(_, Nil, inner: Term) => peel(inner, typeArgs, argss)
+          case other                        => (other, typeArgs, argss)
+        }
+      val accumulator = new TreeAccumulator[Unit] {
+        def foldTree(acc: Unit, tree: Tree)(owner: Symbol): Unit = tree match {
+          case call @ (_: Apply | _: TypeApply | _: Ident | _: Select) if bySymbol.contains(call.symbol) =>
+            val term = call.asInstanceOf[Term]
+            val (core, typeArgs, argss) = peel(term, Nil, Nil)
+            found += new CollectedCall(
+              bySymbol(call.symbol),
+              typeArgs.map(arg => UntypedType.as_??(arg.tpe)),
+              argss.map(_.map(arg => UntypedExpr.as_??(arg))),
+              UntypedType.as_??(term.tpe.widen),
+              UntypedExpr.as_??(term)
+            )
+            core match {
+              case Select(qualifier, _) => foldTree(acc, qualifier)(owner)
+              case _                    => ()
+            }
+            argss.foreach(_.foreach(arg => foldTree(acc, arg)(owner)))
+          case _ => foldOverTree(acc, tree)(owner)
+        }
+      }
+      accumulator.foldTree((), tree)(Symbol.spliceOwner)
+      found.result()
+    }
+
     override private[hearth] def annotationConstructorCall(
         annotation: UntypedExpr,
         annotationType: UntypedType

@@ -937,6 +937,40 @@ final class DestructuredExprsSpec extends MacroSuite {
       }
     }
 
+    group("Expr.collectCalls") {
+      import DestructuredExprsFixtures.testCollectCalls
+      import hearth.examples.calls.CallsDsl
+
+      test("finds the calls of the given methods anywhere, with their explicit or inferred type arguments") {
+        def call(method: String, typeArgument: String, arguments: List[List[String]], tpe: String) = Data.map(
+          "method" -> Data(method),
+          "typeArguments" -> Data.list(Data(typeArgument)),
+          "arguments" -> Data(arguments.map(args => Data(args.map(Data(_))))),
+          "type" -> Data(tpe)
+        )
+        testCollectCalls {
+          val inferred: Set[Boolean] = CallsDsl.mark("inferred")
+          val inLambda = List(1).map(_ => CallsDsl.mark[Int]("inLambda"))
+          val inMatch = inLambda match {
+            case Nil => CallsDsl.mark[String]("inMatch")
+            case _   => CallsDsl.unrelated[String]("not looked for")
+          }
+          val ordered = CallsDsl.ordered(CallsDsl.mark[Long]("inArgument").headOption.getOrElse(0L))
+          (inferred, inMatch, ordered)
+        } <==> Data.list(
+          call("mark", "scala.Boolean", List(List("inferred")), "scala.collection.immutable.Set[scala.Boolean]"),
+          call("mark", "scala.Int", List(List("inLambda")), "scala.collection.immutable.Set[scala.Int]"),
+          call("mark", "java.lang.String", List(List("inMatch")), "scala.collection.immutable.Set[java.lang.String]"),
+          call("ordered", "scala.Long", List(List("<not a String>"), List("<not a String>")), "scala.Long"),
+          call("mark", "scala.Long", List(List("inArgument")), "scala.collection.immutable.Set[scala.Long]")
+        )
+      }
+
+      test("finds nothing in an expression without calls of the given methods") {
+        testCollectCalls(CallsDsl.unrelated[Int]("not looked for")) <==> Data.list()
+      }
+    }
+
     group("findReferences / Lambda.unusedParams") {
       import DestructuredExprsFixtures.testFindReferences
 

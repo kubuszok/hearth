@@ -292,6 +292,55 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
         bindingsBySymbol: Map[Any, DestructuredExpr.Binding]
     ): List[DestructuredExpr.Reference]
 
+    /** Every call of one of `methods` anywhere in `expr` - also inside lambdas, pattern matches, local definitions and
+      * code that a macro generated - with the type arguments it was applied to, explicit or inferred, its value
+      * arguments and its type. Methods are matched by identity, never by name. Calls nested in the arguments or the
+      * receiver of a found call are found too, in tree order after it.
+      *
+      * Use it to read what a summoned instance was built from, e.g. which types an implicit macro of your own was
+      * expanded for (`placeholder[A]("key")`), when the information is only in the tree:
+      *
+      * {{{
+      * val placeholders = UntypedType.fromTyped[MyLib.type].unsortedMethods.filter(_.name == "placeholder")
+      * // the types `placeholder[A]` was called with in the summoned instance
+      * val types: List[??] = Expr.collectCalls(summoned, placeholders).flatMap(_.typeArguments.headOption)
+      * }}}
+      *
+      * @since 0.4.8
+      */
+    final def collectCalls[A](expr: Expr[A], methods: Iterable[UntypedMethod]): List[CollectedCall] =
+      if (methods.isEmpty) Nil else collectedCalls(UntypedExpr.fromTyped(expr), methods.toList)
+
+    /** A call found by [[collectCalls]].
+      *
+      * @param method
+      *   the method that is called - one of the methods `collectCalls` was given
+      * @param typeArguments
+      *   the type arguments of the method, explicit or inferred (empty for a method without type parameters)
+      * @param arguments
+      *   the value arguments, one list per parameter list (implicit ones included)
+      * @param tpe
+      *   the type of the call (its result type, with the type arguments applied)
+      * @param expr
+      *   the whole call
+      *
+      * @since 0.4.8
+      */
+    final class CollectedCall private[hearth] (
+        val method: UntypedMethod,
+        val typeArguments: List[??],
+        val arguments: List[List[Expr_??]],
+        val tpe: ??,
+        val expr: Expr_??
+    ) {
+      def position: Option[Position] = UntypedExpr.position(expr.value.asUntyped)
+      override def toString: String =
+        s"CollectedCall(${method.name}, [${typeArguments.map(_.plainPrint).mkString(", ")}], ${expr.value.plainPrint})"
+    }
+
+    /** Platform hook of [[collectCalls]]. */
+    private[hearth] def collectedCalls(tree: UntypedExpr, methods: List[UntypedMethod]): List[CollectedCall]
+
     /** Platform hook of `Annotations.parse`: the exact type an annotation expression constructs (`annotationType` is
       * only a fallback, it may be a supertype), the constructor it calls, and its arguments in the positional order of
       * the constructor's parameters (flattened across the parameter lists), or `None` if the expression is not a

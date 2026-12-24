@@ -45,6 +45,10 @@ object DestructuredExprsFixtures {
   private def testParseBindingsImpl[A: Type](expr: Expr[A])(using q: Quotes): Expr[Data] =
     new DestructuredExprsFixtures(q).testParseBindings[A](expr)
 
+  inline def testCollectCalls[A](inline expr: A): Data = ${ testCollectCallsImpl[A]('expr) }
+  private def testCollectCallsImpl[A: Type](expr: Expr[A])(using q: Quotes): Expr[Data] =
+    new DestructuredExprsFixtures(q).testCollectCalls[A](expr)
+
   inline def testFindReferences[A](inline expr: A): Data = ${ testFindReferencesImpl[A]('expr) }
   private def testFindReferencesImpl[A: Type](expr: Expr[A])(using q: Quotes): Expr[Data] =
     new DestructuredExprsFixtures(q).testFindReferences[A](expr)

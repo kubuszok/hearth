@@ -4125,6 +4125,21 @@ action.findReferences(grammarBindings).headOption.foreach { ref =>
 lambda.unusedParams
 ```
 
+### Finding Calls
+
+`Expr.collectCalls(expr, methods)` (since 0.4.8) walks the complete tree of any expression - not only one you
+destructured, e.g. an instance returned by `Expr.summonImplicit`, with everything that macros generated inside it - and
+returns every call of one of `methods` (`UntypedMethod`s, matched by identity) as an `Expr.CollectedCall`: the
+`method`, its `typeArguments` (also the inferred ones), its value `arguments` (one list per parameter list) as
+`Expr_??`, its type `tpe`, the whole call `expr` and its `position`. Calls nested in the arguments of a found call are
+found too.
+
+```scala
+// which types did my own implicit macro `placeholder[A]` get expanded for inside the summoned instance?
+val placeholders = UntypedType.fromTyped[MyLib.type].unsortedMethods.filter(_.name == "placeholder")
+Expr.collectCalls(summoned, placeholders).flatMap(_.typeArguments.headOption)
+```
+
 ### Convenience Extractors
 
 **Field path extraction** walks `MethodCall` chains where each call has only an `AppliedInstance`:
