@@ -68,8 +68,8 @@ final private[hearth] class DefinitionsResettler[C <: blackbox.Context](val c: C
     else atPos(value.pos)(Typed(untyped, TypeTree(tpe)))
   }
 
-  /** `tree` (a `Tree` of [[c]]), which is going to be moved into a new owner, with its typed parts that need it prepared
-    * for that.
+  /** `tree` (a `Tree` of [[c]]), which is going to be moved into a new owner, with its typed parts that need it
+    * prepared for that.
     */
   def prepareForNewOwner(tree: Any): Any = {
     object preparer extends Transformer {

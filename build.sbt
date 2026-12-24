@@ -374,6 +374,12 @@ val mimaSettings = Seq(
     // is implemented ONLY by Hearth's own `Expr` object (in ExprsScala2/ExprsScala3), so the interface and its
     // implementation are always evicted together - no user has a standalone `ExprModule` implementation to break.
     exclude[ReversedMissingMethodProblem]("hearth.typed.Exprs#ExprModule.annotated"),
+    // `ofVal`/`ofLazy`/`ofDef0` overloads taking `isImplicit` added to the NESTED trait `Exprs#ValDefBuilderModule`.
+    // That trait is part of the MacroCommons cake and is implemented ONLY by Hearth's own `ValDefBuilder` object (in
+    // ExprsScala2/ExprsScala3), so the interface and its implementation are always evicted together.
+    exclude[ReversedMissingMethodProblem]("hearth.typed.Exprs#ValDefBuilderModule.ofVal"),
+    exclude[ReversedMissingMethodProblem]("hearth.typed.Exprs#ValDefBuilderModule.ofLazy"),
+    exclude[ReversedMissingMethodProblem]("hearth.typed.Exprs#ValDefBuilderModule.ofDef0"),
     // `destructuredReferences` - the platform hook behind
     // `DestructuredExpr.findReferences` - added to the NESTED trait `Exprs#ExprModule`, `private[hearth]` and
     // implemented ONLY by Hearth's own `Expr` object (in ExprsScala2/ExprsScala3), same reasoning as `annotated` above.
