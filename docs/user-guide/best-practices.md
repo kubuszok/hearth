@@ -105,6 +105,15 @@ several smaller `def`s. This approach:
 
 !!! tip "Use [`ValDefs`](basic-utilities.md#valdefs) and combine them with `.map2`/`.traverse` (they have no `Parallel` instance) and/or use [`ValDefsCache`](basic-utilities.md#valdefscache) to define multiple `def`s in scope, use them, and prepend before the final expression."
 
+### Keep generated code flat when it grows with the input
+
+A fold that adds one level to the tree per subtype, field or element (`else` chains, `::` chains, `:::` chains) breaks
+at a few hundred steps: the compiler's stack overflows, Scala 3.10 reports `Recursion limit exceeded`, and the method
+is too large for the JIT. Dispatch on names with `MatchCase.matchOnString` (a switch, split into chunks), split other
+chains with `Expr.foldRightChunked`, and build collections with `Expr.listOf` / `Expr.concatLists` - see
+[Code for many cases or items](basic-utilities.md#code-for-many-cases-or-items-since-048). Test a derivation for a
+type with a few hundred subtypes or fields on every Scala version you support, including the newest.
+
 ### Allow previewing macro logic
 
 Macros allow us to show some information which is not an error:

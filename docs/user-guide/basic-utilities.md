@@ -2221,6 +2221,35 @@ would not be specific enough. `Expr.singletonOf[A]` can be used to obtain the si
     }
     ```
 
+### Code for many cases or items (since 0.4.8)
+
+Folding an expression once per subtype, field or element (`cases.foldRight(default)(...)` building `if ... else ...`,
+`items.foldRight(Nil)(... :: ...)`) nests the tree once per step. A few hundred steps overflow the compiler's stack
+(also on Scala 2 and on 3.3), Scala 3.10 rejects such code with `Recursion limit exceeded` (`-Xmax-fuel`), and a
+method with hundreds of branches is over the 8000 bytes that HotSpot JIT-compiles. These builders produce the same
+behaviour with bounded depth:
+
+| Method                                                                 | Generates                                                                                                                                             |
+|------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `MatchCase.matchOnString[A](scrutinee, cases, default, chunkSize = 32)` | `scrutinee match { case "a" => ...; case "b" => ...; case _ => default }`: literal names are literal patterns (a `hashCode` switch), other names are compared in a guard, a repeated literal is dropped (the first case wins); more than `chunkSize` cases are split into local `def`s falling through to the next one |
+| `Expr.foldRightChunked[X, A](items, last, chunkSize = 16)(link)`       | `items.foldRight(last)(link)` with the chain split into local `def`s of `chunkSize` items, each ending with a call of the next one - `chunkSize + n / chunkSize` levels deep; items are tested in order and only as far as needed |
+| `Expr.concatLists[A](parts)`                                           | `parts` concatenated as a balanced tree of `:::` (`log2(n)` levels deep), evaluated in order                                                           |
+| `Expr.listOf[A](items)`                                                | `List(item1, ..., itemN)` in one call, evaluated in order                                                                                               |
+
+```scala
+// decoding an enum by name: one switch, chunks of 32 cases
+MatchCase.matchOnString[A](nameExpr, values.map(v => Expr(v.name) -> v.expr), Expr.quote(fail(name)))
+
+// subtypes tested by something else than a name
+Expr.foldRightChunked(subtypes, Expr.quote(fail(name))) { (subtype, rest) =>
+  Expr.quote(if (Expr.splice(isOf(subtype))) Expr.splice(decode(subtype)) else Expr.splice(rest))
+}
+```
+
+`link` should use the rest of the chain at most once. The builders bound the depth of the tree, not its size: 400
+parts of a `concatLists` or items of a `listOf` are still one method of that size, so keep each part small (e.g. a
+call of a cached `def`, see [`ValDefsCache`](#valdefscache)).
+
 ### `ValDefs`
 
 If you know the types and number of `val`/`var`/`lazy val`/`def` upfront, things are simple:
