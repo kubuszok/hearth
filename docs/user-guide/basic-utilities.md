@@ -2412,6 +2412,42 @@ Only the code that the definition is visible from can find it: the code given to
 `ValDefsCache.toValDefs`. An implicit `lazy val` is never moved to the holder objects that keep a large number of
 cached `lazy val`s (see `-Xmacro-settings:hearth.lazyValHolderThreshold`), where implicit searches would not see it.
 
+`ValDefs.createVal`, `createLazy` and `createDef` take the same flag: `ValDefs.createLazy(expr, "showInt", isImplicit = true)`.
+
+A derivation that generates instances for its sibling types sometimes needs a generic instance built from other
+instances - an `implicit def` with type parameters and an implicit parameter list. `ValDefs.createImplicitDef` creates
+one (on Scala 3 too); `signature` gives the types of the implicit parameters and the result type for the type
+parameters, `body` gives the body for the type parameters and the implicit parameters:
+
+```scala
+// implicit def showList[A](implicit a: Show[A]): Show[List[A]] = ...
+val showList: ValDefs[Unit] = ValDefs.createImplicitDef(
+  "showList",
+  typeParameters = List("A"),
+  signature = { typeParameters =>
+    val a = typeParameters.head
+    import a.Underlying as A
+    (List(Type.of[Show[A]].as_??), Type.of[Show[List[A]]].as_??)
+  },
+  body = { (typeParameters, parameters) =>
+    val a = typeParameters.head
+    import a.Underlying as A
+    val showA = parameters.head.value.asInstanceOf[Expr[Show[A]]]
+    Expr
+      .quote(new Show[List[A]] { def show(as: List[A]): String = as.map(Expr.splice(showA).show).mkString(", ") })
+      .as_??(using Type.of[Show[List[A]]])
+  }
+)
+showList.use(_ => ...) // implicit searches here find showList (and the instances it needs)
+```
+
+The type parameters are of kind `*` without bounds, and the parameters are always implicit: a `def` with a
+non-implicit parameter list would be an implicit conversion, which `createImplicitDef` cannot create (nor can the
+`ValDefBuilder.ofDefN` builders mark one as implicit). The body has to conform to the result type: Scala 3 reports
+it when the macro builds it, Scala 2 when the expansion is typed. Combine it with the cached definitions through
+`ValDefs`' applicative (`cache.toValDefs.map2(showList)(...)`, or `use` one inside the other) - `ValDefsCache` caches only
+what `ValDefBuilder` builds.
+
 !!! tip "`ValDefBuilder` is useful when you need to build definitions programmatically, especially when you need recursive definitions or error aggregation with effects like `MIO`."
 
 !!! warning "`DirectStyle[ValDefBuilder[S, R, *]]` requires an explicit import"

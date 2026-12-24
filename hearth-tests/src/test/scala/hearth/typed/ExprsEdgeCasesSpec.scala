@@ -118,6 +118,15 @@ final class ExprsEdgeCasesSpec extends MacroSuite {
         )
       }
 
+      test("implicit ValDefs and implicit defs with type and implicit parameters are found in the code using them") {
+        ExprsEdgeCasesFixtures.testImplicitDefinitionsWithParameters <==> Data.map(
+          "generic implicit def with an implicit parameter (found by a macro)" -> Data("list of int"),
+          "implicit def with an implicit parameter" -> Data("option of string"),
+          "generic implicit def without parameters" -> Data("set"),
+          "implicit def (found by a macro)" -> Data("boolean")
+        )
+      }
+
       test("methods Expr.unapply and expr.value return None for expressions that are not compile-time constants") {
         val runtimeInt = List(1).head
         val runtimeString = List("a").head
