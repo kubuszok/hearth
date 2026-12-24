@@ -56,8 +56,10 @@ trait MIOIntegrations { this: MacroTypedCommons =>
       * @param failOnErrorLog
       *   whether to fail if there are error logs, if true, the macro expansion will fail if there is any error log
       * @param timeout
-      *   maximum time allowed for the MIO computation before it is terminated with a timeout error; defaults to 2
-      *   seconds
+      *   maximum time allowed for the MIO computation before it is terminated with a timeout error; defaults to 10
+      *   seconds (2 seconds before Hearth 0.4.8). It is a guard against a looping derivation, not a performance budget:
+      *   the time a large type legitimately takes on a loaded machine has to fit in it, so a library may still raise it
+      *   (e.g. with its own `-Xmacro-settings` key)
       * @param renderFailure
       *   if macro expansion failed and there are both errors logs and exceptions, this function will be called to
       *   render the error message
@@ -71,7 +73,7 @@ trait MIOIntegrations { this: MacroTypedCommons =>
         errorRendering: LogRendering = RenderFrom(Log.Level.Error),
         failOnErrorLog: Boolean = false,
         timeout: scala.concurrent.duration.FiniteDuration =
-          scala.concurrent.duration.FiniteDuration(2, java.util.concurrent.TimeUnit.SECONDS)
+          scala.concurrent.duration.FiniteDuration(10, java.util.concurrent.TimeUnit.SECONDS)
     )(
         renderFailure: (String, fp.data.NonEmptyVector[Throwable]) => String
     ): Expr[A] = Environment.handleMioTerminationException(fp.effect.MIO.runOwnedBy(Environment) {

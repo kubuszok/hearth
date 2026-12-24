@@ -75,7 +75,7 @@ For detailed guidance on each topic, see [Best Practices](best-practices.md) and
 - [ ] Read global options from namespaced `-Xmacro-settings:<library>.<key>=...` (`Environment.typedSettings`), never from JVM properties
 - [ ] Read local options from an implicit config, annotations or a DSL, and evaluate them at compile time where possible (`semiEval`)
 - [ ] Warn or fail on unknown and invalid values. Do not separate list values with `,` — Scala 3 splits `-Xmacro-settings` on commas
-- [ ] Make the `runToExprOrFail` timeout configurable (e.g. `<library>.timeout`) — the 2 s default is too tight for big types on a loaded CI machine
+- [ ] Make the `runToExprOrFail` timeout configurable (e.g. `<library>.timeout`) — the 10 s default (2 s before 0.4.8) can still be too tight for very big types on a loaded CI machine
 
 ## Introspection
 
