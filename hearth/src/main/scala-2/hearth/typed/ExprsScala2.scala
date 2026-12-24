@@ -2285,24 +2285,74 @@ trait ExprsScala2 extends Exprs { this: MacroCommonsScala2 =>
       new ValDefs[Expr[A]](Vector(asGeneratedDefinition(q"$mods def $name: ${Type[A]} = $value")), c.Expr[A](q"$name"))
     }
 
-    // The type parameters do not exist until the definition is typed, so the signature and the body get stand-ins for
-    // them (the free types that cross-quotes use for the type parameters of methods written in a quote), which are then
-    // replaced by references to the type parameters by name.
     override def createImplicitDef(
         freshName: FreshName,
-        typeParameters: List[String],
-        signature: List[??] => (List[??], ??),
-        body: (List[??], List[Expr_??]) => Expr_??
-    ): ValDefs[Unit] = {
+        typeParameters: List[TypeParameter],
+        signature: List[UntypedType] => (List[??], ??),
+        body: (List[UntypedType], List[Expr_??]) => Expr_??
+    ): ValDefs[Unit] = new ValDefs[Unit](Vector(implicitDef(freshName, typeParameters, signature, body)), ())
+
+    // The type parameters do not exist until the definition is typed, so the signature and the body get stand-ins for
+    // them (free types, as cross-quotes uses for the type parameters of methods written in a quote), which are then
+    // replaced by references to the type parameters by name.
+    private[typed] def implicitDef(
+        freshName: FreshName,
+        typeParameters: List[TypeParameter],
+        signature: List[UntypedType] => (List[??], ??),
+        body: (List[UntypedType], List[Expr_??]) => Expr_??
+    ): ValOrDefDef = {
+      import c.universe.internal.{polyType, reificationSupport, setInfo, typeBounds}, reificationSupport.*
       val name = freshName match {
         case FreshName.FromPrefix(prefix) => Expr.platformSpecific.freshTerm(prefix)
         case _                            => Expr.platformSpecific.freshTerm("implicitDef")
       }
-      val typeParameterNames = typeParameters.map(prefix => TypeName(c.freshName(prefix)))
-      val standIns: List[??] = typeParameterNames.map { typeParameterName =>
-        UntypedType.as_??(CrossQuotes.localTypeParam(typeParameterName.decodedName.toString, 0).asInstanceOf[c.Type])
+      val anyBounds = typeBounds(definitions.NothingTpe, definitions.AnyTpe)
+      final case class StandIn(param: TypeParameter, sym: Symbol, name: TypeName, nested: List[StandIn])
+      // A type constructor's stand-in has to have the right kind, so that it can be applied (and passed as an argument).
+      def kindOf(nested: List[StandIn]): c.universe.Type =
+        if (nested.isEmpty) anyBounds else polyType(nested.map(_.sym), anyBounds)
+      def standInParameters(owner: Symbol, kind: List[TypeParameter]): List[StandIn] = kind.map { param =>
+        val paramName = TypeName(c.freshName(param.name))
+        val sym = newNestedSymbol(owner, paramName, NoPosition, Flag.PARAM | Flag.DEFERRED, isClass = false)
+        val nested = standInParameters(sym, param.typeParameters)
+        setInfo(sym, kindOf(nested))
+        StandIn(param, sym, paramName, nested)
       }
-      val (parameterTypes, resultType) = signature(standIns)
+      val standIns = typeParameters.map { param =>
+        val paramName = TypeName(c.freshName(param.name))
+        // Without `DEFERRED` even `Nothing` is not its subtype.
+        val sym = newFreeType(paramName.decodedName.toString, Flag.PARAM | Flag.DEFERRED)
+        val nested = standInParameters(sym, param.typeParameters)
+        setInfo(sym, kindOf(nested))
+        StandIn(param, sym, paramName, nested)
+      }
+      val standInTypes: List[UntypedType] =
+        standIns.map(standIn => c.universe.internal.typeRef(NoPrefix, standIn.sym, Nil))
+      def typeDefOf(standIn: StandIn): TypeDef = {
+        val lower = standIn.param.lowerBound(standInTypes)
+        val upper = standIn.param.upperBound(standInTypes)
+        // The bounds of a proper type are also the stand-in's, so that the signature and the body can rely on them.
+        if (standIn.nested.isEmpty && (lower.isDefined || upper.isDefined))
+          setInfo(standIn.sym, typeBounds(lower.getOrElse(definitions.NothingTpe), upper.getOrElse(definitions.AnyTpe)))
+        // A type constructor bounding `F[X]` is applied to `X` (`F[X] <: Iterable[X]`), referred to by name, as the
+        // stand-ins are.
+        def boundTree(bound: UntypedType): Tree =
+          if (standIn.nested.isEmpty) TypeTree(bound)
+          else {
+            val nestedRefs = standIn.nested.map { nested =>
+              c.universe.internal.typeRef(NoPrefix, newFreeType(nested.name.decodedName.toString, Flag.PARAM), Nil)
+            }
+            TypeTree(appliedType(bound, nestedRefs))
+          }
+        TypeDef(
+          Modifiers(Flag.PARAM),
+          standIn.name,
+          standIn.nested.map(typeDefOf),
+          TypeBoundsTree(lower.fold[Tree](EmptyTree)(boundTree), upper.fold[Tree](EmptyTree)(boundTree))
+        )
+      }
+      val typeParameterDefs = standIns.map(typeDefOf)
+      val (parameterTypes, resultType) = signature(standInTypes)
       val parameters = parameterTypes.map { parameterType =>
         val parameterName = Expr.platformSpecific.freshTerm("evidence")
         val tpe = parameterType.Underlying.asUntyped
@@ -2311,10 +2361,7 @@ trait ExprsScala2 extends Exprs { this: MacroCommonsScala2 =>
       val parameterExprs = parameters.map { case (_, parameterName, tpe) =>
         UntypedExpr.as_??(q"$parameterName", tpe)
       }
-      val bodyTree = body(standIns, parameterExprs).value.tree
-      val typeParameterDefs = typeParameterNames.map { typeParameterName =>
-        TypeDef(Modifiers(Flag.PARAM), typeParameterName, Nil, TypeBoundsTree(EmptyTree, EmptyTree))
-      }
+      val bodyTree = body(standInTypes, parameterExprs).value.tree
       val parameterDefs = parameters.map(_._1)
       val definition = DefDef(
         Modifiers(Flag.IMPLICIT),
@@ -2329,9 +2376,11 @@ trait ExprsScala2 extends Exprs { this: MacroCommonsScala2 =>
         .asInstanceOf[c.Expr[Any]]
         .tree match {
         case Block(List(stripped: DefDef), _) => stripped
-        case other                            => hearthAssertionFailed(s"Expected a block with a def, got: $other")
+        // $COVERAGE-OFF$
+        case other => hearthAssertionFailed(s"Expected a block with a def, got: $other")
+        // $COVERAGE-ON$
       }
-      new ValDefs[Unit](Vector(asGeneratedDefinition(withoutStandIns)), ())
+      asGeneratedDefinition(withoutStandIns)
     }
 
     /** A generated `lazy val` or `def` with its body prepared by [[asGeneratedBody]]. */
@@ -3856,6 +3905,32 @@ trait ExprsScala2 extends Exprs { this: MacroCommonsScala2 =>
   }
 
   object ValDefsCache extends ValDefsCacheModule {
+
+    // Implicit `def`s are not called by name, so they are told apart from the other definitions by their key alone.
+    private def implicitDefKey(key: String): Key = new Key(key, Seq.empty, c.universe.definitions.NothingTpe)
+
+    override def forwardDeclareImplicitDef(cache: ValDefsCache, key: String): ValDefsCache =
+      cache.forwardDeclare(implicitDefKey(key), ())
+
+    override def buildImplicitDef(cache: ValDefsCache, key: String, definition: ValDefs.ImplicitDef): ValDefsCache =
+      if (cache.isBuilt(implicitDefKey(key)))
+        hearthRequirementFailed(s"buildImplicitDef('$key'): an implicit def with this key was already built")
+      else
+        cache.set(
+          implicitDefKey(key),
+          (),
+          ValDefs.implicitDef(
+            definition.freshName,
+            definition.typeParameters,
+            definition.signature,
+            definition.body
+          )
+        )
+
+    override def hasImplicitDef(cache: ValDefsCache, key: String): Boolean =
+      cache.get[Unit](implicitDefKey(key)).isDefined
+
+    override def isImplicitDefBuilt(cache: ValDefsCache, key: String): Boolean = cache.isBuilt(implicitDefKey(key))
 
     final private[typed] case class Key(name: String, args: Seq[UntypedType], returned: UntypedType) {
 

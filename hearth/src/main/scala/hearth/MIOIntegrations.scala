@@ -198,6 +198,26 @@ trait MIOIntegrations { this: MacroTypedCommons =>
 
   implicit final class MLocalCacheOps(private val cache: MLocal[ValDefsCache]) {
 
+    /** Declares the implicit `def` stored under `key`, see `ValDefsCache.forwardDeclareImplicitDef`.
+      *
+      * @since 0.4.8
+      */
+    def forwardDeclareImplicitDef(key: String): MIO[Unit] = for {
+      cache1 <- cache.get
+      _ <- cache.set(cache1.forwardDeclareImplicitDef(key))
+    } yield ()
+
+    /** Builds the implicit `def` stored under `key`, see `ValDefsCache.buildImplicitDef`. Fails if `key` was already
+      * built.
+      *
+      * @since 0.4.8
+      */
+    def buildImplicitDef(key: String, definition: ValDefs.ImplicitDef): MIO[Unit] = for {
+      cache1 <- cache.get
+      cache2 <- MIO(cache1.buildImplicitDef(key, definition))
+      _ <- cache.set(cache2)
+    } yield ()
+
     /** Declares `key` in the cache before its body is built, so recursive references from a later [[buildCachedWith]]
       * resolve to the declaration instead of looping.
       *

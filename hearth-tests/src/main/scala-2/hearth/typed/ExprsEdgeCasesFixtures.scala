@@ -34,6 +34,11 @@ final private class ExprsEdgeCasesFixtures(val c: blackbox.Context)
 
   def testImplicitDefinitionsWithParametersImpl: c.Expr[Data] = testImplicitDefinitionsWithParameters
 
+  def testImplicitDefinitionsWithHigherKindsAndBoundsImpl: c.Expr[Data] =
+    testImplicitDefinitionsWithHigherKindsAndBounds
+
+  def testImplicitDefinitionsInCacheImpl: c.Expr[Data] = testImplicitDefinitionsInCache
+
   import c.universe.Quasiquote
 
   // Untyped, so the implicit search is done where the expansion is typed.
@@ -134,6 +139,11 @@ object ExprsEdgeCasesFixtures {
 
   def testImplicitDefinitionsWithParameters: Data =
     macro ExprsEdgeCasesFixtures.testImplicitDefinitionsWithParametersImpl
+
+  def testImplicitDefinitionsWithHigherKindsAndBounds: Data =
+    macro ExprsEdgeCasesFixtures.testImplicitDefinitionsWithHigherKindsAndBoundsImpl
+
+  def testImplicitDefinitionsInCache: Data = macro ExprsEdgeCasesFixtures.testImplicitDefinitionsInCacheImpl
 
   def testExprValueInt(expr: Int): Data = macro ExprsEdgeCasesFixtures.testExprValueIntImpl
 
