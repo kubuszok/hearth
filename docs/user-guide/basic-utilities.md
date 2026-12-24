@@ -4125,6 +4125,23 @@ action.findReferences(grammarBindings).headOption.foreach { ref =>
 lambda.unusedParams
 ```
 
+### Finding Calls
+
+`DestructuredExpr.findCalls(expr, methods*)` (since 0.4.8) returns every call of one of `methods` (`UntypedMethod`s,
+matched by identity, never by name) anywhere in an expression, as `DestructuredExpr.MethodCall`s, in tree order. Like
+`findReferences` it walks the complete tree - also lambdas, pattern matches, local definitions, and code that macros
+generated, e.g. in an instance returned by `Expr.summonImplicit` - and then destructures each call it found, so you get
+the typed `method`, the type arguments (also the inferred ones) and value arguments in `applied`, the `receiver` and
+the `position`. Calls nested in the receiver or the arguments of a found call are found too.
+
+```scala
+// which types was `placeholder[A]` of MyLib called with in the summoned instance?
+val placeholders = UntypedType.fromTyped[MyLib.type].unsortedMethodsNamed("placeholder")
+val types: List[??] = DestructuredExpr.findCalls(summoned, placeholders*).flatMap(_.applied).collect {
+  case types: DestructuredExpr.MethodCall.AppliedTypes => types.typeArgs.head
+}
+```
+
 ### Convenience Extractors
 
 **Field path extraction** walks `MethodCall` chains where each call has only an `AppliedInstance`:

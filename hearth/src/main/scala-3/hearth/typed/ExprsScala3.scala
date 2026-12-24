@@ -314,6 +314,39 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
         bindingsBySymbol: Map[Any, DestructuredExpr.Binding]
     ): List[DestructuredExpr.Reference] = dstrFindReferences(tree, bindingsBySymbol)
 
+    override private[hearth] def destructuredCalls(
+        tree: UntypedExpr,
+        methods: List[UntypedMethod]
+    ): List[UntypedExpr] = {
+      val symbols = methods.iterator.map(_.symbol).toSet
+      val found = List.newBuilder[UntypedExpr]
+      // `f[T](a)(b)` is `Apply(Apply(TypeApply(f, T), a), b)`: only the outermost node is the call, the inner ones are
+      // its partial applications.
+      @scala.annotation.tailrec
+      def peel(term: Term, argss: List[List[Term]]): (Term, List[List[Term]]) = term match {
+        case Apply(function, args)        => peel(function, args :: argss)
+        case TypeApply(function, _)       => peel(function, argss)
+        case Inlined(_, Nil, inner: Term) => peel(inner, argss)
+        case other                        => (other, argss)
+      }
+      val accumulator = new TreeAccumulator[Unit] {
+        def foldTree(acc: Unit, tree: Tree)(owner: Symbol): Unit = tree match {
+          case call @ (_: Apply | _: TypeApply | _: Ident | _: Select) if symbols.contains(call.symbol) =>
+            val term = call.asInstanceOf[Term]
+            found += term
+            val (core, argss) = peel(term, Nil)
+            core match {
+              case Select(qualifier, _) => foldTree(acc, qualifier)(owner)
+              case _                    => ()
+            }
+            argss.foreach(_.foreach(arg => foldTree(acc, arg)(owner)))
+          case _ => foldOverTree(acc, tree)(owner)
+        }
+      }
+      accumulator.foldTree((), tree)(Symbol.spliceOwner)
+      found.result()
+    }
+
     override private[hearth] def annotationConstructorCall(
         annotation: UntypedExpr,
         annotationType: UntypedType

@@ -224,6 +224,26 @@ trait DestructuredExprsFixturesImpl { this: MacroCommons =>
     Expr(render(DestructuredExpr.parse(expr)))
   }
 
+  /** Reports every call of `CallsDsl.mark`/`CallsDsl.ordered` in `expr`, as found by `DestructuredExpr.findCalls`. */
+  def testFindCalls[A: Type](expr: Expr[A]): Expr[Data] = {
+    val dsl = UntypedType.fromTyped(using Type.of[examples.calls.CallsDsl.type])
+    val methods = dsl.unsortedMethodsNamed("mark") ++ dsl.unsortedMethodsNamed("ordered")
+    Expr(Data(DestructuredExpr.findCalls(expr, methods*).map { call =>
+      Data.map(
+        "method" -> Data(call.method.name),
+        "typeArguments" -> Data(call.applied.collect { case types: DestructuredExpr.MethodCall.AppliedTypes =>
+          types.typeArgs.map(t => Data(t.plainPrint))
+        }.flatten),
+        "arguments" -> Data(call.applied.collect { case values: DestructuredExpr.MethodCall.AppliedValues =>
+          Data(values.args.map(arg => Data(arg.plainPrint)))
+        }),
+        "receiver" -> Data(call.receiver.fold("<none>")(_.plainPrint)),
+        "type" -> Data(call.tpe.plainPrint),
+        "hasPosition" -> Data(call.position.isDefined)
+      )
+    }))
+  }
+
   /** Reports, for a lambda: its unused parameters and how many references each parameter and each block-local val has
     * anywhere in the body - including inside sub-trees that are `NonDestructurable` (pattern matches, etc.).
     */

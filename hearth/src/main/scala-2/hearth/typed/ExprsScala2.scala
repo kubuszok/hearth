@@ -392,6 +392,41 @@ trait ExprsScala2 extends Exprs { this: MacroCommonsScala2 =>
         bindingsBySymbol: Map[Any, DestructuredExpr.Binding]
     ): List[DestructuredExpr.Reference] = dstrFindReferences(tree, bindingsBySymbol)
 
+    override private[hearth] def destructuredCalls(
+        tree: UntypedExpr,
+        methods: List[UntypedMethod]
+    ): List[UntypedExpr] = {
+      val symbols: Set[Symbol] = methods.iterator.map(method => method.symbol: Symbol).toSet
+      val found = List.newBuilder[UntypedExpr]
+      // `f[T](a)(b)` is `Apply(Apply(TypeApply(f, T), a), b)`: only the outermost node is the call, the inner ones are
+      // its partial applications.
+      @scala.annotation.tailrec
+      def peel(tree: Tree, argss: List[List[Tree]]): (Tree, List[List[Tree]]) = tree match {
+        case Apply(function, args)  => peel(function, args :: argss)
+        case TypeApply(function, _) => peel(function, argss)
+        case other                  => (other, argss)
+      }
+      def isCall(tree: Tree): Boolean = tree match {
+        case _: Apply | _: TypeApply | _: Ident | _: Select =>
+          tree.symbol != null && tree.symbol != NoSymbol && tree.tpe != null && symbols.contains(tree.symbol)
+        case _ => false
+      }
+      object traverser extends Traverser {
+        override def traverse(tree: Tree): Unit =
+          if (isCall(tree)) {
+            found += tree
+            val (core, argss) = peel(tree, Nil)
+            core match {
+              case Select(qualifier, _) => traverse(qualifier)
+              case _                    => ()
+            }
+            argss.foreach(_.foreach(traverse))
+          } else super.traverse(tree)
+      }
+      traverser.traverse(tree)
+      found.result()
+    }
+
     override private[hearth] def annotationConstructorCall(
         annotation: UntypedExpr,
         annotationType: UntypedType

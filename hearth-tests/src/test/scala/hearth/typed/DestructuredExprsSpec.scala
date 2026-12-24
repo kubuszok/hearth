@@ -937,6 +937,98 @@ final class DestructuredExprsSpec extends MacroSuite {
       }
     }
 
+    group("findCalls") {
+      import DestructuredExprsFixtures.testFindCalls
+      import hearth.examples.calls.CallsDsl
+
+      def call(
+          method: String,
+          typeArgument: String,
+          arguments: List[List[String]],
+          receiver: String,
+          tpe: String
+      ): Data = Data.map(
+        "method" -> Data(method),
+        "typeArguments" -> Data.list(Data(typeArgument)),
+        "arguments" -> Data(arguments.map(args => Data(args.map(Data(_))))),
+        "receiver" -> Data(receiver),
+        "type" -> Data(tpe),
+        "hasPosition" -> Data(true)
+      )
+
+      test("finds the calls of the given methods anywhere, with their explicit or inferred type arguments") {
+        testFindCalls {
+          val inferred: Set[Boolean] = CallsDsl.mark("inferred")
+          val inLambda = List(1).map(_ => CallsDsl.mark[Int]("inLambda"))
+          val inMatch = inLambda match {
+            case Nil => CallsDsl.mark[String]("inMatch")
+            case _   => CallsDsl.unrelated[String]("not looked for")
+          }
+          val ordered = CallsDsl.ordered(CallsDsl.mark[Long]("inArgument").headOption.getOrElse(0L))
+          (inferred, inMatch, ordered)
+        } <==> Data.list(
+          call(
+            "mark",
+            "scala.Boolean",
+            List(List("\"inferred\"")),
+            "CallsDsl",
+            "scala.collection.immutable.Set[scala.Boolean]"
+          ),
+          call(
+            "mark",
+            "scala.Int",
+            List(List("\"inLambda\"")),
+            "CallsDsl",
+            "scala.collection.immutable.Set[scala.Int]"
+          ),
+          call(
+            "mark",
+            "java.lang.String",
+            List(List("\"inMatch\"")),
+            "CallsDsl",
+            "scala.collection.immutable.Set[java.lang.String]"
+          ),
+          call(
+            "ordered",
+            "scala.Long",
+            List(
+              List("CallsDsl.mark[scala.Long](\"inArgument\").headOption.getOrElse[scala.Long](0L)"),
+              List("Ordering.Long")
+            ),
+            "CallsDsl",
+            "scala.Long"
+          ),
+          call(
+            "mark",
+            "scala.Long",
+            List(List("\"inArgument\"")),
+            "CallsDsl",
+            "scala.collection.immutable.Set[scala.Long]"
+          )
+        )
+      }
+
+      test(
+        "finds calls inside the methods of an implicit class used in the expression only if they are in the expression"
+      ) {
+        import CallsDsl.MarkOps
+        testFindCalls("key".marked) <==> Data.list()
+      }
+
+      test("finds the calls of imported methods") {
+        testFindCalls {
+          import CallsDsl.mark
+          mark[Int]("imported")
+        } <==> Data.list(
+          call("mark", "scala.Int", List(List("\"imported\"")), "<none>", "scala.collection.immutable.Set[scala.Int]")
+        )
+      }
+
+      test("finds nothing in an expression without calls of the given methods") {
+        testFindCalls(CallsDsl.unrelated[Int]("not looked for")) <==> Data.list()
+      }
+    }
+
     group("findReferences / Lambda.unusedParams") {
       import DestructuredExprsFixtures.testFindReferences
 
