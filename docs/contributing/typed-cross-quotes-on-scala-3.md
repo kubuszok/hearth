@@ -114,6 +114,12 @@ They compile `src/test/scalajvm/` too, so they run every test of the LTS JVM row
 tests that only the typed mode can pass (lookalike `Expr.quote`, `Expr.splice` and `Type.of` in a macro bundle and
 outside of macro code), which every other Scala 3 row compiles.
 
+With `typed=false` the plugin still runs a small post-typer phase, `hearth:cross-quotes-evidences`
+(`CrossQuotesTypedPhase(evidencesOnly = true)`): it materializes `Type.Ctor.Of`, and gives the native quotes the
+`scala.quoted.Type` of the type constructors that only a type constructor evidence the pre-typer phase did not recognise
+by name (e.g. a user-defined one) stands for. That works because the compiler heals quotes in Staging, after this phase,
+not in the typer (see [User-defined type constructors](user-defined-type-constructors.md)).
+
 There is no untyped row for the Next tier (3.10): the old phase works before the typer and so depends on fewer
 compiler internals than the typed one, and the Next-LTS untyped row already runs the LTS-built jar on a later compiler.
 

@@ -1,14 +1,7 @@
 package hearth
 package crossquotes
 
-import hearth.NegCompiler.{
-  compile,
-  compileWithoutCrossQuotesPlugin,
-  inMacroCommons,
-  isScala3,
-  isUntypedCrossQuotes,
-  macroAnnotations
-}
+import hearth.NegCompiler.{compile, compileWithoutCrossQuotesPlugin, inMacroCommons, isScala3, macroAnnotations}
 
 /** Mistakes in user-defined type constructors, reported with the same messages on Scala 2 and Scala 3 (the compiler is
   * run in a separate JVM, because `compileErrors` does not run macro annotations nor the phases after the typer).
@@ -170,13 +163,6 @@ final class UserCtorCompileErrorsSpec extends MacroSuite {
     def ambiguous(names: String): String =
       s"Cross-Quotes: several type constructor evidences of G are in implicit scope ($names), so it is ambiguous which constructor G stands for - keep only one of them"
 
-    // The untyped rewriting does not use evidences of its own types, and turns each Type.CtorN into a given.
-    def untyped(builtIn: Boolean): String =
-      if (builtIn) "Ambiguous given instances: both given instance"
-      else "Reference to G within quotes requires a given scala.quoted.Type[G]"
-    def expected(names: String, builtIn: Boolean): String =
-      if (isScala3 && isUntypedCrossQuotes) untyped(builtIn) else ambiguous(names)
-
     test("in one method") {
       compile(
         "Ambiguous.scala" -> inMacroCommons(
@@ -187,7 +173,7 @@ final class UserCtorCompileErrorsSpec extends MacroSuite {
             Expr.quote(Option.empty[G[Option, Int]])
           """
         )
-      )().check(expected("first, second", builtIn = false))
+      )().check(ambiguous("first, second"))
     }
 
     test("in a method and in its class") {
@@ -202,7 +188,7 @@ final class UserCtorCompileErrorsSpec extends MacroSuite {
           }
           """
         )
-      )().check(expected("first, second", builtIn = false))
+      )().check(ambiguous("first, second"))
     }
 
     test("two built-in evidences") {
@@ -213,15 +199,15 @@ final class UserCtorCompileErrorsSpec extends MacroSuite {
             Expr.quote(Option.empty[G[Int]])
           """
         )
-      )().check(expected("first, second", builtIn = true))
+      )().check(ambiguous("first, second"))
     }
   }
 
-  group("With the untyped Cross-Quotes (typed=false) on Scala 3") {
+  group("Cross-Quotes: evidences of user-defined constructors in quotes, in every mode") {
 
-    test("user-defined evidences work outside of quotes but are not used by them") {
-      val output = compile(
-        "Untyped.scala" -> inMacroCommons(
+    test("the evidence of a generated constructor is used by a quote") {
+      compile(
+        "Quoted.scala" -> inMacroCommons(
           """
           @GenerateCtor trait CtorK2[HKT[_[_], _]] extends Type.Ctor {
             def apply[F[_], A](implicit F: Type.Ctor1[F], A: Type[A]): Type[HKT[F, A]]
@@ -231,12 +217,20 @@ final class UserCtorCompileErrorsSpec extends MacroSuite {
             Expr.quote(Option.empty[G[Option, Int]])
           """
         )
-      )(macroAnnotations*)
-      // That rewriting runs before the typer, so it cannot tell an evidence by its type: only Type.CtorN/CtorK1 are used.
-      if (isScala3 && isUntypedCrossQuotes) {
-        output.check("Reference to G within quotes requires a given scala.quoted.Type[G]")
-        output.checkNot("Type.Ctor.Of", "@GenerateCtor")
-      } else output.checkNot("error")
+      )(macroAnnotations*).checkNot("error")
+    }
+
+    test("without an evidence Scala 3 rejects the quote, while Scala 2 quotes G by its name") {
+      val output = compile(
+        "Missing.scala" -> inMacroCommons(
+          """
+          def quoted[G[_[_], _]]: Expr[Option[G[Option, Int]]] =
+            Expr.quote(Option.empty[G[Option, Int]])
+          """
+        )
+      )()
+      if (isScala3) output.check("Reference to G within quotes requires a given scala.quoted.Type[G]")
+      else output.checkNot("error")
     }
   }
 }

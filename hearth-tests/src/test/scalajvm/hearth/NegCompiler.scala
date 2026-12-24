@@ -22,10 +22,6 @@ object NegCompiler {
   /** Whether the code is compiled by Scala 3. */
   lazy val isScala3: Boolean = properties.getProperty("scala3").toBoolean
 
-  /** Whether the code is compiled with the old, untyped Cross-Quotes rewriting (`-P:hearth.cross-quotes:typed=false`).
-    */
-  lazy val isUntypedCrossQuotes: Boolean = properties.getProperty("options").contains("hearth.cross-quotes:typed=false")
-
   /** The options that enable macro annotations on Scala 2 (none are needed on Scala 3). */
   lazy val macroAnnotations: Seq[String] = if (isScala3) Nil else Seq("-Ymacro-annotations")
 
