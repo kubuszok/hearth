@@ -2283,13 +2283,39 @@ a support for error aggregation and recursive definitions:
     lambda) starts with `val _ = param` for every parameter it does not use, so that `-Wunused:params` does not report
     the generated parameters (your users could not silence those warnings with `@nowarn`). Scala 3 does not report them.
 
-    A tree returned by an implicit search may contain definitions created by another macro (e.g. a `lazy val` of the
-    summoned instance's own derivation). Their owner is the place where they were typed, and moved into the body of a
-    lambda, a `def` or a `lazy val` some of them (`var`s, `lazy val`s, objects) crashed the Scala 2 backend
-    (`key not found: lazy value ...$lzy`). `ValDefBuilder`, `ValDefsCache`, `LambdaBuilder` and
-    `ValDefs.createLazy`/`createDef` now untypecheck the typed parts of a body that contain such definitions, so that
-    they are typed again in their new place. A body you put there by other means (e.g. inside an `Expr.quote` lambda)
-    is not changed.
+    A typed tree - an argument of your macro (e.g. a lambda written by your user) or a tree returned by an implicit
+    search (which may contain definitions created by another macro, e.g. a `lazy val` of the summoned instance's own
+    derivation) - has its definitions owned by the place where it was typed. Moved into the body of a lambda, a `def`
+    or a `lazy val`, they crashed the Scala 2 backend (`key not found: value out`,
+    `key not found: lazy value ...$lzy`). Since Hearth 0.4.8 `ValDefBuilder`, `ValDefsCache`, `LambdaBuilder`,
+    `ValDefs.createLazy`/`createDef` and `Expr.splice` inside a lambda, `def`, `lazy val` or class written in
+    `Expr.quote` untypecheck the typed parts that contain such definitions, to be typed again in their new place
+    against the type they had (so e.g. a user's lambda gets its parameter types again). The same tree can be spliced
+    into several places. You no longer need to `c.untypecheck` the whole expansion to work around it.
+
+#### Implicit definitions
+
+`ofVal`, `ofLazy` and `ofDef0` take an optional `isImplicit` flag (since Hearth 0.4.8). With `isImplicit = true` the
+definition is an `implicit val`/`implicit lazy val`/`implicit def` (on Scala 3 too), so implicit searches in the code
+that sees it find it - also the ones done by macros expanded in that code (a `summonInline`, `JsonCodecMaker.make`
+of jsoniter-scala, a derivation of another library). It is how a derivation can generate an instance for each nested
+type next to each other, as siblings visible to each other:
+
+```scala
+var cache = ValDefsCache.empty
+cache = ValDefBuilder
+  .ofLazy[Show[Int]]("showInt", isImplicit = true)
+  .buildCachedWith(cache, "showInt")(_ => Expr.quote(new Show[Int] { def show(a: Int): String = s"int:$a" }))
+
+cache.toValDefs.use { _ =>
+  // on Scala 3: scala.compiletime.summonInline (an implicitly in the quote would be resolved when the macro is compiled)
+  Expr.quote(implicitly[Show[Int]].show(42)) // on Scala 2: resolved where the expansion is typed, finds showInt
+}
+```
+
+Only the code that the definition is visible from can find it: the code given to `use` of its `ValDefs`, or of
+`ValDefsCache.toValDefs`. An implicit `lazy val` is never moved to the holder objects that keep a large number of
+cached `lazy val`s (see `-Xmacro-settings:hearth.lazyValHolderThreshold`), where implicit searches would not see it.
 
 !!! tip "`ValDefBuilder` is useful when you need to build definitions programmatically, especially when you need recursive definitions or error aggregation with effects like `MIO`."
 
@@ -2645,8 +2671,9 @@ Then we would have to create these lambdas programmatically using `LambdaBuilder
 
 Supports up to 22 parameters (`of1` through `of22`).
 
-On Scala 2 the lambda's body marks the parameters that it does not use as used, and the summoned trees with
-definitions of their own are typed again inside it - see [what the builders do to the bodies on Scala 2](#valdefbuilder).
+On Scala 2 the lambda's body marks the parameters that it does not use as used, and the typed trees with definitions
+of their own (arguments of the macro, summoned instances) are typed again inside it - see
+[what the builders do to the bodies on Scala 2](#valdefbuilder).
 
 !!! tip "`LambdaBuilder`s are not needed if you can make the lambda inside (cross) quotes. Only if the types and/or number of the arguments is unknown during the compilation of the macro and have to be resolved, you need to use a lambda builder to stay flexible."
 

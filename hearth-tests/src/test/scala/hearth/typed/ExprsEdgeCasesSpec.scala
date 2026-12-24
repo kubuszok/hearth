@@ -76,6 +76,48 @@ final class ExprsEdgeCasesSpec extends MacroSuite {
         )
       }
 
+      test("lambdas passed to the macro can be moved into generated and quoted lambdas, lazy vals and defs") {
+        def run(out: Int): Data = ExprsEdgeCasesFixtures.testArgumentLambdasMovedIntoBodies(
+          _ + out,
+          _ + out * 2,
+          _ + out * 3,
+          _ + out * 4,
+          _ + out * 5,
+          _ + out * 6
+        )
+        run(10) <==> Data.map(
+          "def" -> Data(12),
+          "cached lazy val" -> Data(21),
+          "lambda" -> Data(34),
+          "lazy val" -> Data(43),
+          "lambda in the quote" -> Data(55),
+          "def in the quote" -> Data(66),
+          "lambda of the def, also at the top level" -> Data(17)
+        )
+      }
+
+      test(
+        "a summoned instance with definitions of its own can be spliced into lambdas, defs, lazy vals and classes of a quote"
+      ) {
+        ExprsEdgeCasesFixtures.testSummonedDefinitionsSplicedIntoQuotedBodies <==> Data.map(
+          "lambda" -> Data("wrapped described 1! 1"),
+          "def" -> Data("described 1! 2"),
+          "lazy val" -> Data("described 1!"),
+          "class" -> Data("described 1!"),
+          "instance of the lazy val, also at the top level" -> Data("described 1!")
+        )
+      }
+
+      test("definitions built as implicit are found by implicit searches and macros in the code using them") {
+        ExprsEdgeCasesFixtures.testImplicitDefinitions <==> Data.map(
+          "implicit val" -> Data("implicit val"),
+          "implicit lazy val (found by a macro)" -> Data("implicit lazy val"),
+          "implicit def" -> Data("implicit def"),
+          "implicit lazy val, not cached (found by a macro)" -> Data("implicit lazy val, not cached"),
+          "fillers" -> Data(190)
+        )
+      }
+
       test("methods Expr.unapply and expr.value return None for expressions that are not compile-time constants") {
         val runtimeInt = List(1).head
         val runtimeString = List("a").head

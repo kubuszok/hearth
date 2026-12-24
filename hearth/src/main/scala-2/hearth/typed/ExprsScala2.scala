@@ -1989,15 +1989,11 @@ trait ExprsScala2 extends Exprs { this: MacroCommonsScala2 =>
       * Scala 2 reports the parameters of generated code that the body does not use, without a position, so the users of
       * a macro could not even silence the warning. The body marks such parameters as used, with `val _ = param`.
       *
-      * The definitions in a typed tree are owned by the symbol where they were typed, e.g. by the call site of the
-      * macro in an implicit summoned there, that contains the expansion of another macro. Moved into the body of a
-      * lambda, a `def` or a `lazy val`, the ones that the backend keeps in local variables of their owner (`var`s,
-      * `lazy val`s and objects) are looked up in another method than the one they are in, which crashes the backend.
-      * Their new owner does not exist until the expansion is typed, so the typed parts of the body that define them are
-      * untypechecked, to be typed again where they are now.
+      * The typed parts of the body (arguments of the macro, summoned implicits) have their definitions owned by the
+      * place where they were typed, so they are prepared to be owned by the new body (see `DefinitionsResettler`).
       */
     private[typed] def asGeneratedBody(params: List[ValDef], body: Tree): Tree = {
-      val resettled = untypecheckDefinitionsOwnedOutside(body)
+      val resettled = new DefinitionsResettler[c.type](c).prepareForNewOwner(body).asInstanceOf[Tree]
       val unusedParams = params.map(_.name).filterNot { param =>
         resettled.exists {
           case Ident(name) => name == param
@@ -2006,27 +2002,6 @@ trait ExprsScala2 extends Exprs { this: MacroCommonsScala2 =>
       }
       if (unusedParams.isEmpty) resettled
       else q"{ ..${unusedParams.map(param => q"val _ = $param")}; $resettled }"
-    }
-
-    private def untypecheckDefinitionsOwnedOutside(body: Tree): Tree = {
-      def hasSymbol(tree: Tree): Boolean = tree.symbol != null && tree.symbol != NoSymbol
-      def definesLocalVariableOwnedOutside(typed: Tree): Boolean = {
-        lazy val definedInside: Set[Symbol] =
-          typed.collect { case tree @ (_: DefTree | _: Function) if hasSymbol(tree) => tree.symbol }.toSet
-        typed.exists {
-          case tree @ (_: ValDef | _: ModuleDef) if hasSymbol(tree) =>
-            val sym = tree.symbol
-            (sym.isModule || sym.asTerm.isLazy || sym.asTerm.isVar) && !definedInside(sym.owner)
-          case _ => false
-        }
-      }
-      object untypechecker extends Transformer {
-        override def transform(tree: Tree): Tree =
-          if (tree.tpe == null) super.transform(tree)
-          else if (definesLocalVariableOwnedOutside(tree)) c.untypecheck(tree)
-          else tree
-      }
-      untypechecker.transform(body)
     }
 
     override def partition[A, B, C](scoped: ValDefs[A])(f: A => Either[B, C]): Either[ValDefs[B], ValDefs[C]] =
@@ -2056,8 +2031,9 @@ trait ExprsScala2 extends Exprs { this: MacroCommonsScala2 =>
       */
     private object LazyValHolders {
 
+      // Implicit searches look for local implicits, not for the members of the holders.
       private def isLazyVal(tree: Tree): Boolean = tree match {
-        case ValDef(mods, _, _, rhs) => mods.hasFlag(Flag.LAZY) && rhs.nonEmpty
+        case ValDef(mods, _, _, rhs) => mods.hasFlag(Flag.LAZY) && !mods.hasFlag(Flag.IMPLICIT) && rhs.nonEmpty
         case _                       => false
       }
 
@@ -2258,16 +2234,24 @@ trait ExprsScala2 extends Exprs { this: MacroCommonsScala2 =>
         cache.isBuilt(mkGetterKey(key))
     }
 
+    private def modifiers(isImplicit: Boolean, flags: FlagSet): Modifiers =
+      Modifiers(if (isImplicit) flags | Flag.IMPLICIT else flags)
+
     override def ofVal[Returned: Type](
         freshName: FreshName
+    ): ValDefBuilder[Expr[Returned], Returned, Unit] = ofVal[Returned](freshName, isImplicit = false)
+    override def ofVal[Returned: Type](
+        freshName: FreshName,
+        isImplicit: Boolean
     ): ValDefBuilder[Expr[Returned], Returned, Unit] = {
       val name = freshTerm[Returned](freshName, null)
       val self = c.Expr[Returned](q"$name")
+      val mods = modifiers(isImplicit, NoFlags)
       new ValDefBuilder[Expr[Returned], Returned, Unit](
         new MkValDef[Expr[Returned], Returned](
           signature = self,
           mkKey = (key: String) => new ValDefsCache.Key(key, Seq.empty, Type[Returned].asUntyped),
-          buildValDef = (body: Expr[Returned]) => q"val $name: ${Type[Returned]} = $body"
+          buildValDef = (body: Expr[Returned]) => q"$mods val $name: ${Type[Returned]} = $body"
         ),
         ()
       )
@@ -2291,14 +2275,19 @@ trait ExprsScala2 extends Exprs { this: MacroCommonsScala2 =>
     }
     override def ofLazy[Returned: Type](
         freshName: FreshName
+    ): ValDefBuilder[Expr[Returned], Returned, Expr[Returned]] = ofLazy[Returned](freshName, isImplicit = false)
+    override def ofLazy[Returned: Type](
+        freshName: FreshName,
+        isImplicit: Boolean
     ): ValDefBuilder[Expr[Returned], Returned, Expr[Returned]] = {
       val name = freshTerm[Returned](freshName, null)
       val self = c.Expr[Returned](q"$name")
+      val mods = modifiers(isImplicit, Flag.LAZY)
       new ValDefBuilder[Expr[Returned], Returned, Expr[Returned]](
         new MkValDef[Expr[Returned], Returned](
           signature = self,
           mkKey = (key: String) => new ValDefsCache.Key(key, Seq.empty, Type[Returned].asUntyped),
-          buildValDef = (body: Expr[Returned]) => q"lazy val $name: ${Type[Returned]} = $body"
+          buildValDef = (body: Expr[Returned]) => q"$mods val $name: ${Type[Returned]} = $body"
         ),
         self
       )
@@ -2307,14 +2296,19 @@ trait ExprsScala2 extends Exprs { this: MacroCommonsScala2 =>
     // format: off
     override def ofDef0[Returned: Type](
         freshName: FreshName
+    ): ValDefBuilder[Expr[Returned], Returned, Expr[Returned]] = ofDef0[Returned](freshName, isImplicit = false)
+    override def ofDef0[Returned: Type](
+        freshName: FreshName,
+        isImplicit: Boolean
     ): ValDefBuilder[Expr[Returned], Returned, Expr[Returned]] = {
       val name = freshTerm[Returned](freshName, null)
       val self = asExpr[Returned](q"$name")
+      val mods = modifiers(isImplicit, NoFlags)
       new ValDefBuilder[Expr[Returned], Returned, Expr[Returned]](
         new MkValDef[Expr[Returned], Returned](
           signature = self,
           mkKey = (key: String) => new ValDefsCache.Key(key, Seq.empty, Type[Returned].asUntyped),
-          buildValDef = (body: Expr[Returned]) => q"def $name: ${Type[Returned]} = $body"
+          buildValDef = (body: Expr[Returned]) => q"$mods def $name: ${Type[Returned]} = $body"
         ),
         self
       )

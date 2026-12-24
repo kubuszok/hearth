@@ -27,6 +27,22 @@ trait EnvironmentCrossQuotesSupport { this: Environments =>
       stripFreeTypesIn(c)(expr.asInstanceOf[c.Expr[Any]])
     }
 
+    /** Prepares an `Expr.splice` placed inside a definition written in `Expr.quote` (a lambda, a `def`, a `lazy val`, a
+      * class) for its new owner: the typed parts of the spliced expression with definitions of their own (owned by the
+      * place where they were typed) are untypechecked, to be typed again inside the definition they are in now.
+      *
+      * Takes and returns an `Expr` of the current macro context ([[ctx]]).
+      *
+      * @since 0.4.8
+      */
+    def inDefinitionOfQuote(expr: Any): Any = {
+      val c = ctx[scala.reflect.macros.blackbox.Context]
+      val typed = expr.asInstanceOf[c.Expr[Any]]
+      val prepared =
+        new hearth.typed.DefinitionsResettler[c.type](c).prepareForNewOwner(typed.tree).asInstanceOf[c.Tree]
+      if (prepared eq typed.tree) expr else c.Expr[Any](prepared)(c.WeakTypeTag(typed.staticType))
+    }
+
     /** Kept for macros compiled against the previous releases, whose generated code calls it.
       *
       * @since 0.3.0

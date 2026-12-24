@@ -163,6 +163,151 @@ trait ExprsEdgeCasesFixturesImpl { this: MacroCommons =>
     }
   }
 
+  /** Each lambda passed to the macro (capturing a parameter of the method calling it) is called inside a different
+    * generated or quoted lambda, `lazy val` or `def` (and one of them also outside of it).
+    */
+  def testArgumentLambdasMovedIntoBodies(
+      inDef: Expr[Int => Int],
+      inCachedLazy: Expr[Int => Int],
+      inLambda: Expr[Int => Int],
+      inLazy: Expr[Int => Int],
+      inQuotedLambda: Expr[Int => Int],
+      inQuotedDef: Expr[Int => Int]
+  ): Expr[Data] = {
+    implicit val intType: Type[Int] = IntTypeEE
+
+    var cache = ValDefsCache.empty
+    cache = ValDefBuilder
+      .ofLazy[Int]("cachedLazy")
+      .buildCachedWith(cache, "lazy")(_ => Expr.quote(Expr.splice(inCachedLazy).apply(1)))
+    val cachedLazy = cache.get0Ary[Int]("lazy").get
+    val defn = ValDefBuilder.ofDef1[Int, Int]("helper", "a").buildWith { case (_, a) =>
+      Expr.quote(Expr.splice(inDef).apply(Expr.splice(a)))
+    }
+    val lambda =
+      LambdaBuilder.of1[Int]("a").buildWith[Int](a => Expr.quote(Expr.splice(inLambda).apply(Expr.splice(a))))
+    val lazyVal = ValDefs.createLazy(Expr.quote(Expr.splice(inLazy).apply(3)), "lazyVal")
+
+    cache.toValDefs.use { _ =>
+      defn.use { helper =>
+        lazyVal.use { lazyValRef =>
+          Expr.quote {
+            val quotedLambda = (x: Int) => Expr.splice(inQuotedLambda).apply(x)
+            def quotedDef(x: Int): Int = Expr.splice(inQuotedDef).apply(x)
+            Data.map(
+              "def" -> Data(Expr.splice(helper(Expr(2)))),
+              "cached lazy val" -> Data(Expr.splice(cachedLazy)),
+              "lambda" -> Data(Expr.splice(lambda).apply(4)),
+              "lazy val" -> Data(Expr.splice(lazyValRef)),
+              "lambda in the quote" -> Data(quotedLambda(5)),
+              "def in the quote" -> Data(quotedDef(6)),
+              "lambda of the def, also at the top level" -> Data(Expr.splice(inDef).apply(7))
+            )
+          }
+        }
+      }
+    }
+  }
+
+  /** Every summoned instance comes with definitions of its own, which the lambda, `def`, `lazy val` and class written
+    * in the quote move into their bodies.
+    */
+  def testSummonedDefinitionsSplicedIntoQuotedBodies: Expr[Data] = {
+    implicit val describedType: Type[hearth.examples.summoning.Described[Int]] = DescribedIntTypeEE
+    implicit val describedWrappedType
+        : Type[hearth.examples.summoning.Described[hearth.examples.summoning.Wrapped[Int]]] =
+      DescribedWrappedIntTypeEE
+    def described(): Expr[hearth.examples.summoning.Described[Int]] =
+      Expr.summonImplicit[hearth.examples.summoning.Described[Int]].toOption.get
+    val inLambda =
+      Expr.summonImplicit[hearth.examples.summoning.Described[hearth.examples.summoning.Wrapped[Int]]].toOption.get
+    val inDef = described()
+    val inLazy = described()
+    val inClass = described()
+
+    Expr.quote {
+      val viaLambda = (x: Int) => Expr.splice(inLambda).describe + " " + x
+      def viaDef(x: Int): String = Expr.splice(inDef).describe + " " + x
+      lazy val viaLazy: String = Expr.splice(inLazy).describe
+      val viaClass = new Object {
+        override def toString: String = Expr.splice(inClass).describe
+      }
+      Data.map(
+        "lambda" -> Data(viaLambda(1)),
+        "def" -> Data(viaDef(2)),
+        "lazy val" -> Data(viaLazy),
+        "class" -> Data(viaClass.toString),
+        "instance of the lazy val, also at the top level" -> Data(Expr.splice(inLazy).describe)
+      )
+    }
+  }
+
+  /** Code summoning `A` with an implicit search done where the expansion is typed, not where the quote is. */
+  protected def summonedWhereExpanded[A: Type]: Expr[A]
+
+  /** Code summoning `A` with a macro (`SummonedByMacro`), expanded where the expansion is typed. */
+  protected def summonedByMacroWhereExpanded[A: Type]: Expr[A]
+
+  private val FoundIntTypeEE: Type[hearth.examples.implicitdefinitions.Found[Int]] =
+    Type.of[hearth.examples.implicitdefinitions.Found[Int]]
+  private val FoundStringTypeEE: Type[hearth.examples.implicitdefinitions.Found[String]] =
+    Type.of[hearth.examples.implicitdefinitions.Found[String]]
+  private val FoundBooleanTypeEE: Type[hearth.examples.implicitdefinitions.Found[Boolean]] =
+    Type.of[hearth.examples.implicitdefinitions.Found[Boolean]]
+  private val FoundLongTypeEE: Type[hearth.examples.implicitdefinitions.Found[Long]] =
+    Type.of[hearth.examples.implicitdefinitions.Found[Long]]
+
+  /** Implicit definitions, built next to more cached `lazy val`s than are kept in place (the rest is moved to holder
+    * objects), are found by implicit searches in the code that uses them, also by macros expanded there.
+    */
+  def testImplicitDefinitions: Expr[Data] = {
+    import hearth.examples.implicitdefinitions.Found
+    implicit val intType: Type[Int] = IntTypeEE
+    implicit val foundIntType: Type[Found[Int]] = FoundIntTypeEE
+    implicit val foundStringType: Type[Found[String]] = FoundStringTypeEE
+    implicit val foundBooleanType: Type[Found[Boolean]] = FoundBooleanTypeEE
+    implicit val foundLongType: Type[Found[Long]] = FoundLongTypeEE
+
+    var cache = ValDefsCache.empty
+    val fillers = (1 to 20).toList.map(i => s"filler$i")
+    fillers.zipWithIndex.foreach { case (key, i) =>
+      cache = ValDefBuilder.ofLazy[Int]("filler").buildCachedWith(cache, key)(_ => Expr(i))
+    }
+    cache = ValDefBuilder
+      .ofVal[Found[Int]]("foundInt", isImplicit = true)
+      .buildCachedWith(cache, "val")(_ => Expr.quote(Found.instance[Int]("implicit val")))
+    cache = ValDefBuilder
+      .ofLazy[Found[String]]("foundString", isImplicit = true)
+      .buildCachedWith(cache, "lazy")(_ => Expr.quote(Found.instance[String]("implicit lazy val")))
+    cache = ValDefBuilder
+      .ofDef0[Found[Boolean]]("foundBoolean", isImplicit = true)
+      .buildCachedWith(cache, "def")(_ => Expr.quote(Found.instance[Boolean]("implicit def")))
+    val sumOfFillers = fillers
+      .map(key => cache.get0Ary[Int](key).get)
+      .reduce((a, b) => Expr.quote(Expr.splice(a) + Expr.splice(b)))
+    val notCached = ValDefBuilder
+      .ofLazy[Found[Long]]("foundLong", isImplicit = true)
+      .buildWith(_ => Expr.quote(Found.instance[Long]("implicit lazy val, not cached")))
+
+    cache.toValDefs.use { _ =>
+      notCached.use { _ =>
+        val implicitVal = summonedWhereExpanded[Found[Int]]
+        val implicitLazyVal = summonedByMacroWhereExpanded[Found[String]]
+        val implicitDef = summonedWhereExpanded[Found[Boolean]]
+        val notCachedLazyVal = summonedByMacroWhereExpanded[Found[Long]]
+        Expr.quote {
+          Data.map(
+            "implicit val" -> Data(Expr.splice(implicitVal).value),
+            "implicit lazy val (found by a macro)" -> Data(Expr.splice(implicitLazyVal).value),
+            "implicit def" -> Data(Expr.splice(implicitDef).value),
+            "implicit lazy val, not cached (found by a macro)" -> Data(Expr.splice(notCachedLazyVal).value),
+            "fillers" -> Data(Expr.splice(sumOfFillers))
+          )
+        }
+      }
+    }
+  }
+
   // Expr.value / Expr.unapply
 
   def testExprValueInt(expr: Expr[Int]): Expr[Data] =

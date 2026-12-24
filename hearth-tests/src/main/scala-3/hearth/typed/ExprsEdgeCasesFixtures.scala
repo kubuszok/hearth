@@ -9,6 +9,17 @@ final private class ExprsEdgeCasesFixtures(q: Quotes) extends MacroCommonsScala3
 
   private val IntTypeS3: Type[Int] = Type.of[Int]
 
+  // `summonInline` and macros in a quote are expanded where the expansion is inlined.
+  override protected def summonedWhereExpanded[A: Type]: Expr[A] = {
+    given scala.quoted.Quotes = q
+    '{ scala.compiletime.summonInline[A] }
+  }
+
+  override protected def summonedByMacroWhereExpanded[A: Type]: Expr[A] = {
+    given scala.quoted.Quotes = q
+    '{ hearth.examples.implicitdefinitions.SummonedByMacro[A] }
+  }
+
   def testIArrayRoundtrip: Expr[Data] = {
     given scala.quoted.Quotes = q
     implicit val intType: Type[Int] = IntTypeS3
@@ -41,6 +52,37 @@ object ExprsEdgeCasesFixtures {
     new ExprsEdgeCasesFixtures(q).testSummoningOutcome[A]
 
   inline def testSummonedDefinitionsMovedIntoBodies: Data = ${ testSummonedDefinitionsMovedIntoBodiesImpl }
+
+  inline def testArgumentLambdasMovedIntoBodies(
+      inline inDef: Int => Int,
+      inline inCachedLazy: Int => Int,
+      inline inLambda: Int => Int,
+      inline inLazy: Int => Int,
+      inline inQuotedLambda: Int => Int,
+      inline inQuotedDef: Int => Int
+  ): Data = ${
+    testArgumentLambdasMovedIntoBodiesImpl('inDef, 'inCachedLazy, 'inLambda, 'inLazy, 'inQuotedLambda, 'inQuotedDef)
+  }
+  private def testArgumentLambdasMovedIntoBodiesImpl(
+      inDef: Expr[Int => Int],
+      inCachedLazy: Expr[Int => Int],
+      inLambda: Expr[Int => Int],
+      inLazy: Expr[Int => Int],
+      inQuotedLambda: Expr[Int => Int],
+      inQuotedDef: Expr[Int => Int]
+  )(using q: Quotes): Expr[Data] =
+    new ExprsEdgeCasesFixtures(q)
+      .testArgumentLambdasMovedIntoBodies(inDef, inCachedLazy, inLambda, inLazy, inQuotedLambda, inQuotedDef)
+
+  inline def testSummonedDefinitionsSplicedIntoQuotedBodies: Data = ${
+    testSummonedDefinitionsSplicedIntoQuotedBodiesImpl
+  }
+  private def testSummonedDefinitionsSplicedIntoQuotedBodiesImpl(using q: Quotes): Expr[Data] =
+    new ExprsEdgeCasesFixtures(q).testSummonedDefinitionsSplicedIntoQuotedBodies
+
+  inline def testImplicitDefinitions: Data = ${ testImplicitDefinitionsImpl }
+  private def testImplicitDefinitionsImpl(using q: Quotes): Expr[Data] =
+    new ExprsEdgeCasesFixtures(q).testImplicitDefinitions
   private def testSummonedDefinitionsMovedIntoBodiesImpl(using q: Quotes): Expr[Data] =
     new ExprsEdgeCasesFixtures(q).testSummonedDefinitionsMovedIntoBodies
 

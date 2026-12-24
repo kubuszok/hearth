@@ -1771,6 +1771,13 @@ final class CrossQuotesMacros(val c: blackbox.Context) extends ShowCodePrettySca
     /** Local type params from DefDef nodes currently in scope during tree traversal. */
     private var localTypeParamsInScope = Map.empty[Symbol, String]
 
+    /** Whether the traversal is inside a definition written in the quote (a lambda, a `def`, a `lazy val`, a class). */
+    private var insideDefinition = false
+
+    /** A splice inside a definition of the quote gets that definition as its new owner, see `inDefinitionOfQuote`. */
+    private def inItsOwner(splicedExpr: String): String =
+      if (insideDefinition) s"CrossQuotes.inDefinitionOfQuote($splicedExpr)" else splicedExpr
+
     /** Finds local type param symbols referenced in a tree.
       *
       * Checks TypeTrees (which have `.tpe`) and Idents for references to any of the tracked local type param symbols.
@@ -1837,7 +1844,8 @@ final class CrossQuotesMacros(val c: blackbox.Context) extends ShowCodePrettySca
           val printedExpr = renderCode(expr)
           val printedTpe = renderCode(tpe)
           val stub = Ident(freshName("expressionStub"))
-          caches += (stub.toString() -> s"$${ {$printedExpr}.asInstanceOf[$ctx.Expr[$printedTpe]] }")
+          caches += (stub.toString() ->
+            s"$${ ${inItsOwner(s"{$printedExpr}")}.asInstanceOf[$ctx.Expr[$printedTpe]] }")
           stub
         } else {
           // Workaround case: splice references local type params
@@ -1889,7 +1897,9 @@ final class CrossQuotesMacros(val c: blackbox.Context) extends ShowCodePrettySca
              |  def $workaroundStr$typeParamDecls = {
              |    $printedExpr
              |  }
-             |  CrossQuotes.stripFreeTypes($workaroundStr$typeArgs$freeTypeArgs).asInstanceOf[$ctx.Expr[Any]]
+             |  ${inItsOwner(
+              s"CrossQuotes.stripFreeTypes($workaroundStr$typeArgs$freeTypeArgs)"
+            )}.asInstanceOf[$ctx.Expr[Any]]
              |} }""".stripMargin
 
         log(
@@ -1913,7 +1923,7 @@ final class CrossQuotesMacros(val c: blackbox.Context) extends ShowCodePrettySca
 
           val stub = Ident(freshName("expressionStub"))
           caches += (stub.toString() ->
-            s"..$${ CrossQuotes.varArgsElements({$printedExpr}.asInstanceOf[$ctx.Expr[$printedTpe]]).asInstanceOf[List[$ctx.universe.Tree]] }")
+            s"..$${ CrossQuotes.varArgsElements(${inItsOwner(s"{$printedExpr}")}.asInstanceOf[$ctx.Expr[$printedTpe]]).asInstanceOf[List[$ctx.universe.Tree]] }")
           stub
         } else {
           // Workaround case: VarArgs splice references local type params
@@ -1945,7 +1955,9 @@ final class CrossQuotesMacros(val c: blackbox.Context) extends ShowCodePrettySca
              |  def $workaroundStr$typeParamDecls = {
              |    $printedExpr
              |  }
-             |  CrossQuotes.varArgsElements(CrossQuotes.stripFreeTypes($workaroundStr$typeArgs$freeTypeArgs)).asInstanceOf[List[$ctx.universe.Tree]]
+             |  CrossQuotes.varArgsElements(${inItsOwner(
+              s"CrossQuotes.stripFreeTypes($workaroundStr$typeArgs$freeTypeArgs)"
+            )}).asInstanceOf[List[$ctx.universe.Tree]]
              |} }""".stripMargin
 
         log(
@@ -1968,7 +1980,20 @@ final class CrossQuotesMacros(val c: blackbox.Context) extends ShowCodePrettySca
 
     private val WildcardStar = typeNames.WILDCARD_STAR
 
-    override def transform(tree: Tree): Tree = tree match {
+    private def isNewOwner(tree: Tree): Boolean = tree match {
+      case _: Function | _: DefDef | _: ImplDef => true
+      case ValDef(mods, _, _, _)                => mods.hasFlag(Flag.LAZY)
+      case _                                    => false
+    }
+
+    override def transform(tree: Tree): Tree =
+      if (isNewOwner(tree) && !insideDefinition) {
+        insideDefinition = true
+        try transformSplices(tree)
+        finally insideDefinition = false
+      } else transformSplices(tree)
+
+    private def transformSplices(tree: Tree): Tree = tree match {
       /* Track local type params from DefDef nodes inside the quote body. */
       case dd: DefDef if dd.tparams.nonEmpty =>
         val newParams = dd.tparams.flatMap { tp =>

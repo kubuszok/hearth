@@ -2249,9 +2249,11 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
         List(valDef, classDef)
       }
 
+      // Implicit searches look for local implicits, not for the members of the holders.
       private def isLazyVal(statement: Statement): Boolean = statement match {
         case valDef: ValDef =>
-          valDef.symbol.flags.is(Flags.Lazy) && !valDef.symbol.flags.is(Flags.Module) && valDef.rhs.isDefined
+          valDef.symbol.flags.is(Flags.Lazy) && !valDef.symbol.flags.is(Flags.Module) &&
+          !valDef.symbol.flags.is(Flags.Implicit) && !valDef.symbol.flags.is(Flags.Given) && valDef.rhs.isDefined
         case _ => false
       }
 
@@ -2482,11 +2484,22 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
         )
     )
 
+    private def withImplicit(isImplicit: Boolean, flags: Flags): Flags =
+      if isImplicit then flags | Flags.Implicit else flags
+
     override def ofVal[Returned: Type](
         freshName: FreshName
+    ): ValDefBuilder[Expr[Returned], Returned, Unit] = ofVal[Returned](freshName, isImplicit = false)
+    override def ofVal[Returned: Type](
+        freshName: FreshName,
+        isImplicit: Boolean
     ): ValDefBuilder[Expr[Returned], Returned, Unit] = {
-      val name =
-        freshTerm.valdef[Returned](freshName, null, Flags.EmptyFlags, Expr.platformSpecific.cachedDefinitionOwner)
+      val name = freshTerm.valdef[Returned](
+        freshName,
+        null,
+        withImplicit(isImplicit, Flags.EmptyFlags),
+        Expr.platformSpecific.cachedDefinitionOwner
+      )
       val self = Ref(name).asExprOf[Returned]
       new ValDefBuilder[Expr[Returned], Returned, Unit](
         new MkValDef[Expr[Returned], Returned](
@@ -2516,8 +2529,17 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
     }
     override def ofLazy[Returned: Type](
         freshName: FreshName
+    ): ValDefBuilder[Expr[Returned], Returned, Expr[Returned]] = ofLazy[Returned](freshName, isImplicit = false)
+    override def ofLazy[Returned: Type](
+        freshName: FreshName,
+        isImplicit: Boolean
     ): ValDefBuilder[Expr[Returned], Returned, Expr[Returned]] = {
-      val name = freshTerm.valdef[Returned](freshName, null, Flags.Lazy, Expr.platformSpecific.cachedDefinitionOwner)
+      val name = freshTerm.valdef[Returned](
+        freshName,
+        null,
+        withImplicit(isImplicit, Flags.Lazy),
+        Expr.platformSpecific.cachedDefinitionOwner
+      )
       val self = Ref(name).asExprOf[Returned]
       new ValDefBuilder[Expr[Returned], Returned, Expr[Returned]](
         new MkValDef[Expr[Returned], Returned](
@@ -2532,13 +2554,21 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
     // format: off
     override def ofDef0[Returned: Type](
         freshName: FreshName
+    ): ValDefBuilder[Expr[Returned], Returned, Expr[Returned]] = ofDef0[Returned](freshName, isImplicit = false)
+    override def ofDef0[Returned: Type](
+        freshName: FreshName,
+        isImplicit: Boolean
     ): ValDefBuilder[Expr[Returned], Returned, Expr[Returned]] = {
+      // An implicit search does not consider a method with an empty parameter list, only a parameterless one.
       val name = Symbol.newMethod(
         Symbol.spliceOwner,
         freshTerm[Returned](freshName, null),
-        MethodType(List())(_ => List(), _ => TypeRepr.of[Returned])
+        if isImplicit then ByNameType(TypeRepr.of[Returned])
+        else MethodType(List())(_ => List(), _ => TypeRepr.of[Returned]),
+        withImplicit(isImplicit, Flags.EmptyFlags),
+        Symbol.noSymbol
       )
-      val self = Ref(name).appliedToArgss(List(Nil)).asExprOf[Returned]
+      val self = (if isImplicit then Ref(name) else Ref(name).appliedToArgss(List(Nil))).asExprOf[Returned]
       new ValDefBuilder[Expr[Returned], Returned, Expr[Returned]](
         new MkValDef[Expr[Returned], Returned](
           signature = self,
@@ -2547,7 +2577,7 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
             DefDef(
               name,
               {
-                case List(Nil) =>
+                case List(Nil) | Nil =>
                   Some {
                     body.asTerm.changeOwner(name)
                   }

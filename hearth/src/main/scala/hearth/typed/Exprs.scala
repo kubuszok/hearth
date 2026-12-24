@@ -1277,6 +1277,49 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
         freshName: FreshName
     ): ValDefBuilder[Expr[Returned], Returned, Expr[Returned]]
 
+    /** Like `ofVal(freshName)`, but `isImplicit = true` makes it an `implicit val` (on Scala 3 too), so implicit
+      * searches in the code using it (including the ones of macros expanded in that code, e.g. a `summonInline` or a
+      * derivation of another library) find it.
+      *
+      * Only the code that the definition is visible from can find it: the code given to `use` of its [[ValDefs]], or
+      * the code given to `use` of `ValDefsCache.toValDefs`.
+      *
+      * @since 0.4.8
+      */
+    def ofVal[Returned: Type](
+        freshName: FreshName,
+        isImplicit: Boolean
+    ): ValDefBuilder[Expr[Returned], Returned, Unit]
+
+    /** Like `ofLazy(freshName)`, but `isImplicit = true` makes it an `implicit lazy val` (on Scala 3 too), so implicit
+      * searches in the code using it (including the ones of macros expanded in that code, e.g. a `summonInline` or a
+      * derivation of another library) find it.
+      *
+      * Only the code that the definition is visible from can find it: the code given to `use` of its [[ValDefs]], or
+      * the code given to `use` of `ValDefsCache.toValDefs`. Implicit `lazy val`s are never moved to the holder objects
+      * (see `-Xmacro-settings:hearth.lazyValHolderThreshold`), where implicit searches would not see them.
+      *
+      * @since 0.4.8
+      */
+    def ofLazy[Returned: Type](
+        freshName: FreshName,
+        isImplicit: Boolean
+    ): ValDefBuilder[Expr[Returned], Returned, Expr[Returned]]
+
+    /** Like `ofDef0(freshName)`, but `isImplicit = true` makes it an `implicit def` (on Scala 3 too), so implicit
+      * searches in the code using it (including the ones of macros expanded in that code, e.g. a `summonInline` or a
+      * derivation of another library) find it.
+      *
+      * Only the code that the definition is visible from can find it: the code given to `use` of its [[ValDefs]], or
+      * the code given to `use` of `ValDefsCache.toValDefs`.
+      *
+      * @since 0.4.8
+      */
+    def ofDef0[Returned: Type](
+        freshName: FreshName,
+        isImplicit: Boolean
+    ): ValDefBuilder[Expr[Returned], Returned, Expr[Returned]]
+
     // format: off
     def ofDef0[Returned: Type](
         freshName: FreshName

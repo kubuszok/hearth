@@ -18,6 +18,29 @@ final private class ExprsEdgeCasesFixtures(val c: blackbox.Context)
 
   def testSummonedDefinitionsMovedIntoBodiesImpl: c.Expr[Data] = testSummonedDefinitionsMovedIntoBodies
 
+  def testArgumentLambdasMovedIntoBodiesImpl(
+      inDef: c.Expr[Int => Int],
+      inCachedLazy: c.Expr[Int => Int],
+      inLambda: c.Expr[Int => Int],
+      inLazy: c.Expr[Int => Int],
+      inQuotedLambda: c.Expr[Int => Int],
+      inQuotedDef: c.Expr[Int => Int]
+  ): c.Expr[Data] =
+    testArgumentLambdasMovedIntoBodies(inDef, inCachedLazy, inLambda, inLazy, inQuotedLambda, inQuotedDef)
+
+  def testSummonedDefinitionsSplicedIntoQuotedBodiesImpl: c.Expr[Data] = testSummonedDefinitionsSplicedIntoQuotedBodies
+
+  def testImplicitDefinitionsImpl: c.Expr[Data] = testImplicitDefinitions
+
+  import c.universe.Quasiquote
+
+  // Untyped, so the implicit search is done where the expansion is typed.
+  override protected def summonedWhereExpanded[A: Type]: Expr[A] =
+    c.Expr[A](q"_root_.scala.Predef.implicitly[${Type[A]}]")
+
+  override protected def summonedByMacroWhereExpanded[A: Type]: Expr[A] =
+    c.Expr[A](q"_root_.hearth.examples.implicitdefinitions.SummonedByMacro[${Type[A]}]")
+
   def testExprValueIntImpl(expr: c.Expr[Int]): c.Expr[Data] = testExprValueInt(expr)
 
   def testExprValueStringImpl(expr: c.Expr[String]): c.Expr[Data] = testExprValueString(expr)
@@ -87,6 +110,20 @@ object ExprsEdgeCasesFixtures {
 
   def testSummonedDefinitionsMovedIntoBodies: Data =
     macro ExprsEdgeCasesFixtures.testSummonedDefinitionsMovedIntoBodiesImpl
+
+  def testArgumentLambdasMovedIntoBodies(
+      inDef: Int => Int,
+      inCachedLazy: Int => Int,
+      inLambda: Int => Int,
+      inLazy: Int => Int,
+      inQuotedLambda: Int => Int,
+      inQuotedDef: Int => Int
+  ): Data = macro ExprsEdgeCasesFixtures.testArgumentLambdasMovedIntoBodiesImpl
+
+  def testSummonedDefinitionsSplicedIntoQuotedBodies: Data =
+    macro ExprsEdgeCasesFixtures.testSummonedDefinitionsSplicedIntoQuotedBodiesImpl
+
+  def testImplicitDefinitions: Data = macro ExprsEdgeCasesFixtures.testImplicitDefinitionsImpl
 
   def testExprValueInt(expr: Int): Data = macro ExprsEdgeCasesFixtures.testExprValueIntImpl
 
