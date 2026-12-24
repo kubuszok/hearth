@@ -3,7 +3,7 @@ package hearth
 import hearth.fp.effect.*
 import scala.reflect.{classTag, ClassTag}
 
-trait MIOIntegrations { this: MacroTypedCommons =>
+trait MIOIntegrations { this: MacroCommons =>
 
   implicit final class MioExprOps[A](private val io: MIO[Expr[A]]) {
 
@@ -195,6 +195,32 @@ trait MIOIntegrations { this: MacroTypedCommons =>
   )
 
   implicit final class MLocalCacheOps(private val cache: MLocal[ValDefsCache]) {
+
+    /** Declares the implicit `def` stored under `key`, see `ValDefsCache.forwardDeclareImplicitDef`.
+      *
+      * @since 0.4.8
+      */
+    def forwardDeclareImplicitDef(key: String): MIO[Unit] = for {
+      cache1 <- cache.get
+      _ <- cache.set(cache1.forwardDeclareImplicitDef(key))
+    } yield ()
+
+    /** Builds the implicit `def` stored under `key`, see `ValDefsCache.buildImplicitDef`. Fails if `key` was already
+      * built.
+      *
+      * @since 0.4.8
+      */
+    def buildImplicitDef(
+        key: String,
+        freshName: FreshName,
+        typeParameters: List[ValDefs.TypeParameter],
+        signature: List[UntypedType] => (List[??], ??),
+        body: (List[UntypedType], List[Expr_??]) => Expr_??
+    ): MIO[Unit] = for {
+      cache1 <- cache.get
+      cache2 <- MIO(cache1.buildImplicitDef(key, freshName, typeParameters, signature, body))
+      _ <- cache.set(cache2)
+    } yield ()
 
     /** Declares `key` in the cache before its body is built, so recursive references from a later [[buildCachedWith]]
       * resolve to the declaration instead of looping.

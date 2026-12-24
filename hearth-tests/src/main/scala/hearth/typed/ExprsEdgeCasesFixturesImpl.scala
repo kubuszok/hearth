@@ -336,14 +336,14 @@ trait ExprsEdgeCasesFixturesImpl { this: MacroCommons =>
     // implicit def foundList[A](implicit a: Found[A]): Found[List[A]]
     val foundList = ValDefs.createImplicitDef(
       "foundList",
-      List("A"),
+      List(ValDefs.TypeParameter("A")),
       signature = { typeParameters =>
-        val a = typeParameters.head
+        val a = typeParameters.head.as_??
         import a.Underlying as A
         (List(Type.of[Found[A]].as_??), Type.of[Found[List[A]]].as_??)
       },
       body = { (typeParameters, parameters) =>
-        val a = typeParameters.head
+        val a = typeParameters.head.as_??
         import a.Underlying as A
         val found = parameters.head.value.asInstanceOf[Expr[Found[A]]]
         Expr
@@ -364,14 +364,14 @@ trait ExprsEdgeCasesFixturesImpl { this: MacroCommons =>
     // implicit def foundSet[B]: Found[Set[B]]
     val foundSet = ValDefs.createImplicitDef(
       "foundSet",
-      List("B"),
+      List(ValDefs.TypeParameter("B")),
       signature = { typeParameters =>
-        val b = typeParameters.head
+        val b = typeParameters.head.as_??
         import b.Underlying as B
         (Nil, Type.of[Found[Set[B]]].as_??)
       },
       body = { (typeParameters, _) =>
-        val b = typeParameters.head
+        val b = typeParameters.head.as_??
         import b.Underlying as B
         Expr.quote(Found.instance[Set[B]]("set")).as_??(using Type.of[Found[Set[B]]])
       }
@@ -403,6 +403,293 @@ trait ExprsEdgeCasesFixturesImpl { this: MacroCommons =>
         }
       }
     }
+  }
+
+  private val FoundKListTypeEE: Type[hearth.examples.implicitdefinitions.FoundK[List]] =
+    Type.of[hearth.examples.implicitdefinitions.FoundK[List]]
+  private val FoundTKServiceTypeEE
+      : Type[hearth.examples.implicitdefinitions.FoundTK[hearth.examples.implicitdefinitions.Service]] =
+    Type.of[hearth.examples.implicitdefinitions.FoundTK[hearth.examples.implicitdefinitions.Service]]
+  private val FoundServiceOptionTypeEE: Type[
+    hearth.examples.implicitdefinitions.Found[hearth.examples.implicitdefinitions.Service[Option]]
+  ] = Type.of[hearth.examples.implicitdefinitions.Found[hearth.examples.implicitdefinitions.Service[Option]]]
+  private val FoundOptionIntTypeEE: Type[hearth.examples.implicitdefinitions.Found[Option[Int]]] =
+    Type.of[hearth.examples.implicitdefinitions.Found[Option[Int]]]
+  private val FoundVectorStringTypeEE: Type[hearth.examples.implicitdefinitions.Found[Vector[String]]] =
+    Type.of[hearth.examples.implicitdefinitions.Found[Vector[String]]]
+  private val FoundVectorIntTypeEE: Type[hearth.examples.implicitdefinitions.Found[Vector[Int]]] =
+    Type.of[hearth.examples.implicitdefinitions.Found[Vector[Int]]]
+  private val AnyValTypeEE: Type[AnyVal] = Type.of[AnyVal]
+  private val IterableIntTypeEE: Type[Iterable[Int]] = Type.of[Iterable[Int]]
+  private val FoundKVNumbersTypeEE: Type[
+    hearth.examples.implicitdefinitions.FoundKV[hearth.examples.implicitdefinitions.Numbers]
+  ] = Type.of[hearth.examples.implicitdefinitions.FoundKV[hearth.examples.implicitdefinitions.Numbers]]
+  private val FoundNumbersIntTypeEE: Type[
+    hearth.examples.implicitdefinitions.Found[hearth.examples.implicitdefinitions.Numbers[Int]]
+  ] = Type.of[hearth.examples.implicitdefinitions.Found[hearth.examples.implicitdefinitions.Numbers[Int]]]
+
+  private def allOf(definitions: ValDefs[Unit]*): ValDefs[Unit] =
+    definitions.foldLeft(ValDefs.traverse.pure(())) { (all, definition) =>
+      ValDefs.traverse.map2(all, definition)((_, _) => ())
+    }
+  private val FoundKTryTypeEE: Type[hearth.examples.implicitdefinitions.FoundK[scala.util.Try]] =
+    Type.of[hearth.examples.implicitdefinitions.FoundK[scala.util.Try]]
+  private val FoundListBooleanTypeEE: Type[hearth.examples.implicitdefinitions.Found[List[Boolean]]] =
+    Type.of[hearth.examples.implicitdefinitions.Found[List[Boolean]]]
+  private val FoundTryBooleanTypeEE: Type[hearth.examples.implicitdefinitions.Found[scala.util.Try[Boolean]]] =
+    Type.of[hearth.examples.implicitdefinitions.Found[scala.util.Try[Boolean]]]
+  private val NullTypeEE: Type[Null] = Type.of[Null]
+  private val VectorStringTypeIDE: Type[Vector[String]] = Type.of[Vector[String]]
+
+  private def valueOf(instance: Expr_??): Expr[String] = {
+    val hasValue = instance.value.asInstanceOf[Expr[hearth.examples.implicitdefinitions.HasValue]]
+    Expr.quote(Expr.splice(hasValue).value)
+  }
+
+  /** Implicit `def`s whose type parameters are higher-kinded (also taking a type constructor) or bounded are found by
+    * implicit searches in the code using them; the bounds decide which of them apply.
+    */
+  def testImplicitDefinitionsWithHigherKindsAndBounds: Expr[Data] = {
+    import hearth.examples.implicitdefinitions.{Found, FoundK, FoundKV, FoundTK, Numbers, Service}
+    implicit val intType: Type[Int] = IntTypeEE
+    implicit val foundIntType: Type[Found[Int]] = FoundIntTypeEE
+    implicit val foundStringType: Type[Found[String]] = FoundStringTypeEE
+    implicit val foundKListType: Type[FoundK[List]] = FoundKListTypeEE
+    implicit val foundKTryType: Type[FoundK[scala.util.Try]] = FoundKTryTypeEE
+    implicit val foundKVNumbersType: Type[FoundKV[Numbers]] = FoundKVNumbersTypeEE
+    implicit val foundNumbersIntType: Type[Found[Numbers[Int]]] = FoundNumbersIntTypeEE
+    implicit val foundListBooleanType: Type[Found[List[Boolean]]] = FoundListBooleanTypeEE
+    implicit val foundTryBooleanType: Type[Found[scala.util.Try[Boolean]]] = FoundTryBooleanTypeEE
+    implicit val foundTKServiceType: Type[FoundTK[Service]] = FoundTKServiceTypeEE
+    implicit val foundListIntType: Type[Found[List[Int]]] = FoundListIntTypeEE
+    implicit val foundServiceOptionType: Type[Found[Service[Option]]] = FoundServiceOptionTypeEE
+    implicit val foundOptionIntType: Type[Found[Option[Int]]] = FoundOptionIntTypeEE
+    implicit val foundOptionStringType: Type[Found[Option[String]]] = FoundOptionStringTypeEE
+    implicit val foundVectorStringType: Type[Found[Vector[String]]] = FoundVectorStringTypeEE
+    implicit val foundVectorIntType: Type[Found[Vector[Int]]] = FoundVectorIntTypeEE
+
+    val int = UntypedType.fromTyped[Int]
+    val boolean = UntypedType.fromTyped[Boolean](using BooleanTypeEE)
+    val found = UntypedType.typeConstructor(UntypedType.fromTyped[Found[Int]])
+    val foundK = UntypedType.typeConstructor(UntypedType.fromTyped[FoundK[List]])
+    val foundTK = UntypedType.typeConstructor(UntypedType.fromTyped[FoundTK[Service]])
+    val option = UntypedType.typeConstructor(UntypedType.fromTyped[Option[Int]](using OptionIntTypeEE))
+    val vector = UntypedType.typeConstructor(UntypedType.fromTyped[Vector[String]](using VectorStringTypeIDE))
+    def foundOf(tpe: UntypedType): ?? = found.applyTypeArgs(List(tpe)).as_??
+    def instance(description: Expr[String], of: ??): Expr_?? = {
+      import of.Underlying as A
+      Expr.quote(Found.instance[A](Expr.splice(description))).as_??(using Type.of[Found[A]])
+    }
+
+    val foundInt = ValDefs.createVal(Expr.quote(Found.instance[Int]("int")), "foundInt", isImplicit = true)
+    val foundString =
+      ValDefs.createVal(Expr.quote(Found.instance[String]("string")), "foundString", isImplicit = true)
+    val foundKList = ValDefs.createVal(Expr.quote(FoundK.instance[List]("list")), "foundKList", isImplicit = true)
+    val foundKTry =
+      ValDefs.createVal(Expr.quote(FoundK.instance[scala.util.Try]("try")), "foundKTry", isImplicit = true)
+    val foundKVNumbers =
+      ValDefs.createVal(Expr.quote(FoundKV.instance[Numbers]("numbers")), "foundKVNumbers", isImplicit = true)
+    val foundKV = UntypedType.typeConstructor(UntypedType.fromTyped[FoundKV[Numbers]])
+    // implicit def foundBoundedConstructor[F[X <: AnyVal]](implicit fk: FoundKV[F]): Found[F[Int]]
+    val foundBoundedConstructor = ValDefs.createImplicitDef(
+      "foundBoundedConstructor",
+      List(
+        ValDefs.TypeParameter(
+          "F",
+          List(ValDefs.TypeParameter("X", upperBound = _ => Some(UntypedType.fromTyped[AnyVal](using AnyValTypeEE))))
+        )
+      ),
+      signature = { typeParameters =>
+        val f = typeParameters.head
+        (List(foundKV.applyTypeArgs(List(f)).as_??), foundOf(f.applyTypeArgs(List(int))))
+      },
+      body = { (typeParameters, parameters) =>
+        val f = typeParameters.head
+        val fk = parameters.head
+        instance(Expr.quote("bounded constructor " + Expr.splice(valueOf(fk))), f.applyTypeArgs(List(int)).as_??)
+      }
+    )
+    val foundTKService =
+      ValDefs.createVal(Expr.quote(FoundTK.instance[Service]("service")), "foundTKService", isImplicit = true)
+    // implicit def foundApplied[F[_]](implicit fk: FoundK[F]): Found[F[Int]]
+    val foundApplied = ValDefs.createImplicitDef(
+      "foundApplied",
+      List(ValDefs.TypeParameter("F", List(ValDefs.TypeParameter("X")))),
+      signature = { typeParameters =>
+        val f = typeParameters.head
+
+        (List(foundK.applyTypeArgs(List(f)).as_??), foundOf(f.applyTypeArgs(List(int))))
+      },
+      body = { (typeParameters, parameters) =>
+        val f = typeParameters.head
+        val fk = parameters.head
+
+        val fInt = f.applyTypeArgs(List(int)).as_??
+        instance(Expr.quote("applied to " + Expr.splice(valueOf(fk))), fInt)
+      }
+    )
+    // implicit def foundAlgebra[Alg[_[_]]](implicit tk: FoundTK[Alg]): Found[Alg[Option]]
+    val foundAlgebra = ValDefs.createImplicitDef(
+      "foundAlgebra",
+      List(ValDefs.TypeParameter("Alg", List(ValDefs.TypeParameter("G", List(ValDefs.TypeParameter("X")))))),
+      signature = { typeParameters =>
+        val alg = typeParameters.head
+
+        (List(foundTK.applyTypeArgs(List(alg)).as_??), foundOf(alg.applyTypeArgs(List(option))))
+      },
+      body = { (typeParameters, parameters) =>
+        val alg = typeParameters.head
+        val tk = parameters.head
+
+        instance(Expr.quote(Expr.splice(valueOf(tk)) + " of option"), alg.applyTypeArgs(List(option)).as_??)
+      }
+    )
+    // implicit def foundIterable[F[X] <: Iterable[X]](implicit fk: FoundK[F]): Found[F[Boolean]]
+    val foundIterable = ValDefs.createImplicitDef(
+      "foundIterable",
+      List(
+        ValDefs.TypeParameter(
+          "F",
+          List(ValDefs.TypeParameter("X")),
+          upperBound =
+            _ => Some(UntypedType.typeConstructor(UntypedType.fromTyped[Iterable[Int]](using IterableIntTypeEE)))
+        )
+      ),
+      signature = { typeParameters =>
+        val f = typeParameters.head
+        (List(foundK.applyTypeArgs(List(f)).as_??), foundOf(f.applyTypeArgs(List(boolean))))
+      },
+      body = { (typeParameters, parameters) =>
+        val f = typeParameters.head
+        val fk = parameters.head
+        instance(Expr.quote("iterable " + Expr.splice(valueOf(fk))), f.applyTypeArgs(List(boolean)).as_??)
+      }
+    )
+    // implicit def foundUpperBounded[A <: AnyVal](implicit a: Found[A]): Found[Option[A]]
+    val foundUpperBounded = ValDefs.createImplicitDef(
+      "foundUpperBounded",
+      List(ValDefs.TypeParameter("A", upperBound = _ => Some(UntypedType.fromTyped[AnyVal](using AnyValTypeEE)))),
+      signature = { typeParameters =>
+        val a = typeParameters.head
+        (List(foundOf(a)), foundOf(option.applyTypeArgs(List(a))))
+      },
+      body = { (typeParameters, parameters) =>
+        val a = typeParameters.head
+        val foundA = parameters.head
+
+        instance(Expr.quote("upper bounded " + Expr.splice(valueOf(foundA))), option.applyTypeArgs(List(a)).as_??)
+      }
+    )
+    // implicit def foundLowerBounded[A >: Null](implicit a: Found[A]): Found[Vector[A]]
+    val foundLowerBounded = ValDefs.createImplicitDef(
+      "foundLowerBounded",
+      List(ValDefs.TypeParameter("A", lowerBound = _ => Some(UntypedType.fromTyped[Null](using NullTypeEE)))),
+      signature = { typeParameters =>
+        val a = typeParameters.head
+        (List(foundOf(a)), foundOf(vector.applyTypeArgs(List(a))))
+      },
+      body = { (typeParameters, parameters) =>
+        val a = typeParameters.head
+        val foundA = parameters.head
+
+        instance(Expr.quote("lower bounded " + Expr.splice(valueOf(foundA))), vector.applyTypeArgs(List(a)).as_??)
+      }
+    )
+
+    allOf(
+      foundInt.map(_ => ()),
+      foundString.map(_ => ()),
+      foundKList.map(_ => ()),
+      foundKTry.map(_ => ()),
+      foundKVNumbers.map(_ => ()),
+      foundTKService.map(_ => ()),
+      foundApplied,
+      foundIterable,
+      foundBoundedConstructor,
+      foundAlgebra,
+      foundUpperBounded,
+      foundLowerBounded
+    ).use { _ =>
+      val applied = summonedByMacroWhereExpanded[Found[List[Int]]]
+      val algebra = summonedWhereExpanded[Found[Service[Option]]]
+      val upper = summonedWhereExpanded[Found[Option[Int]]]
+      val outsideUpper = summonedWhereExpanded[Found[Option[String]]]
+      val lower = summonedByMacroWhereExpanded[Found[Vector[String]]]
+      val outsideLower = summonedWhereExpanded[Found[Vector[Int]]]
+      val iterable = summonedWhereExpanded[Found[List[Boolean]]]
+      val outsideIterable = summonedWhereExpanded[Found[scala.util.Try[Boolean]]]
+      val foundKOfTry = summonedWhereExpanded[FoundK[scala.util.Try]]
+      val boundedConstructor = summonedWhereExpanded[Found[Numbers[Int]]]
+      Expr.quote {
+        Data.map(
+          "type constructor parameter (found by a macro)" -> Data(Expr.splice(applied).value),
+          "parameter taking a type constructor" -> Data(Expr.splice(algebra).value),
+          "within the upper bound" -> Data(Expr.splice(upper).value),
+          "outside of the upper bound" -> Data(Expr.splice(outsideUpper).value),
+          "within the lower bound (found by a macro)" -> Data(Expr.splice(lower).value),
+          "outside of the lower bound" -> Data(Expr.splice(outsideLower).value),
+          "within the bound of a type constructor" -> Data(Expr.splice(iterable).value),
+          "outside of the bound of a type constructor" -> Data(Expr.splice(outsideIterable).value),
+          "instance for that type constructor" -> Data(Expr.splice(foundKOfTry).value),
+          "type constructor with a bounded parameter" -> Data(Expr.splice(boundedConstructor).value)
+        )
+      }
+    }
+  }
+
+  /** An implicit `def` with type and implicit parameters can be forward-declared and built in a [[ValDefsCache]] (also
+    * a shared one, through `MLocal`), and is emitted by `toValDefs` together with the other cached definitions.
+    */
+  def testImplicitDefinitionsInCache: Expr[Data] = {
+    import hearth.examples.implicitdefinitions.Found
+    implicit val foundIntType: Type[Found[Int]] = FoundIntTypeEE
+    implicit val foundListIntType: Type[Found[List[Int]]] = FoundListIntTypeEE
+
+    val found = UntypedType.typeConstructor(UntypedType.fromTyped[Found[Int]])
+    val list = UntypedType.typeConstructor(UntypedType.fromTyped[List[Int]](using ListIntTypeEE))
+    val cacheLocal = ValDefsCache.mlocal
+    val result = for {
+      before <- cacheLocal.get.map(cache => (cache.hasImplicitDef("list"), cache.isImplicitDefBuilt("list")))
+      _ <- cacheLocal.forwardDeclareImplicitDef("list")
+      declared <- cacheLocal.get.map(cache => (cache.hasImplicitDef("list"), cache.isImplicitDefBuilt("list")))
+      // implicit def foundList[A](implicit a: Found[A]): Found[List[A]]
+      _ <- cacheLocal.buildImplicitDef(
+        "list",
+        "foundList",
+        List(ValDefs.TypeParameter("A")),
+        signature = { typeParameters =>
+          val a = typeParameters.head
+
+          (List(found.applyTypeArgs(List(a)).as_??), found.applyTypeArgs(List(list.applyTypeArgs(List(a)))).as_??)
+        },
+        body = { (typeParameters, parameters) =>
+          val a = typeParameters.head
+          val foundA = parameters.head
+
+          val listA = list.applyTypeArgs(List(a)).as_??
+          import listA.Underlying as ListA
+          val description = Expr.quote("list of " + Expr.splice(valueOf(foundA)))
+          Expr.quote(Found.instance[ListA](Expr.splice(description))).as_??(using Type.of[Found[ListA]])
+        }
+      )
+      built <- cacheLocal.get.map(cache => (cache.hasImplicitDef("list"), cache.isImplicitDefBuilt("list")))
+      _ <- cacheLocal.buildCachedWith("int", ValDefBuilder.ofVal[Found[Int]]("foundInt", isImplicit = true))(_ =>
+        Expr.quote(Found.instance[Int]("int"))
+      )
+      cache <- cacheLocal.get
+    } yield {
+      val states = Expr(s"before: $before, declared: $declared, built: $built")
+      cache.toValDefs.use { _ =>
+        val listOfInt = summonedByMacroWhereExpanded[Found[List[Int]]]
+        Expr.quote {
+          Data.map(
+            "(has, is built)" -> Data(Expr.splice(states)),
+            "cached implicit def (found by a macro)" -> Data(Expr.splice(listOfInt).value)
+          )
+        }
+      }
+    }
+    result.runToExprOrFail("testImplicitDefinitionsInCache")((_, errors) => errors.toVector.mkString("\n"))
   }
 
   // Expr.value / Expr.unapply

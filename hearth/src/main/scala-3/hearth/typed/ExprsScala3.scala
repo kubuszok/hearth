@@ -2461,16 +2461,23 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
 
     override def createImplicitDef(
         freshName: FreshName,
-        typeParameters: List[String],
-        signature: List[??] => (List[??], ??),
-        body: (List[??], List[Expr_??]) => Expr_??
-    ): ValDefs[Unit] = {
+        typeParameters: List[TypeParameter],
+        signature: List[UntypedType] => (List[??], ??),
+        body: (List[UntypedType], List[Expr_??]) => Expr_??
+    ): ValDefs[Unit] = new ValDefs[Unit](Vector(implicitDef(freshName, typeParameters, signature, body)), ())
+
+    private[typed] def implicitDef(
+        freshName: FreshName,
+        typeParameters: List[TypeParameter],
+        signature: List[UntypedType] => (List[??], ??),
+        body: (List[UntypedType], List[Expr_??]) => Expr_??
+    ): Statement = {
       val name = freshName match {
         case FreshName.FromPrefix(prefix) => freshTerm(prefix)
         case _                            => freshTerm("implicitDef")
       }
       def valueType(typeParameterTypes: List[TypeRepr]): TypeRepr = {
-        val (parameterTypes, resultType) = signature(typeParameterTypes.map(UntypedType.as_??))
+        val (parameterTypes, resultType) = signature(typeParameterTypes)
         val result = resultType.Underlying.asUntyped
         if parameterTypes.isEmpty then { if typeParameters.isEmpty then ByNameType(result) else result }
         else
@@ -2483,27 +2490,47 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
       val info =
         if typeParameters.isEmpty then valueType(Nil)
         else
-          PolyType(typeParameters.map(freshTerm(_)))(
-            _ => typeParameters.map(_ => TypeBounds.empty),
+          PolyType(typeParameters.map(param => freshTerm(param.name)))(
+            polyType => {
+              val typeParameterTypes = typeParameters.indices.toList.map(polyType.param)
+              // A type constructor parameter is bounded by type lambdas of its kind: by default `[X] =>> Any` for `F[_]`,
+              // and a type constructor bounding `F[X]` is applied to `X` (`F <: [X] =>> Iterable[X]`).
+              def lambdaOfKind(kind: List[TypeParameter], body: List[TypeRepr] => TypeRepr): TypeRepr =
+                TypeLambda(
+                  kind.map(param => freshTerm(param.name)),
+                  _ => kind.map(boundsOf),
+                  lambda => body(kind.indices.toList.map(lambda.param))
+                )
+              def ofKind(kind: List[TypeParameter], bound: TypeRepr): TypeRepr =
+                if kind.isEmpty then bound else lambdaOfKind(kind, bound.appliedTo)
+              def boundsOf(param: TypeParameter): TypeBounds = TypeBounds(
+                param.lowerBound(typeParameterTypes).fold(TypeRepr.of[Nothing])(ofKind(param.typeParameters, _)),
+                param
+                  .upperBound(typeParameterTypes)
+                  .fold(
+                    if param.typeParameters.isEmpty then TypeRepr.of[Any]
+                    else lambdaOfKind(param.typeParameters, _ => TypeRepr.of[Any])
+                  )(ofKind(param.typeParameters, _))
+              )
+              typeParameters.map(boundsOf)
+            },
             polyType => valueType(typeParameters.indices.toList.map(polyType.param))
           )
       val symbol = Symbol.newMethod(currentSpliceOwner, name, info, Flags.Implicit, Symbol.noSymbol)
-      val definition = DefDef(
+      DefDef(
         symbol,
         paramss => {
           // The compiler passes references to the parameters: types for the type parameters, terms for the others.
           val typeParameterTypes = paramss.flatten.collect { case typeTree: TypeTree => typeTree.tpe }
           val parameterExprs = paramss.flatten.collect { case term: Term => UntypedExpr.as_??(term) }
-          val typeParameterExistentials = typeParameterTypes.map(UntypedType.as_??)
-          val expected = signature(typeParameterExistentials)._2.Underlying.asUntyped
-          val term = withQuotes(body(typeParameterExistentials, parameterExprs).value.asTerm)
+          val expected = signature(typeParameterTypes)._2.Underlying.asUntyped
+          val term = withQuotes(body(typeParameterTypes, parameterExprs).value.asTerm)
           if !(term.tpe <:< expected) then hearthRequirementFailed(
             s"The body of ${symbol.name} has type ${term.tpe.show}, which does not conform to its result type ${expected.show}"
           )
           Some(term.changeOwner(symbol))
         }
       )
-      new ValDefs[Unit](Vector(definition), ())
     }
 
     /** `MethodType` of the public API creates only non-implicit parameter lists, so the compiler's own
@@ -4370,6 +4397,30 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
 
   object ValDefsCache extends ValDefsCacheModule {
     import quotes.*, quotes.reflect.*
+
+    // Implicit `def`s are not called by name, so they are told apart from the other definitions by their key alone.
+    private def implicitDefKey(key: String): Key = new Key(key, Seq.empty, TypeRepr.of[Nothing])
+
+    override def forwardDeclareImplicitDef(cache: ValDefsCache, key: String): ValDefsCache =
+      cache.forwardDeclare(implicitDefKey(key), ())
+
+    override def buildImplicitDef(
+        cache: ValDefsCache,
+        key: String,
+        freshName: FreshName,
+        typeParameters: List[ValDefs.TypeParameter],
+        signature: List[UntypedType] => (List[??], ??),
+        body: (List[UntypedType], List[Expr_??]) => Expr_??
+    ): ValDefsCache =
+      if cache.isBuilt(implicitDefKey(key)) then hearthRequirementFailed(
+        s"buildImplicitDef('$key'): an implicit def with this key was already built"
+      )
+      else cache.set(implicitDefKey(key), (), ValDefs.implicitDef(freshName, typeParameters, signature, body))
+
+    override def hasImplicitDef(cache: ValDefsCache, key: String): Boolean =
+      cache.get[Unit](implicitDefKey(key)).isDefined
+
+    override def isImplicitDefBuilt(cache: ValDefsCache, key: String): Boolean = cache.isBuilt(implicitDefKey(key))
 
     final private[typed] case class Key(name: String, args: Seq[UntypedType], returned: UntypedType) {
 
