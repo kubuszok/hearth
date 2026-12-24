@@ -19,8 +19,6 @@ final private class GeneratedCtorFixtures(val c: blackbox.Context)
   def testUserCtorsMisusedImpl: c.Expr[Data] = testUserCtorsMisused
 
   def testUserCtorsBoundsImpl: c.Expr[Data] = testUserCtorsBounds
-
-  def testUserCtorsInQuotesImpl: c.Expr[Data] = testUserCtorsInQuotes
 }
 
 object GeneratedCtorFixtures {
@@ -34,6 +32,4 @@ object GeneratedCtorFixtures {
   def testUserCtorsMisused: Data = macro GeneratedCtorFixtures.testUserCtorsMisusedImpl
 
   def testUserCtorsBounds: Data = macro GeneratedCtorFixtures.testUserCtorsBoundsImpl
-
-  def testUserCtorsInQuotes: Data = macro GeneratedCtorFixtures.testUserCtorsInQuotesImpl
 }
