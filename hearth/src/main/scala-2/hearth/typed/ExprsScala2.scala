@@ -1946,9 +1946,15 @@ trait ExprsScala2 extends Exprs { this: MacroCommonsScala2 =>
 
   object ValDefs extends ValDefsModule {
 
-    override def createVal[A: Type](value: Expr[A], freshName: FreshName): ValDefs[Expr[A]] = {
+    private def implicitModifiers(isImplicit: Boolean, flags: FlagSet): Modifiers =
+      Modifiers(if (isImplicit) flags | Flag.IMPLICIT else flags)
+
+    override def createVal[A: Type](value: Expr[A], freshName: FreshName): ValDefs[Expr[A]] =
+      createVal[A](value, freshName, isImplicit = false)
+    override def createVal[A: Type](value: Expr[A], freshName: FreshName, isImplicit: Boolean): ValDefs[Expr[A]] = {
       val name = freshTerm[A](freshName, value)
-      new ValDefs[Expr[A]](Vector(q"val $name: ${Type[A]} = $value"), c.Expr[A](q"$name"))
+      val mods = implicitModifiers(isImplicit, NoFlags)
+      new ValDefs[Expr[A]](Vector(q"$mods val $name: ${Type[A]} = $value"), c.Expr[A](q"$name"))
     }
     override def createVar[A: Type](
         initialValue: Expr[A],
@@ -1960,13 +1966,68 @@ trait ExprsScala2 extends Exprs { this: MacroCommonsScala2 =>
         (c.Expr[A](q"$name"), (expr: Expr[A]) => c.Expr[Unit](q"$name = $expr"))
       )
     }
-    override def createLazy[A: Type](value: Expr[A], freshName: FreshName): ValDefs[Expr[A]] = {
+    override def createLazy[A: Type](value: Expr[A], freshName: FreshName): ValDefs[Expr[A]] =
+      createLazy[A](value, freshName, isImplicit = false)
+    override def createLazy[A: Type](value: Expr[A], freshName: FreshName, isImplicit: Boolean): ValDefs[Expr[A]] = {
       val name = freshTerm[A](freshName, value)
-      new ValDefs[Expr[A]](Vector(asGeneratedDefinition(q"lazy val $name: ${Type[A]} = $value")), c.Expr[A](q"$name"))
+      val mods = implicitModifiers(isImplicit, Flag.LAZY)
+      new ValDefs[Expr[A]](Vector(asGeneratedDefinition(q"$mods val $name: ${Type[A]} = $value")), c.Expr[A](q"$name"))
     }
-    override def createDef[A: Type](value: Expr[A], freshName: FreshName): ValDefs[Expr[A]] = {
+    override def createDef[A: Type](value: Expr[A], freshName: FreshName): ValDefs[Expr[A]] =
+      createDef[A](value, freshName, isImplicit = false)
+    override def createDef[A: Type](value: Expr[A], freshName: FreshName, isImplicit: Boolean): ValDefs[Expr[A]] = {
       val name = freshTerm[A](freshName, value)
-      new ValDefs[Expr[A]](Vector(asGeneratedDefinition(q"def $name: ${Type[A]} = $value")), c.Expr[A](q"$name"))
+      val mods = implicitModifiers(isImplicit, NoFlags)
+      new ValDefs[Expr[A]](Vector(asGeneratedDefinition(q"$mods def $name: ${Type[A]} = $value")), c.Expr[A](q"$name"))
+    }
+
+    // The type parameters do not exist until the definition is typed, so the signature and the body get stand-ins for
+    // them (the free types that cross-quotes use for the type parameters of methods written in a quote), which are then
+    // replaced by references to the type parameters by name.
+    override def createImplicitDef(
+        freshName: FreshName,
+        typeParameters: List[String],
+        signature: List[??] => (List[??], ??),
+        body: (List[??], List[Expr_??]) => Expr_??
+    ): ValDefs[Unit] = {
+      val name = freshName match {
+        case FreshName.FromPrefix(prefix) => Expr.platformSpecific.freshTerm(prefix)
+        case _                            => Expr.platformSpecific.freshTerm("implicitDef")
+      }
+      val typeParameterNames = typeParameters.map(prefix => TypeName(c.freshName(prefix)))
+      val standIns: List[??] = typeParameterNames.map { typeParameterName =>
+        UntypedType.as_??(CrossQuotes.localTypeParam(typeParameterName.decodedName.toString, 0).asInstanceOf[c.Type])
+      }
+      val (parameterTypes, resultType) = signature(standIns)
+      val parameters = parameterTypes.map { parameterType =>
+        val parameterName = Expr.platformSpecific.freshTerm("evidence")
+        val tpe = parameterType.Underlying.asUntyped
+        (ValDef(Modifiers(Flag.PARAM | Flag.IMPLICIT), parameterName, TypeTree(tpe), EmptyTree), parameterName, tpe)
+      }
+      val parameterExprs = parameters.map { case (_, parameterName, tpe) =>
+        UntypedExpr.as_??(q"$parameterName", tpe)
+      }
+      val bodyTree = body(standIns, parameterExprs).value.tree
+      val typeParameterDefs = typeParameterNames.map { typeParameterName =>
+        TypeDef(Modifiers(Flag.PARAM), typeParameterName, Nil, TypeBoundsTree(EmptyTree, EmptyTree))
+      }
+      val parameterDefs = parameters.map(_._1)
+      val definition = DefDef(
+        Modifiers(Flag.IMPLICIT),
+        name,
+        typeParameterDefs,
+        if (parameterDefs.isEmpty) Nil else List(parameterDefs),
+        TypeTree(resultType.Underlying.asUntyped),
+        bodyTree
+      )
+      val withoutStandIns = CrossQuotes
+        .stripFreeTypes(c.Expr[Any](q"{ $definition; () }"))
+        .asInstanceOf[c.Expr[Any]]
+        .tree match {
+        case Block(List(stripped: DefDef), _) => stripped
+        case other                            => hearthAssertionFailed(s"Expected a block with a def, got: $other")
+      }
+      new ValDefs[Unit](Vector(asGeneratedDefinition(withoutStandIns)), ())
     }
 
     /** A generated `lazy val` or `def` with its body prepared by [[asGeneratedBody]]. */

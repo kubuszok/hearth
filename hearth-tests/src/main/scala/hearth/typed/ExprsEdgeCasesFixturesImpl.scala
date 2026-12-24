@@ -308,6 +308,103 @@ trait ExprsEdgeCasesFixturesImpl { this: MacroCommons =>
     }
   }
 
+  private val FoundOptionStringTypeEE: Type[hearth.examples.implicitdefinitions.Found[Option[String]]] =
+    Type.of[hearth.examples.implicitdefinitions.Found[Option[String]]]
+  private val FoundListIntTypeEE: Type[hearth.examples.implicitdefinitions.Found[List[Int]]] =
+    Type.of[hearth.examples.implicitdefinitions.Found[List[Int]]]
+  private val FoundSetLongTypeEE: Type[hearth.examples.implicitdefinitions.Found[Set[Long]]] =
+    Type.of[hearth.examples.implicitdefinitions.Found[Set[Long]]]
+
+  /** Implicit `val`, `lazy val` and `def` created with `ValDefs`, and implicit `def`s with type parameters and implicit
+    * parameters (generic instances built from other instances), are found by implicit searches in the code using them,
+    * also by macros expanded there.
+    */
+  def testImplicitDefinitionsWithParameters: Expr[Data] = {
+    import hearth.examples.implicitdefinitions.Found
+    implicit val foundIntType: Type[Found[Int]] = FoundIntTypeEE
+    implicit val foundStringType: Type[Found[String]] = FoundStringTypeEE
+    implicit val foundBooleanType: Type[Found[Boolean]] = FoundBooleanTypeEE
+    implicit val foundOptionStringType: Type[Found[Option[String]]] = FoundOptionStringTypeEE
+    implicit val foundListIntType: Type[Found[List[Int]]] = FoundListIntTypeEE
+    implicit val foundSetLongType: Type[Found[Set[Long]]] = FoundSetLongTypeEE
+
+    val foundInt = ValDefs.createVal(Expr.quote(Found.instance[Int]("int")), "foundInt", isImplicit = true)
+    val foundString =
+      ValDefs.createLazy(Expr.quote(Found.instance[String]("string")), "foundString", isImplicit = true)
+    val foundBoolean =
+      ValDefs.createDef(Expr.quote(Found.instance[Boolean]("boolean")), "foundBoolean", isImplicit = true)
+    // implicit def foundList[A](implicit a: Found[A]): Found[List[A]]
+    val foundList = ValDefs.createImplicitDef(
+      "foundList",
+      List("A"),
+      signature = { typeParameters =>
+        val a = typeParameters.head
+        import a.Underlying as A
+        (List(Type.of[Found[A]].as_??), Type.of[Found[List[A]]].as_??)
+      },
+      body = { (typeParameters, parameters) =>
+        val a = typeParameters.head
+        import a.Underlying as A
+        val found = parameters.head.value.asInstanceOf[Expr[Found[A]]]
+        Expr
+          .quote(Found.instance[List[A]]("list of " + Expr.splice(found).value))
+          .as_??(using Type.of[Found[List[A]]])
+      }
+    )
+    // implicit def foundOption(implicit string: Found[String]): Found[Option[String]]
+    val foundOption = ValDefs.createImplicitDef(
+      "foundOption",
+      Nil,
+      signature = _ => (List(foundStringType.as_??), foundOptionStringType.as_??),
+      body = { (_, parameters) =>
+        val found = parameters.head.value.asInstanceOf[Expr[Found[String]]]
+        Expr.quote(Found.instance[Option[String]]("option of " + Expr.splice(found).value)).as_??
+      }
+    )
+    // implicit def foundSet[B]: Found[Set[B]]
+    val foundSet = ValDefs.createImplicitDef(
+      "foundSet",
+      List("B"),
+      signature = { typeParameters =>
+        val b = typeParameters.head
+        import b.Underlying as B
+        (Nil, Type.of[Found[Set[B]]].as_??)
+      },
+      body = { (typeParameters, _) =>
+        val b = typeParameters.head
+        import b.Underlying as B
+        Expr.quote(Found.instance[Set[B]]("set")).as_??(using Type.of[Found[Set[B]]])
+      }
+    )
+
+    foundInt.use { _ =>
+      foundString.use { _ =>
+        foundBoolean.use { _ =>
+          foundList.use { _ =>
+            foundOption.use { _ =>
+              foundSet.use { _ =>
+                val list = summonedByMacroWhereExpanded[Found[List[Int]]]
+                val option = summonedWhereExpanded[Found[Option[String]]]
+                val set = summonedWhereExpanded[Found[Set[Long]]]
+                val boolean = summonedByMacroWhereExpanded[Found[Boolean]]
+                Expr.quote {
+                  Data.map(
+                    "generic implicit def with an implicit parameter (found by a macro)" -> Data(
+                      Expr.splice(list).value
+                    ),
+                    "implicit def with an implicit parameter" -> Data(Expr.splice(option).value),
+                    "generic implicit def without parameters" -> Data(Expr.splice(set).value),
+                    "implicit def (found by a macro)" -> Data(Expr.splice(boolean).value)
+                  )
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
   // Expr.value / Expr.unapply
 
   def testExprValueInt(expr: Expr[Int]): Expr[Data] =

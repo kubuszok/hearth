@@ -1196,6 +1196,55 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
         // $COVERAGE-ON$
     ): ValDefs[Expr[A]]
 
+    /** Like `createVal(value, freshName)`, but `isImplicit = true` makes it an `implicit val` (on Scala 3 too), found
+      * by implicit searches in the code given to `use` (including the ones of macros expanded there).
+      *
+      * @since 0.4.8
+      */
+    def createVal[A: Type](value: Expr[A], freshName: FreshName, isImplicit: Boolean): ValDefs[Expr[A]]
+
+    /** Like `createLazy(value, freshName)`, but `isImplicit = true` makes it an `implicit lazy val` (on Scala 3 too),
+      * found by implicit searches in the code given to `use` (including the ones of macros expanded there).
+      *
+      * @since 0.4.8
+      */
+    def createLazy[A: Type](value: Expr[A], freshName: FreshName, isImplicit: Boolean): ValDefs[Expr[A]]
+
+    /** Like `createDef(value, freshName)`, but `isImplicit = true` makes it a parameterless `implicit def` (on Scala 3
+      * too), found by implicit searches in the code given to `use` (including the ones of macros expanded there).
+      *
+      * @since 0.4.8
+      */
+    def createDef[A: Type](value: Expr[A], freshName: FreshName, isImplicit: Boolean): ValDefs[Expr[A]]
+
+    /** Creates an `implicit def` which may take type parameters (of kind `*`) and an implicit parameter list - a
+      * generic instance built from other instances, as derivations generate them for their sibling instances:
+      * {{{
+      * implicit def codec[A](implicit a: Codec[A]): Codec[List[A]] = ...
+      * }}}
+      * (on Scala 3 too). It is found by implicit searches in the code given to `use` (including the ones of macros
+      * expanded there). Its parameters are always implicit: a non-implicit parameter list would make it an implicit
+      * conversion.
+      *
+      * @param freshName
+      *   name of the `def`
+      * @param typeParameters
+      *   names of the type parameters (made fresh), empty for a `def` without type parameters
+      * @param signature
+      *   for the type parameters: the types of the implicit parameters (empty for a `def` without parameters) and the
+      *   result type
+      * @param body
+      *   for the type parameters and the implicit parameters: the body, which has to conform to the result type
+      *
+      * @since 0.4.8
+      */
+    def createImplicitDef(
+        freshName: FreshName,
+        typeParameters: List[String],
+        signature: List[??] => (List[??], ??),
+        body: (List[??], List[Expr_??]) => Expr_??
+    ): ValDefs[Unit]
+
     def partition[A, B, C](scoped: ValDefs[A])(f: A => Either[B, C]): Either[ValDefs[B], ValDefs[C]]
 
     def closeScope[A](scoped: ValDefs[Expr[A]]): Expr[A]

@@ -2163,8 +2163,13 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
   object ValDefs extends ValDefsModule {
     import quotes.*, quotes.reflect.*
 
-    override def createVal[A: Type](value: Expr[A], freshName: FreshName): ValDefs[Expr[A]] = {
-      val name = freshTerm.valdef[A](freshName, value, Flags.EmptyFlags)
+    private def withImplicit(isImplicit: Boolean, flags: Flags): Flags =
+      if isImplicit then flags | Flags.Implicit else flags
+
+    override def createVal[A: Type](value: Expr[A], freshName: FreshName): ValDefs[Expr[A]] =
+      createVal[A](value, freshName, isImplicit = false)
+    override def createVal[A: Type](value: Expr[A], freshName: FreshName, isImplicit: Boolean): ValDefs[Expr[A]] = {
+      val name = freshTerm.valdef[A](freshName, value, withImplicit(isImplicit, Flags.EmptyFlags))
       new ValDefs[Expr[A]](
         Vector(ValDef(name, Some(value.asTerm.changeOwner(name)))),
         Ref(name).asExprOf[A]
@@ -2180,19 +2185,113 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
         (Ref(name).asExprOf[A], expr => Assign(Ref(name), expr.asTerm).asExprOf[Unit])
       )
     }
-    override def createLazy[A: Type](value: Expr[A], freshName: FreshName): ValDefs[Expr[A]] = {
-      val name = freshTerm.valdef[A](freshName, value, Flags.Lazy)
+    override def createLazy[A: Type](value: Expr[A], freshName: FreshName): ValDefs[Expr[A]] =
+      createLazy[A](value, freshName, isImplicit = false)
+    override def createLazy[A: Type](value: Expr[A], freshName: FreshName, isImplicit: Boolean): ValDefs[Expr[A]] = {
+      val name = freshTerm.valdef[A](freshName, value, withImplicit(isImplicit, Flags.Lazy))
       new ValDefs[Expr[A]](
         Vector(ValDef(name, Some(value.asTerm.changeOwner(name)))),
         Ref(name).asExprOf[A]
       )
     }
-    override def createDef[A: Type](value: Expr[A], freshName: FreshName): ValDefs[Expr[A]] = {
-      val name = freshTerm.defdef[A](freshName, value)
-      new ValDefs[Expr[A]](
-        Vector(DefDef(name, _ => Some(value.asTerm.changeOwner(name)))),
-        Ref(name).appliedToArgss(List(Nil)).asExprOf[A]
+    override def createDef[A: Type](value: Expr[A], freshName: FreshName): ValDefs[Expr[A]] =
+      createDef[A](value, freshName, isImplicit = false)
+    override def createDef[A: Type](value: Expr[A], freshName: FreshName, isImplicit: Boolean): ValDefs[Expr[A]] =
+      if !isImplicit then {
+        val name = freshTerm.defdef[A](freshName, value)
+        new ValDefs[Expr[A]](
+          Vector(DefDef(name, _ => Some(value.asTerm.changeOwner(name)))),
+          Ref(name).appliedToArgss(List(Nil)).asExprOf[A]
+        )
+      } else {
+        // An implicit search does not consider a method with an empty parameter list, only a parameterless one.
+        val name = Symbol.newMethod(
+          currentSpliceOwner,
+          freshTerm[A](freshName, value),
+          ByNameType(TypeRepr.of[A]),
+          Flags.Implicit,
+          Symbol.noSymbol
+        )
+        new ValDefs[Expr[A]](
+          Vector(DefDef(name, _ => Some(value.asTerm.changeOwner(name)))),
+          Ref(name).asExprOf[A]
+        )
+      }
+
+    override def createImplicitDef(
+        freshName: FreshName,
+        typeParameters: List[String],
+        signature: List[??] => (List[??], ??),
+        body: (List[??], List[Expr_??]) => Expr_??
+    ): ValDefs[Unit] = {
+      val name = freshName match {
+        case FreshName.FromPrefix(prefix) => freshTerm(prefix)
+        case _                            => freshTerm("implicitDef")
+      }
+      def valueType(typeParameterTypes: List[TypeRepr]): TypeRepr = {
+        val (parameterTypes, resultType) = signature(typeParameterTypes.map(UntypedType.as_??))
+        val result = resultType.Underlying.asUntyped
+        if parameterTypes.isEmpty then { if typeParameters.isEmpty then ByNameType(result) else result }
+        else
+          ImplicitMethodTypes(
+            parameterTypes.map(_ => freshTerm("evidence")),
+            parameterTypes.map(_.Underlying.asUntyped),
+            result
+          )
+      }
+      val info =
+        if typeParameters.isEmpty then valueType(Nil)
+        else
+          PolyType(typeParameters.map(freshTerm(_)))(
+            _ => typeParameters.map(_ => TypeBounds.empty),
+            polyType => valueType(typeParameters.indices.toList.map(polyType.param))
+          )
+      val symbol = Symbol.newMethod(currentSpliceOwner, name, info, Flags.Implicit, Symbol.noSymbol)
+      val definition = DefDef(
+        symbol,
+        paramss => {
+          // The compiler passes references to the parameters: types for the type parameters, terms for the others.
+          val typeParameterTypes = paramss.flatten.collect { case typeTree: TypeTree => typeTree.tpe }
+          val parameterExprs = paramss.flatten.collect { case term: Term => UntypedExpr.as_??(term) }
+          val typeParameterExistentials = typeParameterTypes.map(UntypedType.as_??)
+          val expected = signature(typeParameterExistentials)._2.Underlying.asUntyped
+          val term = withQuotes(body(typeParameterExistentials, parameterExprs).value.asTerm)
+          if !(term.tpe <:< expected) then hearthRequirementFailed(
+            s"The body of ${symbol.name} has type ${term.tpe.show}, which does not conform to its result type ${expected.show}"
+          )
+          Some(term.changeOwner(symbol))
+        }
       )
+      new ValDefs[Unit](Vector(definition), ())
+    }
+
+    /** `MethodType` of the public API creates only non-implicit parameter lists, so the compiler's own
+      * `ImplicitMethodType` is called.
+      */
+    private object ImplicitMethodTypes {
+
+      def apply(names: List[String], parameterTypes: List[TypeRepr], resultType: TypeRepr): TypeRepr = {
+        val classLoader = quotes.getClass.getClassLoader
+        def module(className: String): AnyRef =
+          java.lang.Class.forName(className, true, classLoader).getField("MODULE$").get(null)
+        val ctx = quotes.getClass.getMethod("ctx").invoke(quotes)
+        val namesModule = module("dotty.tools.dotc.core.Names$")
+        val termNames =
+          names.map(n => namesModule.getClass.getMethod("termName", classOf[String]).invoke(namesModule, n))
+        val companion = module("dotty.tools.dotc.core.Types$ImplicitMethodType$")
+        val applyMethod = companion.getClass.getMethods
+          .find { m =>
+            m.getName == "apply" && m.getParameterCount == 4 &&
+            m.getParameterTypes()(0) == classOf[scala.collection.immutable.List[?]] &&
+            m.getParameterTypes()(1) == classOf[scala.Function1[?, ?]]
+          }
+          .getOrElse(
+            throw new NoSuchMethodException("ImplicitMethodType.apply(paramNames)(paramInfosExp, resultTypeExp)")
+          )
+        val parameterInfos: scala.Function1[Any, List[TypeRepr]] = _ => parameterTypes
+        val result: scala.Function1[Any, TypeRepr] = _ => resultType
+        applyMethod.invoke(companion, termNames, parameterInfos, result, ctx).asInstanceOf[TypeRepr]
+      }
     }
 
     override def partition[A, B, C](scoped: ValDefs[A])(f: A => Either[B, C]): Either[ValDefs[B], ValDefs[C]] =

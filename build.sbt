@@ -380,6 +380,13 @@ val mimaSettings = Seq(
     exclude[ReversedMissingMethodProblem]("hearth.typed.Exprs#ValDefBuilderModule.ofVal"),
     exclude[ReversedMissingMethodProblem]("hearth.typed.Exprs#ValDefBuilderModule.ofLazy"),
     exclude[ReversedMissingMethodProblem]("hearth.typed.Exprs#ValDefBuilderModule.ofDef0"),
+    // `createVal`/`createLazy`/`createDef` overloads taking `isImplicit`, and `createImplicitDef`, added to the NESTED
+    // trait `Exprs#ValDefsModule`, implemented ONLY by Hearth's own `ValDefs` object (in ExprsScala2/ExprsScala3), so the
+    // interface and its implementation are always evicted together.
+    exclude[ReversedMissingMethodProblem]("hearth.typed.Exprs#ValDefsModule.createVal"),
+    exclude[ReversedMissingMethodProblem]("hearth.typed.Exprs#ValDefsModule.createLazy"),
+    exclude[ReversedMissingMethodProblem]("hearth.typed.Exprs#ValDefsModule.createDef"),
+    exclude[ReversedMissingMethodProblem]("hearth.typed.Exprs#ValDefsModule.createImplicitDef"),
     // `destructuredReferences` - the platform hook behind
     // `DestructuredExpr.findReferences` - added to the NESTED trait `Exprs#ExprModule`, `private[hearth]` and
     // implemented ONLY by Hearth's own `Expr` object (in ExprsScala2/ExprsScala3), same reasoning as `annotated` above.

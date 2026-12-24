@@ -32,6 +32,8 @@ final private class ExprsEdgeCasesFixtures(val c: blackbox.Context)
 
   def testImplicitDefinitionsImpl: c.Expr[Data] = testImplicitDefinitions
 
+  def testImplicitDefinitionsWithParametersImpl: c.Expr[Data] = testImplicitDefinitionsWithParameters
+
   import c.universe.Quasiquote
 
   // Untyped, so the implicit search is done where the expansion is typed.
@@ -124,6 +126,9 @@ object ExprsEdgeCasesFixtures {
     macro ExprsEdgeCasesFixtures.testSummonedDefinitionsSplicedIntoQuotedBodiesImpl
 
   def testImplicitDefinitions: Data = macro ExprsEdgeCasesFixtures.testImplicitDefinitionsImpl
+
+  def testImplicitDefinitionsWithParameters: Data =
+    macro ExprsEdgeCasesFixtures.testImplicitDefinitionsWithParametersImpl
 
   def testExprValueInt(expr: Int): Data = macro ExprsEdgeCasesFixtures.testExprValueIntImpl
 
