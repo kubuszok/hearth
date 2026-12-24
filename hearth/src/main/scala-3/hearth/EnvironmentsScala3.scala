@@ -245,6 +245,23 @@ trait EnvironmentsScala3 extends Environments { this: MacroCommonsScala3 =>
       info.getClass.getMethod("XmacroSettings").invoke(info).asInstanceOf[List[String]]
     }
 
+    // The compiler keeps the inline calls being expanded in the context, innermost (the current macro call) first. The
+    // Quotes API does not expose them, so they are read with the compiler's own `tpd.enclosingInlineds`.
+    override def enclosingMacroExpansions: List[MacroExpansion] = {
+      val classLoader = quotes.getClass.getClassLoader
+      val contextClass = java.lang.Class.forName("dotty.tools.dotc.core.Contexts$Context", true, classLoader)
+      val tpd = java.lang.Class.forName("dotty.tools.dotc.ast.tpd$", true, classLoader).getField("MODULE$").get(null)
+      val ctx = quotes.getClass.getMethod("ctx").invoke(quotes)
+      val inlineCalls = tpd.getClass
+        .getMethod("enclosingInlineds", contextClass)
+        .invoke(tpd, ctx)
+        .asInstanceOf[List[Tree]]
+      inlineCalls.drop(1).collect {
+        case call if !call.symbol.isNoSymbol && call.symbol.flags.is(Flags.Macro) =>
+          new MacroExpansion(normalizedMacroFullName(call.symbol.fullName), call.pos)
+      }
+    }
+
     override def reportInfo(msg: String): Unit = report.info(msg, currentPosition)
     override def reportInfo(msg: String, position: Position): Unit = report.info(msg, position)
     override def reportWarn(msg: String): Unit = report.warning(msg, currentPosition)

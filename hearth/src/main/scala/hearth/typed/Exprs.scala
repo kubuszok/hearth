@@ -1143,8 +1143,7 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
   protected lazy val lazyValHolderSize: Int = hearthIntSetting("lazyValHolderSize", 2000).max(1)
 
   private def hearthIntSetting(key: String, default: Int): Int = (for {
-    data <- Environment.typedSettings.toOption
-    hearth <- data.get("hearth")
+    hearth <- Environment.typedSettingsFor("hearth").toOption
     setting <- hearth.get(key)
     value <- setting.asInt
   } yield value).getOrElse(default)

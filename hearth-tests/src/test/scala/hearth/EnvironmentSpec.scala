@@ -43,7 +43,7 @@ final class EnvironmentSpec extends MacroSuite {
     }
 
     group(
-      "methods: Environment.{currentPosition, currentLanguageVersion, currentPlatform, isJvm, isJs, isNative, XMacroSettings, typedSettings}, expected behavior"
+      "methods: Environment.{currentPosition, currentLanguageVersion, currentPlatform, isJvm, isJs, isNative, XMacroSettings, typedSettingsFor}, expected behavior"
     ) {
       import EnvironmentFixtures.testEnvironment
 
@@ -66,17 +66,15 @@ final class EnvironmentSpec extends MacroSuite {
             Data("hearth-tests.primitives.explicit-string=\"hello\""),
             Data("hearth-tests.primitives.implicit-string=hello")
           ),
-          "typedSettings" -> Data.map(
-            "hearth-tests" -> Data.map(
-              "primitives" -> Data.map(
-                "int" -> Data(1024),
-                "long" -> Data(65536L),
-                "float" -> Data(3.14f),
-                "double" -> Data(2.71828),
-                "boolean" -> Data(true),
-                "explicit-string" -> Data("hello"),
-                "implicit-string" -> Data("hello")
-              )
+          "typedSettingsFor(hearth-tests)" -> Data.map(
+            "primitives" -> Data.map(
+              "int" -> Data(1024),
+              "long" -> Data(65536L),
+              "float" -> Data(3.14f),
+              "double" -> Data(2.71828),
+              "boolean" -> Data(true),
+              "explicit-string" -> Data("hello"),
+              "implicit-string" -> Data("hello")
             )
           )
         )
@@ -358,6 +356,34 @@ final class EnvironmentSpec extends MacroSuite {
           "implicitStringAsString" -> Data(true),
           "intRendered" -> Data("1024")
         )
+      }
+    }
+
+    group("methods: Environment.typedSettingsFor, expected behavior") {
+      import EnvironmentFixtures.testTypedSettingsFor
+
+      test("should parse only the settings of the namespace, so another library's malformed setting does not fail it") {
+        testTypedSettingsFor <==> Data.map(
+          "typedSettings fails because of another library" -> Data(true),
+          "typedSettingsFor(hearth-tests.primitives).int" -> Data(1024),
+          "typedSettingsFor(hearth).mioBenchmarkScopes" -> Data(true),
+          "typedSettingsFor(hearth-tests-malformed)" -> Data("Left: value: multiple values: 1, 2"),
+          "typedSettingsFor(not-configured)" -> Data.map()
+        )
+      }
+    }
+
+    group("methods: Environment.enclosingMacroExpansions, expected behavior") {
+      import EnvironmentFixtures.{testIsNestedInMacroExpansion, testSummonedNestingProbe}
+      import hearth.examples.nesting.NestingProbe
+
+      test("should be empty for a macro called by the user") {
+        testIsNestedInMacroExpansion ==> false
+        implicitly[NestingProbe[Int]] ==> NestingProbe[Int](Nil)
+      }
+
+      test("should list the macro whose implicit search expanded the current macro") {
+        testSummonedNestingProbe[String] ==> List("hearth.EnvironmentFixtures.testSummonedNestingProbe")
       }
     }
 

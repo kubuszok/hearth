@@ -11,6 +11,11 @@ final private class EnvironmentFixtures(val c: blackbox.Context)
 
   def testPositionImpl: c.Expr[Data] = testPosition
 
+  def testTypedSettingsForImpl: c.Expr[Data] = testTypedSettingsFor
+  def nestingProbeImpl[A: c.WeakTypeTag]: c.Expr[examples.nesting.NestingProbe[A]] = nestingProbe[A]
+  def testSummonedNestingProbeImpl[A: c.WeakTypeTag]: c.Expr[List[String]] = testSummonedNestingProbe[A]
+  def testIsNestedInMacroExpansionImpl: c.Expr[Boolean] = testIsNestedInMacroExpansion
+
   def testEnvironmentImpl: c.Expr[Data] = testEnvironment
 
   def testErrorAndAbortImpl: c.Expr[Any] = testErrorAndAbort
@@ -84,6 +89,9 @@ object EnvironmentFixtures {
   def testCompileTimeVersions: Data = macro EnvironmentFixtures.testCompileTimeVersionsImpl
   def testPlatformCommonsExtractors: Data = macro EnvironmentFixtures.testPlatformCommonsExtractorsImpl
   def testTypedSettingsAccessors: Data = macro EnvironmentFixtures.testTypedSettingsAccessorsImpl
+  def testTypedSettingsFor: Data = macro EnvironmentFixtures.testTypedSettingsForImpl
+  def testSummonedNestingProbe[A]: List[String] = macro EnvironmentFixtures.testSummonedNestingProbeImpl[A]
+  def testIsNestedInMacroExpansion: Boolean = macro EnvironmentFixtures.testIsNestedInMacroExpansionImpl
   def testMioBenchmarkFlameGraphDir: Data = macro EnvironmentFixtures.testMioBenchmarkFlameGraphDirImpl
   def testReportErrorTwice: Data = macro EnvironmentFixtures.testReportErrorTwiceImpl
   def testReportErrorThenAbort: Any = macro EnvironmentFixtures.testReportErrorThenAbortImpl
