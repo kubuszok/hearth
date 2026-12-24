@@ -117,7 +117,9 @@ trait TypesScala3 extends Types { this: MacroCommonsScala3 =>
           // TermRef represents a singleton type (term reference) which should also get .type suffix.
           // We use termSymbol to detect TermRef-like types since TermRef.unapply can throw ClassCastException.
           val isSingletonOfTerm = repr.termSymbol != Symbol.noSymbol && !repr.termSymbol.isNoSymbol
-          if (Type[A].isObject || Type[A].isVal || isSingletonOfTerm) && !result.contains(".type") then result + ".type"
+          // Not `contains`: a package named e.g. `typesafe` would hide the missing suffix.
+          if (Type[A].isObject || Type[A].isVal || isSingletonOfTerm) && !removeAnsiColors(result).endsWith(".type")
+          then result + ".type"
           else result
         }
         .getOrElse(repr.toString)
