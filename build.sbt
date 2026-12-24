@@ -846,6 +846,26 @@ lazy val hearthTests = projectMatrix
       ArityGen.writeIfChanged(singletons, CrossCtorTestGen.generateSingletons())
       Seq(implGen, bridge, singletons)
     },
+    // Tests of compilation errors that `compileErrors` cannot see (macro annotations, phases after the typer) run the
+    // compiler in a separate JVM, with what it needs to compile code like this module's.
+    Test / resourceGenerators += Def.task {
+      val file = (Test / resourceManaged).value / "hearth-neg-compiler.properties"
+      val isScala3 = scalaVersion.value.startsWith("3.")
+      val keptOptions = (Compile / scalacOptions).value.filter { option =>
+        option.startsWith("-Xplugin:") || option.startsWith("-P:") || option.startsWith("-Xsource") ||
+        option.contains("kind-projector") || option.startsWith("-language:")
+      }
+      val properties = new java.util.Properties
+      properties.setProperty("scala3", isScala3.toString)
+      properties.setProperty("main", if (isScala3) "dotty.tools.dotc.Main" else "scala.tools.nsc.Main")
+      properties.setProperty("compilerClasspath", scalaInstance.value.allJars.map(_.getAbsolutePath).mkString(java.io.File.pathSeparator))
+      properties.setProperty("classpath", (Compile / fullClasspath).value.map(_.data.getAbsolutePath).mkString(java.io.File.pathSeparator))
+      properties.setProperty("options", keptOptions.mkString("\n"))
+      IO.createDirectory(file.getParentFile)
+      val out = new java.io.FileOutputStream(file)
+      try properties.store(out, null) finally out.close()
+      Seq(file)
+    }.taskValue,
     Test / sourceGenerators += Def.task {
       val outDir = (Test / sourceManaged).value
       val spec = outDir / "hearth" / "crossquotes" / "CrossCtorInjectionSpec.scala"
