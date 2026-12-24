@@ -1396,9 +1396,6 @@ changes on Scala 2.
 - **`transparent inline` calls inside `Expr.quote`** are expanded when the macro is compiled, not when the quote is
   spliced. Calls of non-transparent `inline` methods are not affected. (Code shared with Scala 2 cannot use
   `transparent inline` anyway.)
-- **Bounded type constructors.** The `Type.CtorN[F]` needed by a quote that uses `F` is searched with the default
-  `Nothing`/`Any` bounds, so a `Type.CtorN.UpperBounded`/`Type.CtorN.Bounded` value of `F` in scope is not used. (The
-  old rewriting did not recognize them either.)
 - **Implicit `Type`s of abstract types that refer to each other**, defined as members of a class (e.g.
   `implicit lazy val A: Type[A] = ...` that needs an implicit `Type[B]` and vice versa), are not guarded against the
   deadlock of their lazy initialization, which the old rewriting guarded against. Context bounds and implicit

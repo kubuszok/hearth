@@ -593,7 +593,7 @@ final class CrossQuotesMacros(val c: blackbox.Context) extends ShowCodePrettySca
     val hktExpr =
       if (hktSym.isType && (hktSym.asType.isParameter || (hktSym.asType.isAbstract && !hktSym.isClass))) {
         val name = hktSym.name.decodedName.toString
-        ctorEvidenceFor(name) match {
+        ctorEvidenceFor(name, hktSym) match {
           case Some(evidence) => q"${Ident(TermName(evidence.name))}.asUntyped"
           case None           =>
             fail(
@@ -917,10 +917,10 @@ final class CrossQuotesMacros(val c: blackbox.Context) extends ShowCodePrettySca
       if (!mentionsConstructor) Nil
       else
         ctorEvidencesInScope
-          .map(_.hktName)
+          .map(_.hkt.typeSymbol)
           .distinct
-          .filter(name => tpe != null && tpe.exists(_.typeSymbol.name.decodedName.toString == name))
-          .flatMap(ctorEvidenceFor)
+          .filter(symbol => tpe != null && tpe.exists(_.typeSymbol == symbol))
+          .flatMap(symbol => ctorEvidenceFor(symbol.name.decodedName.toString, symbol))
           .filterNot(ev => excludingSet(ev.name))
           .map(ev => ev.hkt -> ev.name)
     }
@@ -1533,31 +1533,48 @@ final class CrossQuotesMacros(val c: blackbox.Context) extends ShowCodePrettySca
     classSymbols.foreach(cls => classes ++= membersByClass.getOrElse(cls, Nil))
 
     val imported = List.newBuilder[(String, Type)]
-    def importsIn(tree: Tree): Unit = new Traverser {
-      override def traverse(tree: Tree): Unit = tree match {
-        case Import(expr, selectors) if isBeforeExpansionPoint(tree.pos) && expr.tpe != null =>
-          selectors.foreach { selector =>
-            if (selector.name == termNames.WILDCARD)
-              expr.tpe.members.filter(isImplicitValue).foreach { member =>
-                scala.util.Try(member.typeSignatureIn(expr.tpe).finalResultType).foreach { tpe =>
-                  imported += (member.name.decodedName.toString.trim -> tpe)
-                }
-              }
-            else {
-              val member = expr.tpe.member(selector.name.toTermName)
-              if (member != NoSymbol && isImplicitValue(member))
-                scala.util.Try(member.typeSignatureIn(expr.tpe).finalResultType).foreach { tpe =>
-                  imported += (Option(selector.rename).getOrElse(selector.name).decodedName.toString -> tpe)
-                }
-            }
+    def addImport(imp: Import): Unit = if (imp.expr.tpe != null) imp.selectors.foreach { selector =>
+      val prefix = imp.expr.tpe
+      if (selector.name == termNames.WILDCARD)
+        prefix.members.filter(isImplicitValue).foreach { member =>
+          scala.util.Try(member.typeSignatureIn(prefix).finalResultType).foreach { tpe =>
+            imported += (member.name.decodedName.toString.trim -> tpe)
           }
-        case _ => super.traverse(tree)
+        }
+      else {
+        val member = prefix.member(selector.name.toTermName)
+        if (member != NoSymbol && isImplicitValue(member))
+          scala.util.Try(member.typeSignatureIn(prefix).finalResultType).foreach { tpe =>
+            imported += (Option(selector.rename).getOrElse(selector.name).decodedName.toString -> tpe)
+          }
       }
-    }.traverse(tree)
-    if (enclosingMethod != EmptyTree) importsIn(enclosingMethod)
+    }
+    // An import is in scope for the rest of its block (or template), so only the blocks around the expansion point
+    // count. Without range positions it cannot be told, so every earlier import counts.
+    def containsExpansionPoint(tree: Tree): Boolean =
+      !tree.pos.isRange || (tree.pos.start <= expansionPos.point && expansionPos.point <= tree.pos.end)
+    def importsAround(tree: Tree): Unit = tree match {
+      case Block(stats, expr) if containsExpansionPoint(tree) =>
+        stats.foreach {
+          case imp: Import if isBeforeExpansionPoint(imp.pos) => addImport(imp)
+          case stat                                           => importsAround(stat)
+        }
+        importsAround(expr)
+      case _: ImplDef | _: Import                 => ()
+      case other if containsExpansionPoint(other) => other.children.foreach(importsAround)
+      case _                                      => ()
+    }
+    if (enclosingMethod != EmptyTree) importsAround(enclosingMethod)
     @scala.annotation.nowarn
     val enclosingClass = c.enclosingClass
-    if (enclosingClass != EmptyTree) importsIn(enclosingClass)
+    enclosingClass match {
+      case impl: ImplDef =>
+        impl.impl.body.foreach {
+          case imp: Import if isBeforeExpansionPoint(imp.pos) => addImport(imp)
+          case _                                              => ()
+        }
+      case _ => ()
+    }
 
     // Within the enclosing method a later definition is the inner one (a local value shadowing a parameter).
     val all = (method.result().reverse ++ outer.result() ++ classes.result() ++ imported.result()).flatMap {
@@ -1572,8 +1589,10 @@ final class CrossQuotesMacros(val c: blackbox.Context) extends ShowCodePrettySca
   /** The evidence of the type constructor called `hktName` that Cross-Quotes use: the only built-in one (`Type.CtorN`,
     * `Type.CtorK1`) in scope, otherwise the only one; with several of them it is ambiguous, which is reported.
     */
-  private def ctorEvidenceFor(hktName: String): Option[CtorEvidence] = {
-    val all = ctorEvidencesInScope.filter(_.hktName == hktName)
+  private def ctorEvidenceFor(hktName: String, hktSymbol: Symbol): Option[CtorEvidence] = {
+    val all = ctorEvidencesInScope.filter(evidence =>
+      evidence.hktName == hktName && (hktSymbol == NoSymbol || evidence.hkt.typeSymbol == hktSymbol)
+    )
     val builtIns = all.filter(_.builtIn)
     def ambiguous(evidences: List[CtorEvidence]): Nothing =
       c.abort(
@@ -1863,7 +1882,7 @@ final class CrossQuotesMacros(val c: blackbox.Context) extends ShowCodePrettySca
             .forTypeName(name.toString)
             .orElse {
               if (symbol == null || symbol == NoSymbol || !symbol.isType || symbol.asType.typeParams.isEmpty) None
-              else ctorEvidenceFor(name.decodedName.toString).flatMap(ev => Cache.forHKTType(ev.name, ev.hkt))
+              else ctorEvidenceFor(name.decodedName.toString, symbol).flatMap(ev => Cache.forHKTType(ev.name, ev.hkt))
             }
             .orElse(Cache.forHKTSymbol(symbol))
         )

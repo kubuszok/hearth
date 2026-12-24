@@ -387,7 +387,7 @@ every Scala 3 row (library, tests, sandwich tests) uses it by default. The old p
 | `scala-next-lts*` | —   | ✓        | —    | Next-LTS only               | Post-LTS features (2.13.17+ / 3.4–3.9)                |
 | `scala-next*`     | —   | —        | ✓    | —                           | 3.10+ only                                            |
 | `scala-typed-cq-3/` | ✓ | ✓        | ✓    | —                           | Scala 3 code only the default, typed cross-quotes compile |
-| `scala-typed-cq/` | ✓   | ✓        | ✓    | —                           | Shared code (Scala 2 + typed Scala 3) the untyped cross-quotes do not support (e.g. `AnyK1`/`AnyK2` labels in `Type.of`) |
+| `scala-typed-cq/` | ✓   | ✓        | ✓    | —                           | Shared code (Scala 2 + typed Scala 3) the untyped cross-quotes do not support (empty at the moment) |
 
 The untyped rows are JVM-only and also compile `src/test/scalajvm/`. A tier directory is added to a row by
 `tierSourceDirs` in `build.sbt` (`ltsSourceDirs`, `untypedCqSourceDirs`, ...), which first drops the directories the

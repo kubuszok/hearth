@@ -300,7 +300,8 @@ final private class CrossQuotesTypedTreeMap(
   }
 
   /** A native quote (or `scala.quoted.Type.of`) made by the untyped rewriting, preceded by the `scala.quoted.Type`
-    * givens of the type constructors it uses that have no given yet but a type constructor evidence in scope.
+    * givens of the type constructors it uses that have no given yet (and of the `AnyK1`/`AnyK2` labels) but a type
+    * constructor evidence in scope.
     */
   private def withEvidencesOfFreeConstructors(app: Tree, bodies: List[Tree], types: List[Type])(using
       Context
@@ -313,7 +314,9 @@ final private class CrossQuotesTypedTreeMap(
       if !commons.exists then Nil
       else
         collectFreeTypes(bodies, types, outerDefinitions ++ definedInBodies).filter { tpe =>
-          tpe.typeParams.nonEmpty && !tpe.typeSymbol.isConstructorLabel && !hasQuotedTypeGiven(tpe, app.span)
+          // With the given that the untyped rewriting makes from a `Type.Ctor2[AnyK2]`, Staging keeps the label class
+          // in the quote instead of the constructor, so a label always gets a given of its own (an inner one, so it wins).
+          tpe.typeSymbol.isConstructorLabel || (tpe.typeParams.nonEmpty && !hasQuotedTypeGiven(tpe, app.span))
         }
     quotedDefinitions = outerDefinitions ++ definedInBodies
     enclosingTagged = outerTagged ++ freeConstructors
