@@ -163,8 +163,9 @@ trait GeneratedCtorFixturesImpl { this: MacroCommons =>
     implicit val EitherOfDoubleShort: Type[Either[Double, Short]] = Type.of[Either[Double, Short]]
     val decomposed1 = Type.decompose1[Vector[Boolean]].map(_._1)
     val decomposed2 = Type.decompose2[Either[Double, Short]].map(_._1)
+    implicit val HigherKinded1OfOption: Type[HigherKinded1[Option]] = Type.of[HigherKinded1[Option]]
     val higherKinded = Type.CtorK1.fromUntyped[HigherKinded1](
-      UntypedType.typeConstructor(UntypedType.fromTyped(Type.of[HigherKinded1[Option]]))
+      UntypedType.typeConstructor(UntypedType.fromTyped[HigherKinded1[Option]])
     )
     Expr(
       Data.map(
