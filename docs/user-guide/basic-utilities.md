@@ -1308,8 +1308,8 @@ The implicits to ignore are `UntypedMethod`s. Take them from the untyped listing
 `Type[A].unsortedMethods`: those convert every member into a typed `Method` (resolving all parameter and return types),
 which for a type class companion with an instance for every standard type costs more than the search itself. Since
 0.4.8 `UntypedType.implicitMethods` lists only the implicit members and `UntypedType.unsortedMethodsNamed(name)` only
-the members of one name (both give the same methods as filtering `unsortedMethods`, but cheaper, especially on
-Scala 2):
+the members of one name (both give the same methods as filtering `unsortedMethods`, without computing every member
+of the type):
 
 ```scala
 // computed on every expansion, so keep it cheap
