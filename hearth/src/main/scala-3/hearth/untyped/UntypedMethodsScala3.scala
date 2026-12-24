@@ -1438,14 +1438,17 @@ trait UntypedMethodsScala3 extends UntypedMethods { this: MacroCommonsScala3 =>
       unsortedMethodsMatching(instanceTpe)(_ => true)
 
     override def implicitMethods(instanceTpe: UntypedType): List[UntypedMethod] =
-      unsortedMethodsMatching(instanceTpe)(s => s.flags.is(Flags.Implicit) || s.flags.is(Flags.Given))
-        .filter(_.isImplicit)
+      unsortedMethodsMatching(instanceTpe, fromDeclarations = true)(s =>
+        s.flags.is(Flags.Implicit) || s.flags.is(Flags.Given)
+      ).filter(_.isImplicit)
 
     override def unsortedMethodsNamed(instanceTpe: UntypedType, name: String): List[UntypedMethod] =
-      unsortedMethodsMatching(instanceTpe)(_.name == name).filter(_.name == name)
+      unsortedMethodsMatching(instanceTpe, fromDeclarations = true)(_.name == name).filter(_.name == name)
 
     // `wanted` drops member symbols before they are described, as a cheaper equivalent of filtering the result.
-    private def unsortedMethodsMatching(instanceTpe: UntypedType)(wanted: Symbol => Boolean): List[UntypedMethod] =
+    private def unsortedMethodsMatching(instanceTpe: UntypedType, fromDeclarations: Boolean = false)(
+        wanted: Symbol => Boolean
+    ): List[UntypedMethod] =
       instanceTpe match {
         // An intersection `A & B` (an `AndType`) has `NoSymbol` as its `typeSymbol`, so the single-symbol member walk in
         // `unsortedMethodsOfSingleSymbol` reads nothing and the accessors declared by the parts (`name`, `age`, ...)
@@ -1454,13 +1457,16 @@ trait UntypedMethodsScala3 extends UntypedMethods { this: MacroCommonsScala3 =>
         // the `AndType` branch already in `parents`/`baseClasses`.
         case AndType(left, right) =>
           val seen = scala.collection.mutable.Set.empty[Symbol]
-          (unsortedMethodsMatching(left)(wanted) ++ unsortedMethodsMatching(right)(wanted)).filter(m =>
-            seen.add(m.symbol)
-          )
+          (unsortedMethodsMatching(left, fromDeclarations)(wanted) ++
+            unsortedMethodsMatching(right, fromDeclarations)(wanted)).filter(m => seen.add(m.symbol))
         case _ if UntypedType.isOpaqueType(instanceTpe) =>
-          gateOpaqueRepresentationMembers(instanceTpe, unsortedMethodsOfSingleSymbol(instanceTpe, wanted))
+          gateOpaqueRepresentationMembers(
+            instanceTpe,
+            unsortedMethodsOfSingleSymbol(instanceTpe, wanted, fromDeclarations)
+          )
         case _ =>
-          unsortedMethodsOfSingleSymbol(instanceTpe, wanted) ++ genericTupleElements(instanceTpe).getOrElse(Nil) ++
+          unsortedMethodsOfSingleSymbol(instanceTpe, wanted, fromDeclarations) ++
+            genericTupleElements(instanceTpe).getOrElse(Nil) ++
             polyFunctionApply(instanceTpe)
       }
 
@@ -1486,9 +1492,42 @@ trait UntypedMethodsScala3 extends UntypedMethods { this: MacroCommonsScala3 =>
       }
     }
 
+    // `methodMembers`/`fieldMembers` compute the denotation of every member of the type (also of the ones filtered out)
+    // on every call, which costs the most on the companions with an instance for every type, whose implicits searches
+    // ignore. A few members are found faster in the declarations of the base classes, with the rules that make them
+    // members: an inherited private one is not, and an overriding member hides the overridden one.
+    private def declaredMembersMatching(cls: Symbol, wanted: Symbol => Boolean): List[Symbol] = {
+      val kept = scala.collection.mutable.ListBuffer.empty[Symbol]
+      UntypedType.baseClasses(cls.typeRef).iterator.map(_.typeSymbol).foreach { baseClass =>
+        baseClass.declarations.foreach { member =>
+          if member.isTerm && !member.isNoSymbol && wanted(member) &&
+          (baseClass == cls || !member.flags.is(Flags.Private))
+          then kept.indexWhere(other => other.name == member.name && hides(cls, other, member)) match {
+            case -1 => kept += member
+            // An abstract member and a concrete one of the same signature are one member: the concrete one.
+            case index if kept(index).flags.is(Flags.Deferred) && !member.flags.is(Flags.Deferred) =>
+              kept(index) = member
+            case _ => ()
+          }
+        }
+      }
+      // As in the listing of all members: a re-taken constructor parameter gives way to the inherited accessor.
+      kept.filterNot { member =>
+        member.owner == cls && member.flags.is(Flags.ParamAccessor) && member.flags.is(Flags.Private) &&
+        kept.exists(other => other.owner != cls && other.name == member.name)
+      }.toList
+    }
+
+    // `List`'s `apply(n: Int)` (from `LinearSeqOps`) does not override `Function1`'s `apply(v1: T1)` where it is
+    // declared, but in `List` it implements both: members of the same signature in the class are one member.
+    private def hides(cls: Symbol, member: Symbol, other: Symbol): Boolean =
+      member.allOverriddenSymbols.contains(other) || (!member.flags.is(Flags.Private) &&
+        scala.util.Try(cls.typeRef.memberType(member) =:= cls.typeRef.memberType(other)).getOrElse(false))
+
     private def unsortedMethodsOfSingleSymbol(
         instanceTpe: UntypedType,
-        wanted: Symbol => Boolean
+        wanted: Symbol => Boolean,
+        fromDeclarations: Boolean
     ): List[UntypedMethod] = {
       // An alias's own symbol has no case fields nor primary constructor; those of the aliased class do.
       val symbol = dealiasRecursive(instanceTpe).typeSymbol
@@ -1500,14 +1539,17 @@ trait UntypedMethodsScala3 extends UntypedMethods { this: MacroCommonsScala3 =>
       // `fieldMembers` computes member denotations, which is expensive, so skip the base classes that cannot
       // contribute: the type itself (its fields are already in `ownMembers` and would be deduplicated by `seenNames`
       // below) and the universal parents, which declare no public fields.
-      val inheritedPublicFieldCandidates = UntypedType
-        .baseClasses(instanceTpe)
-        .iterator
-        .map(_.typeSymbol)
-        .filterNot(bc => bc == symbol || fieldlessUniversalParents(bc))
-        .flatMap(_.fieldMembers)
-        .filter(f => !f.isNoSymbol && !f.flags.is(Flags.Private) && !f.flags.is(Flags.Synthetic))
-        .toList
+      val inheritedPublicFieldCandidates =
+        if fromDeclarations then Nil
+        else
+          UntypedType
+            .baseClasses(instanceTpe)
+            .iterator
+            .map(_.typeSymbol)
+            .filterNot(bc => bc == symbol || fieldlessUniversalParents(bc))
+            .flatMap(_.fieldMembers)
+            .filter(f => !f.isNoSymbol && !f.flags.is(Flags.Private) && !f.flags.is(Flags.Synthetic))
+            .toList
       val inheritedPublicFieldNames = inheritedPublicFieldCandidates.iterator.map(_.name).toSet
       // When a subclass re-takes a constructor param and only passes it to `super` (e.g. `class
       // IdStatusEntity(id: Long, ...) extends AbstractIdStatusEntity(id, ...)`), Scala 3 keeps it as a `private[this]`
@@ -1517,7 +1559,9 @@ trait UntypedMethodsScala3 extends UntypedMethods { this: MacroCommonsScala3 =>
       // constructor argument) must still be listed. Scala 2 never retains these, so this also aligns the platforms.
       def shadowsInheritedAccessor(f: Symbol): Boolean =
         f.flags.is(Flags.ParamAccessor) && f.flags.is(Flags.Private) && inheritedPublicFieldNames(f.name)
-      val ownMembers = symbol.methodMembers ++ symbol.fieldMembers.filterNot(shadowsInheritedAccessor)
+      val ownMembers =
+        if fromDeclarations then declaredMembersMatching(symbol, wanted)
+        else symbol.methodMembers ++ symbol.fieldMembers.filterNot(shadowsInheritedAccessor)
       val seenNames = scala.collection.mutable.Set.from(ownMembers.iterator.map(_.name))
       val inheritedFields = inheritedPublicFieldCandidates.filter(f => seenNames.add(f.name))
       // Defined in the type or its parent, or synthetic
@@ -1530,7 +1574,8 @@ trait UntypedMethodsScala3 extends UntypedMethods { this: MacroCommonsScala3 =>
           val companionSymbol = companionTpe.typeSymbol
           // Defined in the companion object or its parent, or synthetic
           val companionMembers =
-            (companionSymbol.methodMembers ++ companionSymbol.fieldMembers).filterNot(methodsSkippedInCompanion)
+            (if fromDeclarations then declaredMembersMatching(companionSymbol, wanted)
+             else companionSymbol.methodMembers ++ companionSymbol.fieldMembers).filterNot(methodsSkippedInCompanion)
           // Defined exactly in the companion object
           val companionDeclared =
             (companionSymbol.declaredMethods.toSet ++ companionSymbol.declaredFields.toSet ++ declaredByJvmOrScala(

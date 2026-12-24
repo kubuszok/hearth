@@ -365,6 +365,10 @@ object MethodsFixtures {
   private def testMethodListingsImpl[A: Type](using q: Quotes): Expr[Data] =
     new MethodsFixtures(q).testMethodListings[A]
 
+  inline def testCheapMemberListingsAgree[A]: Data = ${ testCheapMemberListingsAgreeImpl[A] }
+  private def testCheapMemberListingsAgreeImpl[A: Type](using q: Quotes): Expr[Data] =
+    new MethodsFixtures(q).testCheapMemberListingsAgree[A]
+
   inline def testCheapMemberListings[A]: Data = ${ testCheapMemberListingsImpl[A] }
   private def testCheapMemberListingsImpl[A: Type](using q: Quotes): Expr[Data] =
     new MethodsFixtures(q).testCheapMemberListings[A]

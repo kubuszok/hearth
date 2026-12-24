@@ -3691,7 +3691,12 @@ final class MethodsSpec extends MacroSuite {
     }
 
     group("listing methods") {
-      import MethodsFixtures.{testCheapMemberListings, testHasMethodsNamed, testMethodListings}
+      import MethodsFixtures.{
+        testCheapMemberListings,
+        testCheapMemberListingsAgree,
+        testHasMethodsNamed,
+        testMethodListings
+      }
 
       test("methods, unsortedMethods, unsortedMethodsNamed, Method.sort/sortBy and the Method.* companions agree") {
         testMethodListings[Ordered] <==> Data.map(
@@ -3741,6 +3746,27 @@ final class MethodsSpec extends MacroSuite {
         // a case class with a non-public field, listed through its accessor
         testCheapMemberListings[CodecCaseClass] <==> expected("codec")
         testCheapMemberListings[Codec[Int]] <==> expected()
+      }
+
+      test("implicitMethods and unsortedMethodsNamed agree with filtering unsortedMethods for any kind of type") {
+        import examples.methods.*
+        val agree =
+          Data.map("implicitMethods differing" -> Data.list(), "unsortedMethodsNamed differing" -> Data.list())
+        testCheapMemberListingsAgree[NoCompanionClass] <==> agree
+        testCheapMemberListingsAgree[WithCompanion] <==> agree
+        testCheapMemberListingsAgree[WithCompanion.type] <==> agree
+        testCheapMemberListingsAgree[CaseWithDefaults] <==> agree
+        testCheapMemberListingsAgree[IdStatusEntity] <==> agree
+        testCheapMemberListingsAgree[ScopeVisibility] <==> agree
+        testCheapMemberListingsAgree[WithImplicits] <==> agree
+        testCheapMemberListingsAgree[Person] <==> agree
+        testCheapMemberListingsAgree[WithVarCtorParam] <==> agree
+        testCheapMemberListingsAgree[ExampleBeanLikeNames] <==> agree
+        testCheapMemberListingsAgree[String] <==> agree
+        testCheapMemberListingsAgree[List[Int]] <==> agree
+        testCheapMemberListingsAgree[Option[Long]] <==> agree
+        testCheapMemberListingsAgree[java.util.ArrayList[String]] <==> agree
+        testCheapMemberListingsAgree[Int] <==> agree
       }
 
       test("methods of Any and of a primitive type") {

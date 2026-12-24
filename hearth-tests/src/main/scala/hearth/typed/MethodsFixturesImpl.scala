@@ -1700,6 +1700,29 @@ trait MethodsFixturesImpl { this: MacroCommons =>
     )
   }
 
+  def testCheapMemberListingsAgree[A: Type]: Expr[Data] = {
+    val untyped = UntypedType.fromTyped[A]
+    def key(methods: List[UntypedMethod]): List[String] = methods.map(_.asTyped[A].plainPrint).sorted
+    val unsorted = untyped.unsortedMethods
+    Expr(
+      Data.map(
+        "implicitMethods differing" -> Data.list(
+          (key(untyped.implicitMethods).diff(key(unsorted.filter(_.isImplicit))) ++
+            key(unsorted.filter(_.isImplicit)).diff(key(untyped.implicitMethods))).map(Data(_))*
+        ),
+        "unsortedMethodsNamed differing" -> Data.list(
+          unsorted
+            .map(_.name)
+            .distinct
+            .filter { n =>
+              key(untyped.unsortedMethodsNamed(n)) != key(unsorted.filter(_.name == n))
+            }
+            .map(n => Data(s"$n: ${key(untyped.unsortedMethodsNamed(n))} vs ${key(unsorted.filter(_.name == n))}"))*
+        )
+      )
+    )
+  }
+
   def testHasMethodsNamed[A: Type](names: VarArgs[String]): Expr[Data] = {
     val literals = names.toIterable.map {
       case Expr(name) => name

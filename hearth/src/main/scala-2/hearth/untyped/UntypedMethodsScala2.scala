@@ -926,9 +926,11 @@ trait UntypedMethodsScala2 extends UntypedMethods { this: MacroCommonsScala2 =>
       val encoded = TermName(name).encodedName.toTermName
       // A non-public case field `b` is listed through its public accessor `b$access$1`, which has another name.
       val caseAccessorOfName = (java.util.regex.Pattern.quote(name) + "\\$access\\$\\d+").r
+      // Not `member(name)`: it leaves out what `members` lists, e.g. the bridge `compareTo(Object)` of a Java class.
       unsortedMethodsAmong(instanceTpe) { tpe =>
-        tpe.member(encoded).alternatives.filter(_ != NoSymbol) ++
-          tpe.decls.filter(s => s.isMethod && caseAccessorOfName.pattern.matcher(symbolName(s)).matches())
+        tpe.members.filter { s =>
+          s.name == encoded || (s.isMethod && caseAccessorOfName.pattern.matcher(symbolName(s)).matches())
+        }
       }.filter(_.name == name)
     }
 
