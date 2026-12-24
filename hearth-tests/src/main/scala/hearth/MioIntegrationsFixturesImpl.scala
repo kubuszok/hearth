@@ -734,6 +734,12 @@ trait MioIntegrationsFixturesImpl { this: hearth.MacroTypedCommons =>
     )(renderErrors)
   }
 
+  def testRunToExprOrFailDefaultTimeoutSeconds: Expr[Int] =
+    MIO {
+      val remainingNanos = MIO.timeoutDeadlineNanos - System.nanoTime()
+      Expr(math.ceil(remainingNanos / 1e9).toInt)
+    }.runToExprOrFail("DefaultTimeoutMacro")(renderErrors)
+
   def testRunToExprOrFailStackOverflow: Expr[Int] = {
     def recurseForever(depth: Int): Int = recurseForever(depth + 1) + 1
     MIO(Expr(recurseForever(0))).runToExprOrFail("OverflowingMacro")(renderErrors)

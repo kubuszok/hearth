@@ -166,6 +166,10 @@ final class MioIntegrationsSpec extends MacroSuite {
         )
       }
 
+      test("should give the MIO program 10 seconds by default") {
+        MioIntegrationsFixtures.testRunToExprOrFailDefaultTimeoutSeconds ==> 10
+      }
+
       test("should fail the expansion with a stack size hint when the MIO program overflows the stack") {
         compileErrors("MioIntegrationsFixtures.testRunToExprOrFailStackOverflow").check(
           "rendered errors: Macro 'OverflowingMacro' failed with a StackOverflowError",

@@ -58,6 +58,10 @@ object MioIntegrationsFixtures {
     q
   ).testRunToExprOrFailTimeout
 
+  inline def testRunToExprOrFailDefaultTimeoutSeconds: Int = ${ testRunToExprOrFailDefaultTimeoutSecondsImpl }
+  private def testRunToExprOrFailDefaultTimeoutSecondsImpl(using q: Quotes): Expr[Int] =
+    new MioIntegrationsFixtures(q).testRunToExprOrFailDefaultTimeoutSeconds
+
   inline def testRunToExprOrFailStackOverflow: Int = ${ testRunToExprOrFailStackOverflowImpl }
   private def testRunToExprOrFailStackOverflowImpl(using q: Quotes): Expr[Int] = new MioIntegrationsFixtures(
     q

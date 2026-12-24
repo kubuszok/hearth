@@ -1522,10 +1522,12 @@ There is a dedicated extension method for `MIO[Expr[A]]` that:
     }
     ```
 
-The computation is also limited by `timeout` (`FiniteDuration`, 2 seconds by default): when the `MIO` program runs
-longer (e.g. it loops), the expansion fails with an error saying that the macro timed out, together with the logs
-collected so far (and the flame graph, if [benchmarking](#benchmarking-scopes-and-flame-graphs) is enabled).
-Raise it for macros that legitimately do a lot of work: `mio.runToExprOrFail("MyMacro", timeout = 10.seconds)(...)`.
+The computation is also limited by `timeout` (`FiniteDuration`, 10 seconds by default; 2 seconds before Hearth 0.4.8):
+when the `MIO` program runs longer (e.g. it loops), the expansion fails with an error saying that the macro timed out,
+together with the logs collected so far (and the flame graph, if [benchmarking](#benchmarking-scopes-and-flame-graphs)
+is enabled). The timeout guards against loops, it is not a performance budget: the time a large type takes on a busy CI
+machine has to fit in it. Raise it for macros that legitimately do a lot of work, ideally letting your users configure
+it: `mio.runToExprOrFail("MyMacro", timeout = 60.seconds)(...)`.
 A `StackOverflowError` thrown during the run (e.g. by a very deep recursive derivation) also fails the expansion with an
 error instead of crashing the compiler: `renderFailure` gets an empty log (the logs are lost with the overflowed stack)
 and a `StackOverflowError` whose message names the macro and suggests a larger stack for the compiler's JVM
