@@ -128,7 +128,7 @@ object TypeConstructorsGen {
         |        * `apply` names it.
         |        *
         |        * Fails the macro expansion when the number of arguments, or the number of type parameters of some argument,
-        |        * does not match the constructor's parameters.
+        |        * does not match the constructor's parameters, or when an argument is not within the bounds of its parameter.
         |        *
         |        * @since 0.4.8
         |        */
@@ -149,12 +149,20 @@ object TypeConstructorsGen {
         |                UntypedType.plainPrint(arg) + ") should take " + arity + " type parameter(s), but it takes " + actual
         |            )
         |        }
+        |        CrossQuotes.typeConstructorBoundsViolation(hkt, args.toList).foreach { case (index, lower, upper) =>
+        |          hearthRequirementFailed(
+        |            "Type.Ctor.applyArguments: the type argument " + (index + 1) + " of " + name + " (" +
+        |              UntypedType.plainPrint(args(index)) + ") is not within its bounds: >: " +
+        |              UntypedType.plainPrint(lower.asInstanceOf[UntypedType]) + " <: " +
+        |              UntypedType.plainPrint(upper.asInstanceOf[UntypedType])
+        |          )
+        |        }
         |        UntypedType.toTyped[R](CrossQuotes.ctorEngineOf(hkt).applyUntyped(args.toList).asInstanceOf[UntypedType])
         |      }
         |
         |      /** The arguments that applied to the constructor of `ctor` give a supertype of `tpe`, in the order of the
         |        * constructor's parameters, or `None` if `tpe` is not such an application (or the constructor ignores some of
-        |        * its parameters, so they cannot be recovered).
+        |        * its parameters, so they cannot be recovered, or the arguments are not within the bounds of the parameters).
         |        *
         |        * @since 0.4.8
         |        */
@@ -163,6 +171,7 @@ object TypeConstructorsGen {
         |        CrossQuotes
         |          .ctorEngineOf(ctor.asUntyped)
         |          .unapplyUntyped(UntypedType.fromTyped[A])
+        |          .filter(args => CrossQuotes.typeConstructorBoundsViolation(ctor.asUntyped, args).isEmpty)
         |          .map(_.map(_.asInstanceOf[UntypedType]))
         |      }
         |
@@ -591,7 +600,7 @@ object TypeConstructorsGen {
         |        * `apply` names it.
         |        *
         |        * Fails the macro expansion when the number of arguments, or the number of type parameters of some argument,
-        |        * does not match the constructor's parameters.
+        |        * does not match the constructor's parameters, or when an argument is not within the bounds of its parameter.
         |        *
         |        * @since 0.4.8
         |        */
@@ -612,12 +621,20 @@ object TypeConstructorsGen {
         |                UntypedType.plainPrint(arg) + ") should take " + arity + " type parameter(s), but it takes " + actual
         |            )
         |        }
+        |        CrossQuotes.typeConstructorBoundsViolation(hkt, args.toList).foreach { case (index, lower, upper) =>
+        |          hearthRequirementFailed(
+        |            "Type.Ctor.applyArguments: the type argument " + (index + 1) + " of " + name + " (" +
+        |              UntypedType.plainPrint(args(index)) + ") is not within its bounds: >: " +
+        |              UntypedType.plainPrint(lower.asInstanceOf[UntypedType]) + " <: " +
+        |              UntypedType.plainPrint(upper.asInstanceOf[UntypedType])
+        |          )
+        |        }
         |        UntypedType.toTyped[R](CrossQuotes.ctorEngineOf(hkt).applyUntyped(args.toList).asInstanceOf[UntypedType])
         |      }
         |
         |      /** The arguments that applied to the constructor of `ctor` give a supertype of `tpe`, in the order of the
         |        * constructor's parameters, or `None` if `tpe` is not such an application (or the constructor ignores some of
-        |        * its parameters, so they cannot be recovered).
+        |        * its parameters, so they cannot be recovered, or the arguments are not within the bounds of the parameters).
         |        *
         |        * @since 0.4.8
         |        */
@@ -626,6 +643,7 @@ object TypeConstructorsGen {
         |        CrossQuotes
         |          .ctorEngineOf(ctor.asUntyped)
         |          .unapplyUntyped(UntypedType.fromTyped[A])
+        |          .filter(args => CrossQuotes.typeConstructorBoundsViolation(ctor.asUntyped, args).isEmpty)
         |          .map(_.map(_.asInstanceOf[UntypedType]))
         |      }
         |

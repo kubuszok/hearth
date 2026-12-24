@@ -12,7 +12,11 @@ trait Variant[F[+_], -A] // variance of both parameters
 
 class AlgOfOptionInt extends Alg[Option, Int]
 
+/** A constructor with a bounded parameter. */
+trait ValBox[A <: AnyVal, F[_]]
+
 object Aliases {
+  type ValAlias[A <: AnyVal, F[_]] = Alg[F, A]
   // F[_, _[_]], so it is a constructor of a different kind than Alg
   type Flip[A, F[_]] = Alg[F, A]
   type Ignoring[F[_], A] = Int
