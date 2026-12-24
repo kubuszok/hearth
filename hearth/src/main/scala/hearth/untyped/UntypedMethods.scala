@@ -286,6 +286,34 @@ trait UntypedMethods { this: MacroCommons =>
       */
     def unsortedMethods(instanceTpe: UntypedType): List[UntypedMethod]
 
+    /** The implicit (and `given`) members of `instanceTpe` - the same methods as
+      * `unsortedMethods(instanceTpe).filter(_.isImplicit)` - without describing all the other members.
+      *
+      * Meant for building the list of implicits to pass to `Expr.summonImplicitIgnoring` from a companion object with
+      * many members (e.g. a type class companion with an instance for every standard type), on every expansion:
+      *
+      * {{{
+      * val ignored = UntypedType.fromTyped[Encoder.type].implicitMethods.filter(_.name == "derived")
+      * Expr.summonImplicitIgnoring[Encoder[A]](ignored*)
+      * }}}
+      *
+      * On Scala 2 only the implicit members are looked up (the compiler keeps them apart), which is several times
+      * cheaper than listing every member; on Scala 3 the members are filtered before they are described.
+      *
+      * @since 0.4.8
+      */
+    def implicitMethods(instanceTpe: UntypedType): List[UntypedMethod]
+
+    /** The members of `instanceTpe` named `name` (all overloads) - the same methods as
+      * `unsortedMethods(instanceTpe).filter(_.name == name)` - without describing all the other members.
+      *
+      * On Scala 2 only the members of that name are looked up; on Scala 3 the members are filtered before they are
+      * described.
+      *
+      * @since 0.4.8
+      */
+    def unsortedMethodsNamed(instanceTpe: UntypedType, name: String): List[UntypedMethod]
+
     def defaultValue(instanceTpe: UntypedType)(param: UntypedParameter): Option[UntypedMethod]
 
     def enclosing: Option[UntypedMethod]

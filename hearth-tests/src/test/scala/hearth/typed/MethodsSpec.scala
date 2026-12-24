@@ -3691,7 +3691,7 @@ final class MethodsSpec extends MacroSuite {
     }
 
     group("listing methods") {
-      import MethodsFixtures.{testHasMethodsNamed, testMethodListings}
+      import MethodsFixtures.{testCheapMemberListings, testHasMethodsNamed, testMethodListings}
 
       test("methods, unsortedMethods, unsortedMethodsNamed, Method.sort/sortBy and the Method.* companions agree") {
         testMethodListings[Ordered] <==> Data.map(
@@ -3707,6 +3707,40 @@ final class MethodsSpec extends MacroSuite {
           "Method.constructorsOf == Type.constructors" -> Data(true),
           "Method.primaryConstructorOf == Type.primaryConstructor" -> Data(true)
         )
+      }
+
+      test("implicitMethods and unsortedMethodsNamed list the same methods as filtering unsortedMethods") {
+        import examples.implicits.*
+        def expected(implicitNames: String*) = Data.map(
+          "implicit method names" -> Data.list(implicitNames.map(Data(_))*),
+          "implicitMethods == unsortedMethods.filter(_.isImplicit)" -> Data(true),
+          "unsortedMethodsNamed(n) == unsortedMethods.filter(_.name == n)" -> Data(true),
+          "unsortedMethodsNamed of a missing name is empty" -> Data(true)
+        )
+        // a class: its own implicits and those of its companion, inherited ones included
+        testCheapMemberListings[CodecUser] <==> expected(
+          "BooleanCodec",
+          "derived",
+          "hiddenCodec",
+          "intCodec",
+          "listCodec",
+          "overriddenCodec",
+          "stringCodec",
+          "userCodec"
+        )
+        // an object: its own and inherited implicits
+        testCheapMemberListings[CodecUser.type] <==> expected(
+          "BooleanCodec",
+          "derived",
+          "hiddenCodec",
+          "intCodec",
+          "listCodec",
+          "overriddenCodec",
+          "stringCodec"
+        )
+        // a case class with a non-public field, listed through its accessor
+        testCheapMemberListings[CodecCaseClass] <==> expected("codec")
+        testCheapMemberListings[Codec[Int]] <==> expected()
       }
 
       test("methods of Any and of a primitive type") {

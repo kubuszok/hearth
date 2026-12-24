@@ -125,11 +125,34 @@ trait TypesScala3 extends Types { this: MacroCommonsScala3 =>
         // normalize to => for consistent cross-platform output.
         .replace("=>>", "=>")
 
-    override def plainPrint[A: Type]: String = removeAnsiColors(prettyPrint[A])
-    override def prettyPrint[A: Type]: String = dealiasAll(TypeRepr.of[A]) match {
-      case tl: TypeLambda => typeLambdaPrint(tl, repr => prettyPrintRepr[A](dealiasAll(repr), ansi = true))
-      case repr if needsSourceLikePrint(repr) => sourceLikePrint(repr, prettyPrintRepr[A](_, ansi = true))
-      case repr                               => prettyPrintRepr[A](repr, ansi = true)
+    // Macros print the same types over and over (as keys, in logs and errors), and a type does not change within an
+    // expansion, so each one is printed once.
+    private val plainPrints = new java.util.HashMap[TypeRepr, String]
+    private val prettyPrints = new java.util.HashMap[TypeRepr, String]
+    private def printedOnce(prints: java.util.HashMap[TypeRepr, String], repr: TypeRepr)(print: => String): String = {
+      val cached = prints.get(repr)
+      if cached != null then cached
+      else {
+        val printed = print
+        prints.put(repr, printed)
+        printed
+      }
+    }
+
+    override def plainPrint[A: Type]: String = printedOnce(plainPrints, TypeRepr.of[A]) {
+      dealiasAll(TypeRepr.of[A]) match {
+        case _: TypeLambda                      => removeAnsiColors(prettyPrint[A])
+        case repr if needsSourceLikePrint(repr) => removeAnsiColors(prettyPrint[A])
+        // Printing without colors is what the colors would be removed from, without printing the type twice.
+        case repr => removeAnsiColors(prettyPrintRepr[A](repr, ansi = false))
+      }
+    }
+    override def prettyPrint[A: Type]: String = printedOnce(prettyPrints, TypeRepr.of[A]) {
+      dealiasAll(TypeRepr.of[A]) match {
+        case tl: TypeLambda => typeLambdaPrint(tl, repr => prettyPrintRepr[A](dealiasAll(repr), ansi = true))
+        case repr if needsSourceLikePrint(repr) => sourceLikePrint(repr, prettyPrintRepr[A](_, ansi = true))
+        case repr                               => prettyPrintRepr[A](repr, ansi = true)
+      }
     }
 
     // Scala 2 has no syntax for type lambdas, and Scala 3 prints every parameter's bounds and kind in full

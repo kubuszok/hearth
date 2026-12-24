@@ -476,7 +476,8 @@ trait UntypedMethodsScala2 extends UntypedMethods { this: MacroCommonsScala2 =>
         if (hl.TypeDefColor.isEmpty) raw else hl.highlightTypeDef(raw)
       }
 
-      val sig = UntypedParameters.withoutExistentials(symbol.asMethod.typeSignatureIn(instanceTpe))
+      // A nested `object` is a member too, but not a method.
+      val sig = UntypedParameters.withoutExistentials(symbol.typeSignatureIn(instanceTpe))
       @scala.annotation.tailrec
       def collect(
           tpe: c.universe.Type,
@@ -911,26 +912,51 @@ trait UntypedMethodsScala2 extends UntypedMethods { this: MacroCommonsScala2 =>
     override def methods(instanceTpe: UntypedType): List[UntypedMethod] =
       sortMethods(unsortedMethods(instanceTpe))
 
-    override def unsortedMethods(instanceTpe: UntypedType): List[UntypedMethod] = {
+    override def unsortedMethods(instanceTpe: UntypedType): List[UntypedMethod] =
+      unsortedMethodsAmong(instanceTpe)(_.members)
+
+    override def implicitMethods(instanceTpe: UntypedType): List[UntypedMethod] =
+      // The compiler keeps the implicit members apart (and caches them for objects), so asking for them does not build
+      // the scope of every member, which is what makes `members` costly on a companion with many instances.
+      unsortedMethodsAmong(instanceTpe)(
+        _.asInstanceOf[scala.reflect.internal.Types#Type].implicitMembers.toList.asInstanceOf[List[Symbol]]
+      ).filter(_.isImplicit)
+
+    override def unsortedMethodsNamed(instanceTpe: UntypedType, name: String): List[UntypedMethod] = {
+      val encoded = TermName(name).encodedName.toTermName
+      // A non-public case field `b` is listed through its public accessor `b$access$1`, which has another name.
+      val caseAccessorOfName = (java.util.regex.Pattern.quote(name) + "\\$access\\$\\d+").r
+      unsortedMethodsAmong(instanceTpe) { tpe =>
+        tpe.member(encoded).alternatives.filter(_ != NoSymbol) ++
+          tpe.decls.filter(s => s.isMethod && caseAccessorOfName.pattern.matcher(symbolName(s)).matches())
+      }.filter(_.name == name)
+    }
+
+    private def unsortedMethodsAmong(instanceTpe: UntypedType)(
+        membersOf: UntypedType => Iterable[Symbol]
+    ): List[UntypedMethod] = {
       // Defined in the type or its parent, or synthetic
-      val classMembers = instanceTpe.members
+      val classMembers = membersOf(instanceTpe)
       // Defined exactly in the type. The `this` type of a self-typed class (`C with Self`) is a refinement which
       // declares nothing of its own: what it declares is what `C` declares.
-      val classDeclared = instanceTpe match {
-        case RefinedType(cls :: _, decls) if decls.isEmpty && isThisTypeOf(cls.typeSymbol, instanceTpe) =>
-          cls.decls.toSet
-        case _ => instanceTpe.decls.toSet
+      val declaringType = instanceTpe match {
+        case RefinedType(cls :: _, decls) if decls.isEmpty && isThisTypeOf(cls.typeSymbol, instanceTpe) => cls
+        case _                                                                                          => instanceTpe
       }
+      // Looked up by name only for the members that are kept, rather than collecting every declaration into a set.
+      def isDeclaredIn(owner: UntypedType)(s: Symbol): Boolean = owner.decl(s.name).alternatives.contains(s)
+      val classDeclared: Symbol => Boolean = isDeclaredIn(declaringType)
 
       val (members, declared, moduleBySymbol) = instanceTpe.companionObject
         .map { case (companionTpe, companionRef) =>
           // Defined in the companion object or its parent, or synthetic
-          val companionMembers = companionTpe.members.filterNot(methodsSkippedInCompanion)
+          val companionMembers = membersOf(companionTpe).filterNot(methodsSkippedInCompanion)
           // Defined exactly in the companion object
-          val companionDeclared = companionTpe.decls.toSet.filterNot(methodsSkippedInCompanion)
+          val companionDeclared: Symbol => Boolean =
+            s => !methodsSkippedInCompanion(s) && isDeclaredIn(companionTpe)(s)
 
           val allMembers = classMembers ++ companionMembers
-          val allDeclared = classDeclared ++ companionDeclared
+          val allDeclared: Symbol => Boolean = s => classDeclared(s) || companionDeclared(s)
           val moduleBySymbol = companionMembers.iterator.map(_ -> companionRef).toMap[Symbol, UntypedExpr]
           (allMembers, allDeclared, moduleBySymbol)
         }

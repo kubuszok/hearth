@@ -549,7 +549,12 @@ val mimaSettings = Seq(
     exclude[ReversedMissingMethodProblem]("hearth.typed.Exprs#ExprModule.annotationConstructorCall"),
     // `isProperType` added to the NESTED trait `UntypedTypes#UntypedTypeModule`, implemented ONLY by Hearth's own
     // `UntypedType` object (in UntypedTypesScala2/UntypedTypesScala3), same reasoning as `annotated` above.
-    exclude[ReversedMissingMethodProblem]("hearth.untyped.UntypedTypes#UntypedTypeModule.isProperType")
+    exclude[ReversedMissingMethodProblem]("hearth.untyped.UntypedTypes#UntypedTypeModule.isProperType"),
+    // `implicitMethods` and `unsortedMethodsNamed` added to the NESTED trait `UntypedMethods#UntypedMethodModule`,
+    // implemented ONLY by Hearth's own `UntypedMethod` object (in UntypedMethodsScala2/UntypedMethodsScala3), same
+    // reasoning as `annotated` above.
+    exclude[ReversedMissingMethodProblem]("hearth.untyped.UntypedMethods#UntypedMethodModule.implicitMethods"),
+    exclude[ReversedMissingMethodProblem]("hearth.untyped.UntypedMethods#UntypedMethodModule.unsortedMethodsNamed")
   )
 )
 

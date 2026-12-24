@@ -1683,6 +1683,23 @@ trait MethodsFixturesImpl { this: MacroCommons =>
     )
   }
 
+  def testCheapMemberListings[A: Type]: Expr[Data] = {
+    val untyped = UntypedType.fromTyped[A]
+    def key(methods: List[UntypedMethod]): List[String] = methods.map(_.asTyped[A].plainPrint).sorted
+    val unsorted = untyped.unsortedMethods
+    val names = unsorted.map(_.name).distinct
+    Expr(
+      Data.map(
+        "implicit method names" -> Data.list(untyped.implicitMethods.map(_.name).distinct.sorted.map(Data(_))*),
+        "implicitMethods == unsortedMethods.filter(_.isImplicit)" ->
+          Data(key(untyped.implicitMethods) == key(unsorted.filter(_.isImplicit))),
+        "unsortedMethodsNamed(n) == unsortedMethods.filter(_.name == n)" ->
+          Data(names.forall(n => key(untyped.unsortedMethodsNamed(n)) == key(unsorted.filter(_.name == n)))),
+        "unsortedMethodsNamed of a missing name is empty" -> Data(untyped.unsortedMethodsNamed("noSuchMember").isEmpty)
+      )
+    )
+  }
+
   def testHasMethodsNamed[A: Type](names: VarArgs[String]): Expr[Data] = {
     val literals = names.toIterable.map {
       case Expr(name) => name

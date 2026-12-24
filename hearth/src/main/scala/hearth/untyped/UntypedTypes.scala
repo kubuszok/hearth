@@ -912,6 +912,12 @@ trait UntypedTypes { this: MacroCommons =>
       */
     def unsortedMethods: List[UntypedMethod] = UntypedMethod.unsortedMethods(untyped)
 
+    /** Only the implicit members, without describing the others - see [[UntypedMethod.implicitMethods]]. */
+    def implicitMethods: List[UntypedMethod] = UntypedMethod.implicitMethods(untyped)
+
+    /** Only the members named `name`, without describing the others - see [[UntypedMethod.unsortedMethodsNamed]]. */
+    def unsortedMethodsNamed(name: String): List[UntypedMethod] = UntypedMethod.unsortedMethodsNamed(untyped, name)
+
     def companionObject: Option[(UntypedType, UntypedExpr)] = UntypedType.companionObject(untyped)
     def pseudoCompanionObject: Option[(UntypedType, UntypedExpr)] = UntypedType.pseudoCompanionObject(untyped)
 

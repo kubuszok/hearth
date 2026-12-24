@@ -377,3 +377,32 @@ Every step:
   `hearth-compile-time-profiling` memory / the `hearth-macro-perf` skill) and compare
   `method-conversion%` and `Bounded.unapply%` before/after. Wall-clock is noisy — trust the
   sample-fraction deltas.
+
+## Part G — what kebs 3 bypassed, measured (2026-12)
+
+kebs 3 (a full rewrite of its derivations on Hearth) replaced some Hearth calls with compiler-API code for compile
+time. Each claim was re-measured in isolation before changing Hearth, because a bypass that helped kebs as a whole
+could have helped for other reasons (fewer searches, less generated code).
+
+**Harness.** A macro library with one macro per workload, and a file with 400 (or 2000) expansions of it, compiled
+in-process 9-11 times after 4-6 warm-up compilations; the number is the compiler thread's CPU time (minimum or median
+of the runs). Scala 3: macros compiled with 3.3.9, expanded by 3.9.0 (`summonImplicitIgnoring` needs 3.7+); Scala 2:
+2.13.16 / 2.13.18. The machine was shared (load 5-40), so differences under ~10% are noise. Per-operation costs
+inside one expansion were measured with `System.nanoTime` in a loop inside a macro.
+
+| kebs item                                                       | measured                                                                                                                                                                                                                                                                                                                                                                            | outcome                                                                                                                                                                                                         |
+|-----------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| K1: ignoring implicits needs every companion member described   | companion with 300 members, 150 implicit, 400 expansions: listing the implicits with the TYPED `Type[C].unsortedMethods` costs ~0.4 ms (2.13) / ~0.55 ms (3.9) per expansion, the untyped `UntypedType.unsortedMethods` ~0.05-0.2 ms - building `UntypedMethod`s is cheap, converting them to `Method`s is not. The search with 150 excluded symbols costs another ~0.1-0.2 ms | `UntypedMethod.implicitMethods` / `unsortedMethodsNamed` (cheaper than filtering, most on Scala 2: `implicitMembers` and `member(name)` instead of `members`); the guide says to build ignore lists untyped     |
+| K4: cross-quotes unpickle a quote on each use                   | 10 000 quotes `'{ $m.apply($i) }`: ~9 µs per quote more than the same tree built with `Select`/`Apply`. 50-element lists: one quote over `VarArgs.from` - as cheap as `Expr.ofList`; a `foldRight` of `::` quotes - 2.2x the whole compile (deeper tree to type and transform, not the quotes)                                                                                     | no new API: the cost is a few µs per quote; documented to build collections flat (one quote over `VarArgs.from`)                                                                                |
+| K7: `MacroCommons` set-up costs more than a small expansion     | `new MacroCommonsScala2/3`: 0.09 µs; first use of `Type`/`Environment`/`Expr`: ~6 µs; `Environment.loadStandardExtensions()`: ~45 µs (both versions). 2000 tiny expansions with and without Hearth: no difference on 3.9, ~30 µs each on 2.13                                                                                                                                     | nothing to make lazy: an implicit search costs 10-100x more. kebs' early give-up saved the derivation itself (`CaseClass.parse`, printing the type for the abort message), not the set-up                     |
+| K8: printed type names and `IsOption` on hot paths              | 80 000 `plainPrint`s of field types: ~3 µs (2.13) / ~1.2-2.5 µs (3.9) each; `IsOption` vs a `Ctor1` match: ~20 µs more per type on 3.9 (its first match per type; it is memoized per expansion), no difference on 2.13                                                                                                                                                        | `plainPrint`/`prettyPrint` are memoized per type within an expansion (2.13: -37% of that compile, 3.9: -15%); Scala 3 `plainPrint` prints without colors instead of printing twice and stripping; `IsOption` keeps `Type.of[Nothing]` |
+| K2: a fresh implicit search, without the open searches' history | not measured: semantics, not speed                                                                                                                                                                                                                                                                                                                                                  | not in Hearth, see below                                                                                                                                                                                         |
+
+**K2, why Hearth does not own a "fresh" search.** kebs resets the compiler's record of the implicit searches in
+progress (Scala 3: a new `SearchRoot` in a `ctx.fresh` wrapped in a new `QuotesImpl`; Scala 2: `openImplicits` of the
+call site's typer context set to `Nil` around the search) because a macro's own search inherits them and the compiler
+then reports a recursive type as diverging. That record is how both compilers stop non-terminating implicit
+derivations: a search that forgets it can loop until the stack or `-Xmax-inlines` runs out, which is a worse failure
+than a divergence error, and it is not in any compiler API (the classes and setters can change in any 3.x or 2.13.x
+release). Hearth keeps to the language's implicit-search rules and does not change compiler bookkeeping; a library
+that needs this owns the risk.
