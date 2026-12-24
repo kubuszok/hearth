@@ -175,6 +175,7 @@ final private class MethodsFixtures(val c: blackbox.Context) extends MacroCommon
   def testMethodListingsImpl[A: c.WeakTypeTag]: c.Expr[Data] = testMethodListings[A]
 
   def testCheapMemberListingsImpl[A: c.WeakTypeTag]: c.Expr[Data] = testCheapMemberListings[A]
+  def testCheapMemberListingsAgreeImpl[A: c.WeakTypeTag]: c.Expr[Data] = testCheapMemberListingsAgree[A]
 
   def testHasMethodsNamedImpl[A: c.WeakTypeTag](names: c.Expr[String]*): c.Expr[Data] =
     testHasMethodsNamed[A](names)
@@ -351,6 +352,7 @@ object MethodsFixtures {
   def testMethodListings[A]: Data = macro MethodsFixtures.testMethodListingsImpl[A]
 
   def testCheapMemberListings[A]: Data = macro MethodsFixtures.testCheapMemberListingsImpl[A]
+  def testCheapMemberListingsAgree[A]: Data = macro MethodsFixtures.testCheapMemberListingsAgreeImpl[A]
 
   def testHasMethodsNamed[A](names: String*): Data = macro MethodsFixtures.testHasMethodsNamedImpl[A]
   def testAnnotationsReadFirst[A](name: String): Data = macro MethodsFixtures.testAnnotationsReadFirstImpl[A]

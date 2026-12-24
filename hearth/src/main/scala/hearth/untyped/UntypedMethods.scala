@@ -297,8 +297,8 @@ trait UntypedMethods { this: MacroCommons =>
       * Expr.summonImplicitIgnoring[Encoder[A]](ignored*)
       * }}}
       *
-      * On Scala 2 only the implicit members are looked up (the compiler keeps them apart), which is several times
-      * cheaper than listing every member; on Scala 3 the members are filtered before they are described.
+      * On Scala 2 only the implicit members are looked up (the compiler keeps them apart); on Scala 3 the declarations
+      * of the base classes are searched instead of computing every member.
       *
       * @since 0.4.8
       */
@@ -307,8 +307,8 @@ trait UntypedMethods { this: MacroCommons =>
     /** The members of `instanceTpe` named `name` (all overloads) - the same methods as
       * `unsortedMethods(instanceTpe).filter(_.name == name)` - without describing all the other members.
       *
-      * On Scala 2 only the members of that name are looked up; on Scala 3 the members are filtered before they are
-      * described.
+      * On Scala 3 the declarations of the base classes are searched for that name instead of computing every member; on
+      * Scala 2 the members are filtered before they are described.
       *
       * @since 0.4.8
       */
