@@ -2,34 +2,29 @@
 
 Hearth ships `Type.Ctor1`..`Type.Ctor22` (constructors taking proper types) and `Type.CtorK1` (`F[_[_]]`). Macros
 deriving e.g. tagless-final algebras with extra parameters need other kinds: `Alg[_[_], _]`, `Res[_, _[_]]`,
-`BiAlg[_[_], _[_]]`, `HK[_[_, _]]`. This document is the plan that the implementation follows: the design, the
-alternatives that were rejected, and the matrix of edge cases with the expected behaviour of each one (a test or an
-error message). Keep it in sync with the tests in `hearth-tests` (`UserCtorFixturesImpl`, `UserCtorSpec`) when either
-changes.
+`BiAlg[_[_], _[_]]`, `HK[_[_, _]]`. This document is the plan the implementation follows: the design, the decisions, and
+the matrix of edge cases with the expected behaviour of each one and the test that checks it. Keep it in sync with the
+tests when either changes.
 
 ## Building blocks
 
 1. **One engine** (`CrossQuotes.CtorEngine`, see [Instruction for developing type
-   constructors](instruction-for-developing-type-constructors.md)). It applies a constructor of any kind to its
-   arguments and reads the arguments back (fast paths, then the unifier, which treats the holes of any kind alike).
-   The built-in constructors are generated wrappers over it.
+   constructors](instruction-for-developing-type-constructors.md)) applies a constructor of any kind to its arguments
+   and reads the arguments back (fast paths, then the unifier, which treats holes of any kind alike).
 2. **A marker supertype, `Type.Ctor`** (`def asUntyped: UntypedType`). Every constructor evidence extends it, and by
-   convention **the constructor is the last type argument** of the evidence's type: `Type.Ctor2[F]` is
-   `Type.Ctor2.Bounded[Nothing, Any, Nothing, Any, F]`, `Type.CtorK1[F]` is itself. Cross-quotes recognise evidences by
-   this type instead of by name:
-    - Scala 2: an implicit value or parameter of an enclosing method whose type derives from `Type.Ctor` is used for its
-      last type argument;
-    - Scala 3 (typed cross-quotes): for an abstract type of a kind Hearth has no built-in constructor for (or when there
-      is no built-in one in scope), the phase looks at the implicits in scope whose type derives from `Type.Ctor` with
-      that type as the last type argument, and summons that type with a regular implicit search.
+   convention **the constructor is the last type argument** of the evidence's type. Cross-Quotes recognise evidences by
+   this type, not by their names (see [Which evidence a quote uses](#which-evidence-a-quote-uses)).
 3. **Helpers for implementing a constructor**: `Type.Ctor.applyArguments[R](ctor)(args*)` and
-   `Type.Ctor.unapplyArguments(ctor, tpe)`, which run the engine for `ctor.asUntyped` and check the number and the
-   kinds of the arguments.
-4. **`Type.Ctor.Of[C]`**, an implicit evidence of the `UntypedType` of the constructor of `C` (`C`'s last type argument),
-   materialized where it is summoned: by a macro on Scala 2, by the typed cross-quotes phase on Scala 3. It lets a
-   constructor's `of[HKT]` be an ordinary method.
+   `Type.Ctor.unapplyArguments(ctor, tpe)` run the engine for `ctor.asUntyped`, and check the number, the kinds and the
+   bounds of the arguments.
+4. **`Type.Ctor.Of[C]`**, an implicit evidence of the `UntypedType` of the constructor of `C` (its last type argument),
+   materialized where it is summoned: by a macro on Scala 2, by the Cross-Quotes plugin after the typer on Scala 3 (in
+   both of its modes). It makes a constructor's `of[HKT]` an ordinary method.
+5. **`@GenerateCtor`**, an optional shortcut that writes the bodies of 3. and 4. from the signatures.
 
-A user-defined constructor, written once in code shared by Scala 2 and Scala 3:
+## The hand-written form is the supported one
+
+A user-defined constructor is written in code shared by Scala 2 and Scala 3, **entirely by hand**:
 
 ```scala
 trait AlgebraCtors { this: MacroCommons =>
@@ -52,137 +47,152 @@ trait AlgebraCtors { this: MacroCommons =>
 }
 ```
 
-## Hand-written constructors are the supported form
+No annotation, compiler flag or plugin feature is needed to define one, and Cross-Quotes recognise it on both Scala
+versions only because its type extends `Type.Ctor`.
 
-A user-defined constructor is written **entirely by hand**, as above: the trait extends `Type.Ctor`, and its bodies call
-the helpers. No annotation, compiler flag or plugin feature is needed to define one. Cross-Quotes recognise it on both
-Scala versions just because its type extends `Type.Ctor`, and it behaves the same on Scala 2 and Scala 3. Any code
-generation added later (an annotation filling in the bodies) has to stay an **optional shortcut**:
+## `@GenerateCtor`: the optional shortcut
 
-- it may only generate what can be written by hand with the public helpers, so a generated constructor and a
-  hand-written one are indistinguishable to Cross-Quotes and to users;
-- the compiler flag it needs (`-Ymacro-annotations` on Scala 2) is needed only in the modules that opt in to it;
-- it has to work alike on Scala 2 and Scala 3;
-- docs and skills show the hand-written form first, and the generated one as the shortcut.
+The annotation writes exactly the code above from the signatures:
 
-## Why not generate the constructors from annotated signatures
+```scala
+@GenerateCtor
+trait CtorK2[HKT[_[_], _]] extends Type.Ctor {
+  def apply[F[_], A](implicit F: Type.Ctor1[F], A: Type[A]): Type[HKT[F, A]]
+  def unapply[X](X: Type[X]): Option[(Type.Ctor1[AnyK1], ??)]
+}
+```
 
-The intended design was: the user writes the signatures, puts a Hearth annotation on the trait, and something generates
-the bodies of `apply`/`unapply`/`of`/`asUntyped`. The options, and why they were not chosen:
+- `apply` gets `Type.Ctor.applyArguments[R](this)(...)`, where `R` is the type in its result `Type[R]`, and each
+  implicit evidence (one per type parameter, in order, each the evidence of its type parameter) becomes
+  `UntypedType.fromTyped[A]` for a `Type[A]` or `F.asUntyped` for a constructor evidence;
+- `unapply` gets `Type.Ctor.unapplyArguments(this, X).map((args: List[UntypedType]) => ...)`, where each value of the
+  result `Option[...]` (one, or a tuple of one per parameter of `HKT`) becomes `UntypedType.toTyped[Any](args(i)).as_??`
+  for `??`, `args(i)` for `UntypedType`, and `P.fromUntyped[L](args(i))` for an evidence type `P[L]` (`Type.Ctor1[AnyK1]`,
+  `Type.CtorK1[L]`, or another user-defined constructor with a `fromUntyped`);
+- the companion gets `of` and `fromUntyped` (created if it does not exist);
+- members with a body are left alone, and `apply`/`unapply` are optional.
 
-- **A Scala 2 macro annotation** works (it is precompiled in Hearth), but it needs `-Ymacro-annotations` in every
-  module that declares a constructor, and it can only generate the bodies. `of` cannot be generated as a macro: a Scala
-  2 macro cannot be expanded in the module that defines it, and the module defining the constructor is the one using it
-  in its macros.
-- **Scala 3** has no non-experimental macro annotations that add or implement definitions. The cross-quotes plugin
-  could fill the bodies in its pre-typer phase, but only syntactically (it cannot see kinds or types yet), so every
-  shape of signature would need its own rewriting rule, and mistakes would surface as errors in generated code.
-- **The bodies are one line each** with the helpers, and they are typed: a wrong result type or a missing evidence is
-  an ordinary compile error in the macro library. What a generator would check (the number and kinds of the
-  arguments) the helpers check when the macro runs, and `Type.Ctor.Of` checks the shape of the constructor's type when
-  the macro library compiles.
-- **Recognition needs no annotation**: extending `Type.Ctor` is what makes a value an evidence, on both platforms.
+Rules the implementation keeps:
 
-So the annotation and the generation would only remove two one-line bodies, at the cost of a compiler flag on Scala 2
-and a syntactic rewriting on Scala 3. They can be added later on top of the same helpers without changing the API. The
-built-in constructors follow the same convention (they extend `Type.Ctor`, their constructor is the last type
-argument, they are implemented with the engine); they are generated only because there are 22 arities with bounds and
-`setX` methods, and because they cache the engine's per-constructor state.
+- it only generates what can be written by hand with the public helpers, so a generated constructor and a hand-written
+  one are indistinguishable (the same scenarios run against both, see the matrix);
+- the generation is syntactic and the same on both versions: a Scala 2 macro annotation (`GenerateCtorMacros`) and a
+  pre-typer phase of the Cross-Quotes plugin (`GenerateCtorPhase`, in both its typed and untyped modes). The generated
+  code is then type-checked like hand-written code, so type errors in it are normal compile errors;
+- `-Ymacro-annotations` is needed on Scala 2 only by the modules that declare annotated constructors (a module with
+  hand-written constructors compiles without it - tested).
+
+Why the shortcut does not replace the hand-written form: the bodies are one typed line each, and a Scala 2 macro
+annotation needs a compiler flag. Why `of` is not a macro: a Scala 2 macro cannot expand in the module that defines it,
+which is the module using the constructor in its macros - the `Type.Ctor.Of` implicit avoids that.
+
+## Which evidence a quote uses
+
+The same rule on Scala 2 and on Scala 3 (typed rewriting), for a type constructor `G` used by `Type.of`/`Expr.quote`:
+
+1. the candidates are the implicit values in scope whose type extends `Type.Ctor` with `G` as the last type argument:
+   implicit parameters and values of the enclosing method, implicit parameters of the outer methods, implicit members
+   of the enclosing classes and traits (with a written type, on Scala 2), and imported implicits (named or wildcard);
+2. an inner candidate shadows an outer one with the same name;
+3. if exactly one candidate has the built-in type (`Type.CtorN[G]`, `Type.CtorK1[G]`), it is used, otherwise if there
+   is exactly one candidate, it is used;
+4. two or more built-in candidates, or no built-in one and two or more others, are a compile error: `Cross-Quotes: several type constructor evidences of
+   G are in implicit scope (first, second), so it is ambiguous which constructor G stands for - keep only one of them`;
+5. without candidates, the built-in evidence is summoned (an implicit `def`, the implicit scope); without one either,
+   the compiler reports the missing `scala.quoted.Type[G]` (Scala 3) or the generated code does not compile (Scala 2).
+
+The evidences are resolved only for the constructors that a quote uses, so unrelated evidences never cause errors.
+
+## Bounds
+
+`applyArguments` checks every proper-type argument against the bounds of its parameter (with the other arguments
+substituted, so F-bounded parameters work), and fails the expansion with `Type.Ctor.applyArguments: the type argument 1
+of hearth.examples.userctors.ValBox (java.lang.String) is not within its bounds: >: scala.Nothing <: scala.AnyVal`.
+`unapplyArguments` does not match when the arguments it reads are outside of the bounds (e.g. an alias
+`type ValAlias[A <: AnyVal, F[_]] = Alg[F, A]` does not match `Alg[Option, String]`). The bounds of parameters that are
+type constructors themselves are left to the compiler (Scala checks them when the evidence type is written).
+
+## The untyped Cross-Quotes mode (`typed=false`, Scala 3)
+
+That rewriting runs before the typer, so it cannot tell which implicit is a `Type.Ctor` evidence, and the native quotes
+it produces are level-checked by the typer, before any later phase could add tags. So in that mode:
+
+- generation, `apply`/`unapply`, bounds and `Type.Ctor.Of` work (`Type.Ctor.Of` is materialized by a small post-typer
+  phase, `hearth:cross-quotes-evidences`) - the same shared tests run in that row;
+- a quote that needs an evidence of a user-defined constructor fails with the compiler's `Reference to G within quotes
+  requires a given scala.quoted.Type[G]`, and two built-in evidences with `Ambiguous given instances` - tested.
 
 ## Binary compatibility
 
 - `Type.Ctor` is a new nested trait; `Type.CtorN.Bounded` and `Type.CtorK1` gain it as a parent. Its only member,
-  `asUntyped`, they already declare (on Scala 2 with the body that reads the `HKT` field of anonymous classes expanded by
-  older macros), so classes compiled against 0.4.7 still implement it. No MiMa filter is needed.
+  `asUntyped`, they already declare, so classes compiled against 0.4.7 still implement it.
 - The helpers live in the companion `object Ctor`, not in the trait: a concrete member of a trait that macro-expanded
   user code implements (`Bounded`) would be a new forwarder obligation. The object is a new module accessor of the nested
   trait `TypeConstructors#Ctors`, which only Hearth's own `Type` object implements, so its `ReversedMissingMethodProblem`
   is filtered (like `Types#TypeModule.Cache`).
-- `Type.Ctor.Of.fromQuoted` is public because the code the Scala 3 plugin generates in the user's macro calls it; the
-  engine and its helpers on `CrossQuotes` are `private[hearth]`.
+- `Type.Ctor.Of.fromQuoted` is public because the code the Scala 3 plugin generates in the user's macro calls it;
+  `GenerateCtor` is a new top-level class; the engine and its helpers on `CrossQuotes` are `private[hearth]`.
 
 ## Edge-case matrix
 
-`✓` - supported and tested (the test is named in the last column); `✗` - rejected, with the error message; `doc` -
-documented behaviour without a test of its own. Tests live in `hearth-tests`: `UserCtorSpec` and `CtorMarkerSpec`
-(`src/test/scala-typed-cq/`, run by every Scala 2 and typed Scala 3 row, on JVM, Scala.js and Scala Native),
-`UserCtorMistakesScala2Spec` (`src/test/scala-2/`), `CtorEngineSpec` (`src/test/scala/`).
+`✓` - supported and tested; `✗` - rejected, with the message (all messages are identical on both versions). Unless
+noted, every row is tested for the hand-written and the generated form, on Scala 2, Scala 3 typed and untyped, LTS and
+Next-LTS, on JVM, Scala.js and Scala Native.
 
-### Kinds
+Tests (in `hearth-tests`, `hearth-sandwich-tests`):
 
-| Case                                                          | Expected behaviour                                    | Test                                              |
-|---------------------------------------------------------------|-------------------------------------------------------|---------------------------------------------------|
-| a hand-written constructor, without any annotation or compiler flag | ✓ (every user-defined constructor in the tests is written this way, on both Scala versions) | `UserCtorSpec`, `CtorMarkerSpec` |
-| `F[_[_], _]`, `F[_, _[_]]`, `F[_[_], _[_]]`                     | ✓ apply, unapply, `of`, `fromUntyped`                 | `UserCtorSpec` "of every kind"                    |
-| `F[_[_, _]]` (a parameter taking 2 types)                     | ✓ the argument is a `Type.Ctor2`                      | `UserCtorSpec` "of every kind"                    |
-| `F[_[_[_]]]` (a parameter of kind `(* -> *) -> *`)            | ✓ the argument is a `Type.CtorK1`                     | `UserCtorSpec` "of every kind"                    |
-| kinds Hearth ships (`F[_, _]`) with an evidence of another type | ✓                                                    | `CtorMarkerSpec` "for a kind with a built-in constructor" |
-| no constructor (`Of[C[Int]]` for `trait C[A] extends Type.Ctor`) | ✗ "is not a type constructor" (see mistakes)        | `UserCtorMistakesScala2Spec`                      |
-| variance (`Variant[F[+_], -A]`)                               | ✓ arguments are read off the base type, not solved    | `UserCtorSpec` "of aliases ... variant parameters" |
-| bounded parameters (`F[A <: AnyVal]`)                          | doc: the helpers do not check bounds; `unapply` of an alias or lambda checks `tpe <:< F[found]` | - |
-| kind-polymorphic parameters (`F[_ <: AnyKind]`, Scala 3)      | doc: not expressible on Scala 2, not supported        | -                                                 |
+| Test                         | Directory                  | What                                                               |
+|------------------------------|----------------------------|--------------------------------------------------------------------|
+| `UserCtorSpec`, `GeneratedCtorSpec` | `src/test/scala/`   | the same scenarios against hand-written and generated constructors |
+| `UserCtorQuotesSpec`         | `src/test/scala-typed-cq/` | evidences in `Type.of`/`Expr.quote` (not in the untyped row)       |
+| `CtorEvidenceRulesSpec`, `CtorMarkerSpec` | `src/test/scala-typed-cq/` | where evidences are found and which one is used   |
+| `UserCtorCompileErrorsSpec`  | `src/test/scalajvm/`       | compile errors, by the real compiler in a separate JVM (`NegCompiler`) |
+| `UserCtorsSandwichSpec`      | `hearth-sandwich-tests`    | constructors applied to types compiled by the other Scala version  |
 
-### Forms of the constructor
+### Kinds and forms
 
-| Case                                                        | Expected behaviour                                  | Test                                         |
-|-------------------------------------------------------------|-----------------------------------------------------|----------------------------------------------|
-| class or trait                                              | ✓                                                   | `UserCtorSpec` "of every kind"               |
-| alias reordering its parameters (`type Flip[A, F[_]] = Alg[F, A]`) | ✓ arguments in the alias' order              | `UserCtorSpec` "of aliases ..."              |
-| alias fixing a parameter (`type Fixed[F[_]] = Alg[F, String]`) | ✓ unapply checks the fixed argument              | `CtorEngineSpec` (`Type.CtorK1`, same engine) |
-| alias ignoring a parameter (`type Ignoring[F[_], A] = Int`)   | ✓ unapply never matches                             | `UserCtorSpec` "of aliases ..."              |
-| type lambda (`[F[_], A] =>> Alg[F, A]`, kind-projector)     | doc: like an alias (shared tests use aliases, the syntax differs between the versions) | - |
-| nested applications (`Alg[Option, List[Int]]`)              | ✓ a proper-type argument is a whole type            | `UserCtorSpec` "of every kind"               |
-| subtype of an application (`class AlgOfOptionInt extends Alg[Option, Int]`) | ✓ unapply reads the base type       | `UserCtorSpec` "of every kind"               |
-| constructor read by another constructor's `unapply`, used in a third one's `apply` | ✓                            | `UserCtorSpec` "composed"                    |
+| Case                                                              | Expected                                            | Test |
+|-------------------------------------------------------------------|-----------------------------------------------------|------|
+| hand-written, without annotation, flag or plugin feature          | ✓                                                   | `UserCtorSpec`, `UserCtorCompileErrorsSpec` "compile without -Ymacro-annotations" |
+| generated by `@GenerateCtor`                                      | ✓ the same results                                  | `GeneratedCtorSpec` |
+| `F[_[_], _]`, `F[_, _[_]]`, `F[_[_], _[_]]`, `F[_[_, _]]`, `F[_[_[_]]]` | ✓ apply, unapply, unapply of a subtype, of, fromUntyped | "of every kind" |
+| variance (`F[+_]`, `-A`)                                          | ✓                                                   | "of aliases ... variant parameters" |
+| alias reordering / ignoring its parameters                        | ✓ own order / never matches                         | "of aliases ..." |
+| alias fixing a parameter                                          | ✓                                                   | `CtorEngineSpec` (same engine) |
+| a constructor read by one constructor, used in another            | ✓                                                   | "composed" |
+| bounded parameters                                                | ✓ apply rejects, unapply does not match             | "with bounded parameters" |
+| type lambdas instead of aliases                                   | ✓ like aliases (shared tests use aliases: the lambda syntax differs between versions) | engine tests |
+| types compiled by the other Scala version                         | ✓                                                   | `UserCtorsSandwichSpec` |
 
-### Use sites
+### Use sites and evidences
 
-| Case                                                                       | Scala 2  | Scala 3 (typed) | Test                                 |
-|----------------------------------------------------------------------------|----------|-----------------|--------------------------------------|
-| `apply`/`unapply` in macro code                                            | ✓        | ✓               | `UserCtorSpec`                       |
-| `CtorK2.of[Alg]` for a concrete `Alg`                                      | ✓        | ✓               | `UserCtorSpec`                       |
-| `CtorK2.of[G]` for a type parameter `G` with an evidence in scope          | ✓ (the evidence's `asUntyped`) | ✓ | `UserCtorSpec` "as implicit evidences" |
-| `CtorK2.of[G]` for a type parameter `G` without an evidence                | ✗        | ✗               | `UserCtorMistakesScala2Spec`         |
-| evidences as implicit parameters, in `Type.of` and `Expr.quote`            | ✓        | ✓               | `UserCtorSpec`, `CtorMarkerSpec`     |
-| `Expr.quote` inside `Expr.splice` inside `Expr.quote`                      | ✓        | ✓               | `UserCtorSpec`, `CtorMarkerSpec`     |
-| lambdas and anonymous classes inside the quote                             | ✓        | ✓               | `UserCtorSpec`, `CtorMarkerSpec`     |
-| evidence as a local `implicit val`                                         | ✓        | ✓               | `UserCtorSpec` "composed" (`implicit val F: Type.Ctor1[AnyK1]` from an `unapply`) |
-| evidence as an implicit member of a class                                  | doc: not found (only enclosing methods are searched, as for `Type.CtorN`) | ✓ (implicit search) | - |
-| `-P:hearth.cross-quotes:typed=false`                                       | n/a      | ✗ (see mistakes); evidences of other kinds are not recognised in quotes | checked manually |
+| Case                                                                 | Expected                     | Test |
+|----------------------------------------------------------------------|------------------------------|------|
+| `of[Alg]`, `of[G]` with an evidence of `G` in scope                  | ✓                            | `UserCtorQuotesSpec` |
+| evidences as implicit parameters in `Type.of`, `Expr.quote`, nested quotes, lambdas, anonymous classes, two user constructors at once | ✓ | `UserCtorQuotesSpec`, `CtorMarkerSpec` |
+| evidences as members of enclosing classes and traits (also an abstract type member as the constructor) | ✓ | `CtorEvidenceRulesSpec` |
+| imported evidences (named, wildcard)                                 | ✓                            | `CtorEvidenceRulesSpec` |
+| a built-in and a user evidence of the same constructor               | ✓ the built-in one           | `CtorEvidenceRulesSpec` |
+| an inner evidence with the same name as an outer one                 | ✓ the inner one              | `CtorEvidenceRulesSpec` |
+| two evidences (in one method, in a method and its class, two built-in) | ✗ ambiguity error          | `UserCtorCompileErrorsSpec` |
+| untyped mode: evidences of user-defined constructors in quotes       | ✗ the compiler's missing `scala.quoted.Type` | `UserCtorCompileErrorsSpec` |
 
-### Several constructors in scope
+### Mistakes
 
-| Case                                                        | Expected behaviour                                                     | Test           |
-|-------------------------------------------------------------|------------------------------------------------------------------------|----------------|
-| evidences of different user traits for different types      | ✓ each type is healed with its own                                     | `UserCtorSpec` "as implicit evidences" (`G: CtorK2[G]`, `H: CtorKK[H]` in one quote) |
-| a built-in and a user evidence of the same constructor      | doc: Scala 3 summons the built-in one first, Scala 2 uses the first one in the source; both stand for the same constructor | - |
-| two evidences of the same trait for the same type           | doc: Scala 3 - the implicit search is ambiguous, so the type is not healed and Staging reports the missing `scala.quoted.Type`; Scala 2 - the first one in the source is used | - |
+| Mistake                                                         | Message                                                         |
+|-----------------------------------------------------------------|-----------------------------------------------------------------|
+| `@GenerateCtor` on a class / an object                          | `@GenerateCtor: can only annotate a trait, and X is a class` / `... is an object` |
+| no type parameters / last one is not a constructor              | `@GenerateCtor: X has to take the type constructor as its last type parameter ...` / `the last type parameter of X (A) has to be a type constructor` |
+| not extending `Type.Ctor`                                       | `@GenerateCtor: X has to extend Type.Ctor`                      |
+| abstract members besides `apply`/`unapply`/`asUntyped`          | `@GenerateCtor: X has abstract members that cannot be generated: extra` |
+| the companion already defines `of`/`fromUntyped`                | `@GenerateCtor: the companion of X already defines of, which @GenerateCtor generates` |
+| `apply`: wrong number or kind of type parameters, missing/wrong evidences, wrong result | `apply of X has to take one type parameter per parameter of HKT (2), but takes 1`; `type parameter F of apply of X does not have the kind of the parameter 1 of HKT`; `apply of X has to take exactly one implicit evidence per type parameter, in one parameter list`; `the evidence A of apply of X has to be the evidence of its type parameter A (its last type argument)` / `... has to be a Type[A]` / `... has to be a type constructor evidence (e.g. Type.Ctor1[F])`; `apply of X has to return Type[HKT[...]]` |
+| `unapply`: wrong signature, number or kind of values            | `unapply of X has to have the signature unapply[X](X: Type[X]): Option[...]`; `unapply of X has to return Option[...] of one value per parameter of HKT`; `... has to return one value per parameter of HKT (2), but returns 1`; `... cannot return Int: each value has to be ??, UntypedType or an evidence of a type constructor` |
+| Scala 2 without `-Ymacro-annotations` / Scala 3 without the plugin | `@GenerateCtor needs the -Ymacro-annotations compiler option on Scala 2 ...` / `@GenerateCtor needs the hearth-cross-quotes compiler plugin on Scala 3` |
+| `Type.Ctor.Of[C]` for a `C` not extending `Type.Ctor`           | `Type.Ctor.Of[C]: C does not extend Type.Ctor, so it is not a type constructor evidence` |
+| the constructor is not the last type argument                   | `Type.Ctor.Of[...]: the last type argument of ... (Int) is not a type constructor, while by convention the constructor is the last type argument of a Type.Ctor` |
+| `of[G]` without an evidence of `G`                              | ``Type.Ctor.Of[EvidenceK2[G]]: `G` is a type parameter of `of`, so the type constructor it stands for is unknown here - take its evidence as an implicit parameter of `of` instead`` |
+| wrong number / kind / bounds of arguments in `applyArguments` (when the macro expands) | `Type.Ctor.applyArguments: ... takes 2 type argument(s), but 1 were given`; `... the type argument 1 of ... (scala.Int) should take 1 type parameter(s), but it takes 0`; `... is not within its bounds: >: scala.Nothing <: scala.AnyVal` |
 
-### Platforms
-
-| Case                                                            | Expected behaviour                                                |
-|-----------------------------------------------------------------|-------------------------------------------------------------------|
-| Scala 2.13 / Scala 3 LTS / Next-LTS                             | ✓ the same shared tests, with identical expected values          |
-| Scala 3 Next (3.10)                                             | ✓ compiled by the Next row (`scala-typed-cq` is part of it)      |
-| Scala.js / Scala Native                                         | ✓ everything runs at compile time; the shared tests run on every platform |
-| sandwich (a constructor from a module of the other Scala version) | doc: the engine only reads the compiler's types, nothing depends on where the constructor was compiled |
-
-### Mistakes when defining or using a constructor
-
-Reported with the same message on both Scala versions (Scala 2 by the implicit macro of `Type.Ctor.Of`, Scala 3 by the
-typed Cross-Quotes phase), while the macro library compiles, unless noted:
-
-| Mistake                                                        | Message                                                                                       |
-|----------------------------------------------------------------|-----------------------------------------------------------------------------------------------|
-| `Type.Ctor.Of[C]` for a `C` that does not extend `Type.Ctor`   | `Type.Ctor.Of[C]: C does not extend Type.Ctor, so it is not a type constructor evidence`       |
-| the constructor is not the last type parameter (`trait Misordered[HKT[_[_]], A] extends Type.Ctor`) | `Type.Ctor.Of[Misordered[HigherKinded1, Int]]: the last type argument of Misordered[HigherKinded1, Int] (Int) is not a type constructor, while by convention the constructor is the last type argument of a Type.Ctor` |
-| `of[G]` for a type parameter `G` without an evidence of it     | ``Type.Ctor.Of[EvidenceK2[G]]: `G` is a type parameter of `of3`, so the type constructor it stands for is unknown here - take its evidence as an implicit parameter of `of3` instead`` |
-| wrong number of arguments in `applyArguments` (when the macro expands, `HearthRequirementError`) | `Type.Ctor.applyArguments: hearth.examples.userctors.Alg takes 2 type argument(s), but 1 were given` |
-| an argument of the wrong kind in `applyArguments` (when the macro expands, `HearthRequirementError`) | `Type.Ctor.applyArguments: the type argument 1 of hearth.examples.userctors.Alg (scala.Int) should take 1 type parameter(s), but it takes 0` |
-| Scala 3 with `typed=false`                                     | `Type.Ctor.Of requires the typed Cross-Quotes (the default since 0.4.8): install the cross-quotes plugin and do not set -P:hearth.cross-quotes:typed=false` |
-| evidence missing where a quote uses the constructor            | as for `Type.CtorN`: Scala 3 - "Reference to G within quotes requires a given scala.quoted.Type[G] in scope"; Scala 2 - the generated code does not compile where the macro expands (`not found: type G`) |
-| an abstract member besides `asUntyped`, a wrong result type, a missing evidence parameter in `apply` | ordinary compile errors in the macro library: the bodies are typed code |
-| a missing annotation or compiler flag                          | none are needed                                                                               |
-
-Scala 3 reports `Type.Ctor.Of` mistakes after the typer, which `compileErrors` in tests does not run, so on Scala 3 they
-were checked by compiling a file with the mistakes (the messages above), not by a test.
+All of these are tested by `UserCtorCompileErrorsSpec` (the `@GenerateCtor` and `Type.Ctor.Of` ones) or by the "misused" and
+"with bounded parameters" scenarios (the `applyArguments` ones).

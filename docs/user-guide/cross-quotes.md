@@ -296,16 +296,30 @@ not by their names: an implicit value whose type extends `Type.Ctor` is used for
       Expr.quote(Option.empty[G[Option, String]]) // G is the constructor G.asUntyped stands for
     ```
 
-On Scala 2 the evidence has to be an implicit parameter or an implicit val of an enclosing method (as for
-`Type.CtorN`). On Scala 3 the typed rewriting (the default) finds it among the implicits in scope; the old rewriting
-(`typed=false`) only recognises `Type.CtorN` and `Type.CtorK1`.
+Which evidence a quote uses is decided by the same rule on Scala 2 and on Scala 3:
+
+1. the candidates are the implicit values in scope whose type extends `Type.Ctor` with that constructor as the last type
+   argument: implicit parameters and vals of the enclosing method, implicit parameters of outer methods, implicit
+   members of the enclosing classes and traits (on Scala 2: with a written type), and imported implicits;
+2. an inner candidate shadows an outer one with the same name;
+3. if exactly one candidate is a built-in evidence (`Type.CtorN[G]`, `Type.CtorK1[G]`), it is used; otherwise, if there
+   is exactly one candidate, it is used;
+4. otherwise (two built-in ones, or two or more others) the quote does not compile: `Cross-Quotes: several type
+   constructor evidences of G are in implicit scope (G1, G2), so it is ambiguous which constructor G stands for - keep
+   only one of them`;
+5. without candidates, the built-in evidence is summoned as before.
+
+Only the constructors that a quote uses are resolved, so unrelated evidences in scope never cause errors. The old
+Scala 3 rewriting (`typed=false`) runs before the typer, so it only recognises `Type.CtorN` and `Type.CtorK1` - see
+below.
 
 #### User-defined type constructors
 
 For a kind Hearth does not ship (`Alg[_[_], _]`, `Res[_, _[_]]`, `BiAlg[_[_], _[_]]`, `HK[_[_, _]]`, ...) you can define
 a type constructor that works like `Type.CtorN` (since 0.4.8): written once in code shared by Scala 2 and Scala 3, with
-`apply`/`unapply`, created with `of[HKT]`, and used by Cross Quotes when it is in implicit scope. Nothing is generated
-and no compiler flag is needed - the bodies are one line each, with the helpers of `Type.Ctor`:
+`apply`/`unapply`, created with `of[HKT]`, and used by Cross Quotes when it is in implicit scope. You write it by hand -
+no annotation, compiler flag or code generation is needed, the bodies are one line each, with the helpers of
+`Type.Ctor` (`@GenerateCtor`, below, can write them for you):
 
 !!! example "A type constructor of kind `(* -> *, *) -> *`"
 
@@ -338,18 +352,49 @@ The convention: the trait extends `Type.Ctor` and the constructor is its **last 
 
 - `Type.Ctor.applyArguments[R](ctor)(args*)` applies the constructor to the untyped arguments (proper types and type
   constructors, in the order of the constructor's parameters) and fails the expansion with an explanation if their
-  number or kinds do not match;
+  number, kinds or bounds do not match;
 - `Type.Ctor.unapplyArguments(ctor, tpe)` reads the arguments back like `Type.CtorN.unapply` does: through subtypes,
-  aliases and lambdas that reorder or fix parameters (`None` if the constructor ignores one);
+  aliases and lambdas that reorder or fix parameters (`None` if the constructor ignores one, or if an argument is not
+  within the bounds of its parameter);
 - `Type.Ctor.Of[C]` is the untyped constructor of the evidence type `C`. It is created where it is summoned (a macro on
   Scala 2, the plugin on Scala 3), so `of[HKT]` is an ordinary method. For a type parameter it is the `asUntyped` of
   the evidence in scope.
 
 Mistakes in the constructor's type are reported while the macro library compiles, e.g.
 `Type.Ctor.Of[Misordered[HigherKinded1, Int]]: the last type argument of Misordered[HigherKinded1, Int] (Int) is not a type
-constructor, while by convention the constructor is the last type argument of a Type.Ctor`. On Scala 3 user-defined
-constructors need the typed rewriting (the default): with `typed=false`, `Type.Ctor.Of` does not compile and evidences
-of other kinds are not recognised in quotes. The helpers do not check the bounds of the constructor's parameters.
+constructor, while by convention the constructor is the last type argument of a Type.Ctor`, and arguments outside of
+the bounds when the macro expands, e.g. `Type.Ctor.applyArguments: the type argument 1 of my.pkg.ValBox (java.lang.String) is
+not within its bounds: >: scala.Nothing <: scala.AnyVal`.
+
+!!! tip "`@GenerateCtor`: let Hearth write the bodies"
+
+    The annotation is an optional shortcut: it writes exactly the code above - the bodies of `apply` and `unapply`
+    and the companion's `of` and `fromUntyped` - from the signatures, so the two forms behave the same:
+
+    ```scala
+    @hearth.GenerateCtor
+    trait CtorK2[HKT[_[_], _]] extends Type.Ctor {
+      def apply[F[_], A](implicit F: Type.Ctor1[F], A: Type[A]): Type[HKT[F, A]]
+      def unapply[X](X: Type[X]): Option[(Type.Ctor1[AnyK1], ??)]
+    }
+    ```
+
+    `apply` takes one type parameter per parameter of the constructor and one implicit evidence per type parameter
+    (`Type[A]` or a type constructor evidence), and returns `Type[HKT[...]]`; `unapply[X](X: Type[X])` returns an
+    `Option` of one value (or a tuple of values) per parameter, each `??`, `UntypedType` or a type constructor evidence
+    with a `fromUntyped` (`Type.Ctor1[AnyK1]`, `Type.CtorK1[...]`, another user-defined constructor). Members with a body
+    are left alone. The annotation needs `-Ymacro-annotations` on Scala 2 and the `hearth-cross-quotes` plugin on
+    Scala 3, only in the module that declares the annotated trait. A wrong signature is a compile error that says what
+    is expected, the same on both versions, e.g. `@GenerateCtor: can only annotate a trait, and Foo is a class` or
+    `@GenerateCtor needs the -Ymacro-annotations compiler option on Scala 2 (in the module that declares the type
+    constructor)`.
+
+!!! warning "The old Scala 3 rewriting (`typed=false`)"
+
+    Defining user-defined constructors, `apply`, `unapply`, `of` (`Type.Ctor.Of`) and `@GenerateCtor` work in both
+    modes, but the old rewriting runs before the typer, so it cannot tell which implicits are evidences: a quote that
+    mentions a constructor of another kind fails with the compiler's `Reference to G within quotes requires a given
+    scala.quoted.Type[G]`. Use the default typed rewriting for that.
 
 ### Expression Quoting and Splicing
 
