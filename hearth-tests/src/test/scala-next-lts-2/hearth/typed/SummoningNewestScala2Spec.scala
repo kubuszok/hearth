@@ -40,7 +40,9 @@ final class SummoningNewestScala2Spec extends MacroSuite {
       ).describe(Page(List(Item(1)))) <==> "Page(supplied)"
     }
 
-    test("Expr.summoning withGivens not hiding them prefers the ignored implicit over the given, as the compiler does") {
+    test(
+      "Expr.summoning withGivens not hiding them prefers the ignored implicit over the given, as the compiler does"
+    ) {
       import DescribeConstantAuto.derived
       val _ = derived[Item]
       testSummoningWithGivens[Describe[Page[Item]], Describe[Item], DescribeConstantAuto.type]("derived", false) <==>
