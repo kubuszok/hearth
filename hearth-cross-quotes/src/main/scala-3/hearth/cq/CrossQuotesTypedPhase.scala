@@ -84,6 +84,7 @@ final private class CrossQuotesStubs(
     val ctorOf: Map[Symbol, CtorStub],
     val ctorTraits: List[Symbol],
     val ctorMarker: Symbol,
+    val ctorEvidenceOf: Symbol,
     val ignore: Symbol
 )
 private object CrossQuotesStubs {
@@ -139,6 +140,14 @@ private object CrossQuotesStubs {
           ctorOf = (ctorOf ++ ctorK1Of).filter(_._1.exists),
           ctorTraits = ctorTraits.filter(_.exists),
           ctorMarker = nested(ctorsTrait, "Ctor"),
+          ctorEvidenceOf = module(ctorsTrait, "Ctor") match {
+            case ctorModule if ctorModule.exists =>
+              module(ctorModule.moduleClass, "Of") match {
+                case ofModule if ofModule.exists => method(ofModule.moduleClass, "materialize")
+                case _                           => NoSymbol
+              }
+            case _ => NoSymbol
+          },
           ignore = getPackageClassIfDefined("hearth.fp").info.decl(termName("package")).symbol match {
             case packageObject if packageObject.exists => packageObject.moduleClass.info.decl(termName("ignore")).symbol
             case _                                     => NoSymbol
@@ -194,6 +203,8 @@ final private class CrossQuotesTypedTreeMap(
       logged(tree, "Expr.splice")(rewriteSplice(tree, fn, tpt.tpe, expr))
     case TypeApply(fn, List(tpt)) if fn.symbol == stubs.typeOf =>
       logged(tree, "Type.of")(rewriteTypeOf(tree, fn, tpt.tpe))
+    case TypeApply(fn, List(tpt)) if stubs.ctorEvidenceOf.exists && fn.symbol == stubs.ctorEvidenceOf =>
+      logged(tree, "Type.Ctor.Of")(rewriteCtorEvidenceOf(tree, fn, tpt.tpe))
     case TypeApply(fn, targs) if stubs.ctorOf.contains(fn.symbol) =>
       logged(tree, "Type.Ctor.of")(
         rewriteCtorOf(tree, fn, stubs.ctorOf(fn.symbol), targs.map(_.tpe))
@@ -352,6 +363,56 @@ final private class CrossQuotesTypedTreeMap(
       }
       applyEvidences(newImpl).cast(app.tpe)
     }
+  }
+
+  /** `Type.Ctor.Of.materialize[C]` (summoned for `Type.Ctor.Of[C]`) ~> `Type.Ctor.Of.fromQuoted[C](Type.of[HKT])`,
+    * where `HKT` is the last type argument of the evidence type `C`.
+    */
+  private def rewriteCtorEvidenceOf(app: Tree, fn: Tree, evidence: Type)(using Context): Tree = {
+    val shown = evidence.show
+    def fail(reason: String): Tree = {
+      report.error(s"Type.Ctor.Of[$shown]: $reason", app.srcPos)
+      app
+    }
+    val lastTypeArgument = evidence.dealias match {
+      case AppliedType(_, args) => args.lastOption
+      case _                    => None
+    }
+    if !evidence.classSymbols.exists(isCtorEvidenceClass) then fail(
+      s"$shown does not extend Type.Ctor, so it is not a type constructor evidence"
+    )
+    else
+      lastTypeArgument match {
+        case None =>
+          fail(
+            s"$shown has no type arguments, while by convention the constructor is the last type argument of a Type.Ctor"
+          )
+        case Some(hkt) if hkt.typeParams.isEmpty =>
+          fail(
+            s"the last type argument of $shown (${hkt.show}) is not a type constructor, while by convention the constructor is the last type argument of a Type.Ctor"
+          )
+        case Some(hkt) if {
+              val sym = hkt.typeSymbol
+              sym.isAbstractOrParamType && sym.is(Param) && sym.owner.is(Method) &&
+              typeTag(commonsOf(fn, app), hkt, app.span).isEmpty
+            } =>
+          val sym = hkt.typeSymbol
+          fail(
+            s"`${sym.name.show}` is a type parameter of `${sym.owner.name.show}`, so the type constructor it stands for is unknown here - take its evidence as an implicit parameter of `${sym.owner.name.show}` instead"
+          )
+        case Some(hkt) =>
+          val commons = commonsOf(fn, app)
+          val freeTypes = collectFreeTypes(Nil, List(hkt), quotedDefinitions)
+          withTagsAndQuotes(commons, freeTypes, app.span) { quotes =>
+            fn match {
+              case Select(ofModule, _) =>
+                ofModule.select(termName("fromQuoted")).appliedToType(evidence).appliedTo(quotedTypeOf(hkt, quotes))
+              case _ =>
+                report.error(s"Type.Ctor.Of[$shown]: unexpected tree of the implicit: ${fn.show}", app.srcPos)
+                EmptyTree
+            }
+          }
+      }
   }
 
   // ---------------------------------------------------------------------------------------------------------------
