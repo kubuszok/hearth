@@ -1,20 +1,11 @@
 package hearth
 package fp
 
-/** The [[DirectStyle.RunSafe]] of the innermost [[DirectStyle.scope]] of `F`, which [[DirectStyle.runSafe]] uses.
-  *
-  * @since 0.4.8
+/** On Scala 3 the [[DirectStyle.RunSafe]] of a [[DirectStyle.scope]] is passed by a context function, so a missing one
+  * is reported by its `implicitNotFound` message - unlike on Scala 2, this parent of `RunSafe` brings no fallback into
+  * its implicit scope.
   */
-@scala.annotation.implicitNotFound(
-  "runSafe(...), and any method taking an implicit DirectStyleScope[F], can only be used inside DirectStyle.scope[F] { ... } (or MIO.scope { ... }) with the same F, found none for ${F}"
-)
-final class DirectStyleScope[-F[_]](runSafe: DirectStyle.RunSafe[F]) {
-
-  /** Extracts `value` - `F` is contravariant, so a scope of `Option` also extracts a `Some[A]`, whose `F` is inferred
-    * as `Some`.
-    */
-  def run[A](value: => F[A]): A = runSafe(value)
-}
+private[fp] trait RunSafeOutsideOfScope
 
 /** Builds a [[DirectStyle.scope]]: `scope[F] { ... }`.
   *
@@ -26,6 +17,6 @@ final class ScopeBuilder[F[_]] {
     *
     * @since 0.4.8
     */
-  def apply[A](body: DirectStyleScope[F] ?=> A)(using F: DirectStyle[F]): F[A] =
-    F.scoped(runSafe => body(using new DirectStyleScope[F](runSafe)))
+  def apply[A](body: DirectStyle.RunSafe[F] ?=> A)(using F: DirectStyle[F]): F[A] =
+    F.scoped(runSafe => body(using runSafe))
 }

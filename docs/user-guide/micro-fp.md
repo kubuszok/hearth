@@ -412,13 +412,16 @@ Provides a way to write effectful code in a direct style, similar to using `for`
     // Some(value = "Alice is 30 years old and lives in New York")
     ```
 
-Since 0.4.8 `DirectStyle.scope[F] { ... }` does the same without naming the `runSafe` function: `DirectStyle.runSafe`
-extracts values inside the innermost `scope` of the same `F` (on Scala 3 through a context function, on Scala 2 through
-a macro). Scopes can be nested, with the same or different `F`s, and mixed with `scoped`. `MIO.scope { ... }` is the
-same for `MIO`. Using `runSafe` outside of a matching `scope` is a compile error.
+Since 0.4.8 `DirectStyle.scope[F] { ... }` does the same without naming the `runSafe` function: the
+`DirectStyle.RunSafe[F]` is passed implicitly (on Scala 3 through a context function, on Scala 2 through a macro), and
+`DirectStyle.runSafe` extracts values inside the innermost `scope` of the same `F`. Scopes can be nested, with the same
+or different `F`s, and mixed with `scoped`. `MIO.scope { ... }` is the same for `MIO`. Using `runSafe` outside of a
+matching `scope` is a compile error. Prefer `scope` in new code; `scoped` stays and works as before.
 
-A helper method called inside a `scope` takes the scope as an implicit parameter of type `DirectStyleScope[F]`, instead
-of a `DirectStyle.RunSafe[F]` argument, and uses `runSafe` in its body. For `MIO` that type is `MIO.Scope`.
+A helper method called inside a `scope` takes `(implicit runSafe: DirectStyle.RunSafe[F])` and uses `runSafe` in its
+body. For `MIO` that type is `MIO.Scope`. The same helper also works inside `scoped`, when its parameter is marked
+implicit: `DirectStyle[F].scoped { implicit runSafe => helper(...) }`. `RunSafe` is contravariant in `F`, so the
+`RunSafe[Option]` of a scope also extracts a `Some[A]`.
 
 !!! example "Direct style with `scope`"
 
@@ -426,11 +429,11 @@ of a `DirectStyle.RunSafe[F]` argument, and uses `runSafe` in its body. For `MIO
     //> using dep com.kubuszok::hearth-micro-fp:{{ hearth_version() }}
     //> using dep com.lihaoyi::pprint::{{ libraries.pprint }}
     //> using options -Xsource:3
+    import hearth.fp.DirectStyle
     import hearth.fp.DirectStyle.{runSafe, scope}
-    import hearth.fp.DirectStyleScope
     import hearth.fp.instances.*
 
-    def greeting(name: Option[String])(implicit scope: DirectStyleScope[Option]): String =
+    def greeting(name: Option[String])(implicit rs: DirectStyle.RunSafe[Option]): String =
       s"hello ${runSafe(name)}"
 
     val result: Option[String] = scope[Option] {

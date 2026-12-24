@@ -7,7 +7,7 @@ import hearth.fp.effect.*
 final class DirectStyleScopeSpec extends Suite {
 
   type E[A] = Either[String, A]
-  type OptionScope = DirectStyleScope[Option]
+  type OptionRunSafe = DirectStyle.RunSafe[Option]
 
   final case class Point(x: Int, y: Int)
 
@@ -87,10 +87,10 @@ final class DirectStyleScopeSpec extends Suite {
       } ==> Some(3)
     }
 
-    test("helper methods take the scope implicitly, also from nested scopes and closures") {
-      def sum(a: Option[Int], b: Option[Int])(implicit scope: DirectStyleScope[Option]): Int =
+    test("helper methods take the RunSafe implicitly, also from nested scopes and closures") {
+      def sum(a: Option[Int], b: Option[Int])(implicit rs: DirectStyle.RunSafe[Option]): Int =
         runSafe(a) + runSafe(b)
-      def total[F[_]](values: List[F[Int]])(implicit scope: DirectStyleScope[F]): Int =
+      def total[F[_]](values: List[F[Int]])(implicit rs: DirectStyle.RunSafe[F]): Int =
         values.map(runSafe(_)).sum
 
       scope[Option](sum(Option(1), Option(2))) ==> Some(3)
@@ -103,9 +103,9 @@ final class DirectStyleScopeSpec extends Suite {
       } ==> Some(6)
     }
 
-    test("helper methods take the scope through a type alias or by name") {
-      def viaAlias(o: Option[Int])(implicit scope: OptionScope): Int = runSafe(o)
-      def byName(o: Option[Int])(implicit scope: => DirectStyleScope[Option]): Int = scope.run(o)
+    test("helper methods take the RunSafe through a type alias or by name") {
+      def viaAlias(o: Option[Int])(implicit rs: OptionRunSafe): Int = runSafe(o)
+      def byName(o: Option[Int])(implicit rs: => DirectStyle.RunSafe[Option]): Int = rs(o)
 
       scope[Option](viaAlias(Option(1)) + byName(Option(2))) ==> Some(3)
       scope[Option](viaAlias(None)) ==> None
@@ -122,8 +122,16 @@ final class DirectStyleScopeSpec extends Suite {
     }
 
     test("MIO.Scope is the implicit parameter of MIO helpers") {
-      def sum(a: MIO[Int], b: MIO[Int])(implicit scope: MIO.Scope): Int = runSafe(a) + runSafe(b)
+      def sum(a: MIO[Int], b: MIO[Int])(implicit rs: MIO.Scope): Int = runSafe(a) + runSafe(b)
       MIO.scope(sum(MIO.pure(1), MIO.pure(2))).unsafe.runSync._2 ==> Right(3)
+    }
+
+    test("the same helper works inside scoped with an implicit RunSafe") {
+      def sum(a: Option[Int], b: Option[Int])(implicit rs: DirectStyle.RunSafe[Option]): Int =
+        runSafe(a) + runSafe(b)
+      DirectStyle[Option].scoped(implicit rs => sum(Option(1), Option(2))) ==> Some(3)
+      DirectStyle[Option].scoped(implicit rs => sum(Option(1), None)) ==> None
+      MIO.scoped(implicit rs => runSafe(MIO.pure(1)) + runSafe(MIO.pure(2))).unsafe.runSync._2 ==> Right(3)
     }
 
     test("MIO.scope keeps logs and errors") {
