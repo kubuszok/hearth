@@ -22,6 +22,10 @@ object AnnotationsFixtures {
   private def testParsedAnnotationArgumentLookupImpl[A: Type](name: Expr[String])(using q: Quotes): Expr[Data] =
     new AnnotationsFixtures(q).testParsedAnnotationArgumentLookup[A](name)
 
+  inline def testAnnotationSources[A]: Data = ${ testAnnotationSourcesImpl[A] }
+  private def testAnnotationSourcesImpl[A: Type](using q: Quotes): Expr[Data] =
+    new AnnotationsFixtures(q).testAnnotationSources[A]
+
   inline def testParsedNonConstructorCall: Data = ${ testParsedNonConstructorCallImpl }
   private def testParsedNonConstructorCallImpl(using q: Quotes): Expr[Data] =
     new AnnotationsFixtures(q).testParsedNonConstructorCall

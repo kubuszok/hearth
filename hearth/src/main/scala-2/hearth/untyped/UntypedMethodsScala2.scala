@@ -9,16 +9,53 @@ trait UntypedMethodsScala2 extends UntypedMethods { this: MacroCommonsScala2 =>
 
   import UntypedType.platformSpecific.{isBeingTyped, positionOf, symbolAvailable, symbolName, visibilitySymbol}
 
+  // The annotations written on `symbol` (its signature is completed first, which enters them), without the compiler's
+  // internal ones.
+  private def sourceAnnotations(symbol: Symbol): List[Annotation] = {
+    if (!isBeingTyped(symbol)) symbol.typeSignature: Unit
+    symbol.annotations.filterNot(_.tree.tpe.typeSymbol.fullName.startsWith("scala.annotation.internal."))
+  }
+
   final class UntypedParameter private (val method: UntypedMethod, val symbol: TermSymbol, val index: Int)
       extends UntypedParameterMethods {
 
     override def name: String = symbolName(symbol)
     override def position: Option[Position] = positionOf(symbol)
 
+    // The accessor and the field of a constructor parameter that is a `val` (e.g. a case class field).
+    private lazy val accessorAndField: List[Symbol] =
+      if (!method.symbol.isConstructor) Nil
+      else {
+        val accessors = method.symbol.owner.info.decl(TermName(symbol.name.toString)).alternatives.filter { member =>
+          member.isMethod && member.asMethod.isParamAccessor
+        }
+        accessors.flatMap(accessor => accessor :: List(accessor.asMethod.accessed).filter(_ != NoSymbol))
+      }
+
+    // An annotation whose meta-annotations target the field or the accessor (`@transient`, `@(A @field)`) is moved off
+    // the parameter, while Scala 3 keeps such annotations on the parameter too.
+    private lazy val ownAnnotations: List[Annotation] = {
+      val onParameter = sourceAnnotations(symbol)
+      onParameter ++ accessorAndField.flatMap(sourceAnnotations).filterNot { moved =>
+        onParameter.exists(written => written.tree.tpe =:= moved.tree.tpe && written.tree.pos == moved.tree.pos)
+      }
+    }
     override def annotations: List[UntypedExpr] =
-      symbol.annotations.map(ann => c.untypecheck(ann.tree))
+      ownAnnotations.map(ann => c.untypecheck(ann.tree))
     override def annotationTypes: List[UntypedType] =
-      symbol.annotations.map(_.tree.tpe)
+      ownAnnotations.map(_.tree.tpe)
+
+    private lazy val inheritedFrom: List[Symbol] =
+      if (method.symbol.isConstructor) accessorAndField.filter(_.isMethod).flatMap(_.overrides).distinct
+      else if (method.symbol.isMethod)
+        method.symbol.asMethod.overrides.flatMap { overridden =>
+          overridden.asMethod.paramLists.flatten.lift(index)
+        }
+      else Nil
+    override def inheritedAnnotations: List[UntypedExpr] =
+      inheritedFrom.flatMap(sourceAnnotations).map(ann => c.untypecheck(ann.tree))
+    override def inheritedAnnotationTypes: List[UntypedType] =
+      inheritedFrom.flatMap(sourceAnnotations).map(_.tree.tpe)
 
     override def isByName: Boolean = symbol.isByNameParam
     override def isVararg: Boolean = {
@@ -360,6 +397,12 @@ trait UntypedMethodsScala2 extends UntypedMethods { this: MacroCommonsScala2 =>
       completedAnnotations.map(ann => c.untypecheck(ann.tree))
     override def annotationTypes: List[UntypedType] =
       completedAnnotations.map(_.tree.tpe)
+
+    private lazy val overridden: List[Symbol] = if (symbol.isMethod) symbol.asMethod.overrides else Nil
+    override def inheritedAnnotations: List[UntypedExpr] =
+      overridden.flatMap(sourceAnnotations).map(ann => c.untypecheck(ann.tree))
+    override def inheritedAnnotationTypes: List[UntypedType] =
+      overridden.flatMap(sourceAnnotations).map(_.tree.tpe)
 
     override def isConstructor: Boolean = symbol.isConstructor
 

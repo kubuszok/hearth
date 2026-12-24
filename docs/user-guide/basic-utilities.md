@@ -3445,6 +3445,27 @@ val result: MIO[Either[String, Expr_??]] = method.foldF[MIO](
 `annotationsOfType[Ann]`/`hasAnnotationOfType[Ann]` filter them by type (with `<:<`, so a base type selects a whole
 annotation hierarchy).
 
+Since 0.4.8, on both Scala versions:
+
+- the annotations come in declaration order (`@First @Second` gives `First, Second`; Scala 3 used to give them reversed),
+  without the compiler's own `scala.annotation.internal.*` annotations (Scala 3 adds e.g. `SourceFile` to top-level
+  classes and `Child` to sealed ones);
+- the `annotations` of a constructor parameter that is a `val` (e.g. a case class field) include the ones the compiler
+  moves to its underlying field or accessor because of their meta-annotations: `@transient` (meta-annotated `@field`),
+  `@(MyAnnotation @field)`, `@(MyAnnotation @getter)`;
+- `Method.inheritedAnnotations` and `Parameter.inheritedAnnotations` give the annotations of the members they override,
+  nearest first: the methods a method overrides (or implements), the parameter at the same position of those methods,
+  and for a constructor parameter the members its field overrides. They are not included in `annotations`, so that a
+  library decides whether they apply:
+
+```scala
+trait Animal { @description("The name") def name: String }
+final case class Dog(name: String) extends Animal
+// for Dog's primary constructor parameter `name`:
+param.annotations          // Nil
+param.inheritedAnnotations // List(@description("The name"))
+```
+
 `Annotations.parse(annotation)` (since 0.4.7) turns an annotation into its exact type and the arguments of **every**
 parameter of the constructor it calls, keyed by the parameter names, in declaration order. A parameter left to its
 default is still there: it has no written value, but it has its default. So the code reading an annotation does not

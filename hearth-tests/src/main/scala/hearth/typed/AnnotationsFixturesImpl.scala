@@ -97,4 +97,32 @@ trait AnnotationsFixturesImpl { this: MacroCommons =>
       }
     }*))
   }
+
+  /** Annotations of `A`, of its primary constructor's parameters, and of its methods `method`, `name` and `describe`.
+    */
+  def testAnnotationSources[A: Type]: Expr[Data] = {
+    val methodNames = List("method", "name", "describe")
+    def names(annotations: List[Expr_??]): Data = Data.list(annotations.map(a => Data(a.Underlying.shortName))*)
+    def parameters(method: Method): Data = Data.map(method.totalParameters.flatten.map { case (name, parameter) =>
+      name -> Data.map(
+        "annotations" -> names(parameter.annotations),
+        "inheritedAnnotations" -> names(parameter.inheritedAnnotations)
+      )
+    }*)
+    Expr(
+      Data.map(
+        "type" -> names(Type.annotations[A]),
+        "constructor" -> Type[A].primaryConstructor.fold(Data("<none>"))(parameters),
+        "methods" -> Data.map(methodNames.flatMap { methodName =>
+          Type[A].methods.find(_.name == methodName).map { method =>
+            methodName -> Data.map(
+              "annotations" -> names(method.annotations),
+              "inheritedAnnotations" -> names(method.inheritedAnnotations),
+              "parameters" -> parameters(method)
+            )
+          }
+        }*)
+      )
+    )
+  }
 }

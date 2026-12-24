@@ -104,6 +104,20 @@ trait UntypedMethods { this: MacroCommons =>
       */
     def annotationTypes: List[UntypedType]
 
+    /** The annotations of the parameters this one overrides: the parameter at the same position of every method that
+      * this parameter's method overrides, or - for a constructor parameter - the members that its field overrides
+      * (`case class Dog(name: String) extends Animal` gets the annotations of `Animal`'s `def name`). Nearest first.
+      *
+      * @since 0.4.8
+      */
+    def inheritedAnnotations: List[UntypedExpr] = Nil
+
+    /** The types of [[inheritedAnnotations]], as [[annotationTypes]] are of [[annotations]].
+      *
+      * @since 0.4.8
+      */
+    def inheritedAnnotationTypes: List[UntypedType] = Nil
+
     def isByName: Boolean
     def isVararg: Boolean
     def isImplicit: Boolean
@@ -389,6 +403,18 @@ trait UntypedMethods { this: MacroCommons =>
       * @since 0.4.0
       */
     def annotationTypes: List[UntypedType]
+
+    /** The annotations of the methods this one overrides (or implements), nearest first.
+      *
+      * @since 0.4.8
+      */
+    def inheritedAnnotations: List[UntypedExpr] = Nil
+
+    /** The types of [[inheritedAnnotations]], as [[annotationTypes]] are of [[annotations]].
+      *
+      * @since 0.4.8
+      */
+    def inheritedAnnotationTypes: List[UntypedType] = Nil
 
     def isConstructor: Boolean
 

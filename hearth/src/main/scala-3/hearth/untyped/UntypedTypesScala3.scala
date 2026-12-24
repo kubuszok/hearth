@@ -322,6 +322,14 @@ trait UntypedTypesScala3 extends UntypedTypes { this: MacroCommonsScala3 =>
         bases.filterNot(ancestorsOfBases.contains).reverse.map(tpe.baseType)
       }
 
+      /** The annotations written on `symbol`, in declaration order.
+        *
+        * The compiler keeps them in the reverse order (each one is prepended when it is entered), and adds annotations
+        * of its own (`scala.annotation.internal.SourceFile` on top-level classes, `Child` on sealed ones, ...).
+        */
+      def sourceAnnotations(symbol: Symbol): List[Term] =
+        symbol.annotations.reverse.filterNot(_.tpe.typeSymbol.fullName.startsWith("scala.annotation.internal."))
+
       /** Makes an annotation tree obtained from `Symbol.annotations` spliceable into macro output.
         *
         * On Scala 3, annotation trees carry no source spans, so splicing them into the macro result is rejected by
@@ -333,6 +341,15 @@ trait UntypedTypesScala3 extends UntypedTypes { this: MacroCommonsScala3 =>
         *
         * Tree shapes that cannot appear in (or are irrelevant for) annotation constructor calls are returned as-is.
         */
+      // The type of `@(A @field)` is `A @field`: its meta-annotations only tell the compiler where to put it.
+      def annotationType(annotation: Term): TypeRepr = {
+        def withoutMetaAnnotations(tpe: TypeRepr): TypeRepr = tpe match {
+          case AnnotatedType(underlying, _) => withoutMetaAnnotations(underlying)
+          case other                        => other
+        }
+        withoutMetaAnnotations(annotation.tpe)
+      }
+
       def repositionAnnotation(annotation: Term): Term = {
         def rebuild(term: Term): Term = term match {
           case Apply(fun, args)      => Apply(rebuild(fun), args.map(rebuild))
@@ -1726,9 +1743,9 @@ trait UntypedTypesScala3 extends UntypedTypes { this: MacroCommonsScala3 =>
     }
 
     override def annotations(untyped: UntypedType): List[UntypedExpr] =
-      annotatedSymbol(untyped).annotations.map(repositionAnnotation)
+      sourceAnnotations(annotatedSymbol(untyped)).map(repositionAnnotation)
     override def annotationTypes(untyped: UntypedType): List[UntypedType] =
-      annotatedSymbol(untyped).annotations.map(_.tpe)
+      sourceAnnotations(annotatedSymbol(untyped)).map(annotationType)
     private def annotatedSymbol(untyped: UntypedType): Symbol =
       enumCaseValSymbol(untyped).getOrElse(untyped.typeSymbol)
 
