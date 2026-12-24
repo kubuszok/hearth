@@ -200,6 +200,42 @@ trait UserCtorFixturesImpl { this: MacroCommons =>
       case None => Expr(none)
     }
 
+  def testUserCtorsOnDecomposedConstructors: Expr[Data] = {
+    implicit val Long: Type[Long] = Type.of[Long]
+    implicit val Char: Type[Char] = Type.of[Char]
+    // `decompose1`/`decompose2` and `UntypedType.typeConstructor` return the bare class, not a type lambda.
+    implicit val VectorOfBoolean: Type[Vector[Boolean]] = Type.of[Vector[Boolean]]
+    implicit val EitherOfDoubleShort: Type[Either[Double, Short]] = Type.of[Either[Double, Short]]
+    val decomposed1 = Type.decompose1[Vector[Boolean]].map(_._1)
+    val decomposed2 = Type.decompose2[Either[Double, Short]].map(_._1)
+    val higherKinded = Type.CtorK1.fromUntyped[HigherKinded1](
+      UntypedType.typeConstructor(UntypedType.fromTyped(Type.of[HigherKinded1[Option]]))
+    )
+    Expr(
+      Data.map(
+        "decompose1 as an argument" -> decomposed1.fold(none) { f =>
+          implicit val F: Type.Ctor1[AnyK1] = f
+          printed(CtorK2.of[Alg].apply[AnyK1, Long].as_??)
+        },
+        "decompose1 in applyArguments" -> decomposed1.fold(none) { f =>
+          printed(
+            Type.Ctor
+              .applyArguments[Any](CtorK2Rev.of[Res])(UntypedType.fromTyped[Char], f.asUntyped)
+              .as_??
+          )
+        },
+        "decompose2 as an argument" -> decomposed2.fold(none) { g =>
+          implicit val G: Type.Ctor2[AnyK2] = g
+          printed(CtorOverBinary.of[OverBinary].apply[AnyK2].as_??)
+        },
+        "higher-kinded type constructor as an argument" -> {
+          implicit val G: Type.CtorK1[HigherKinded1] = higherKinded
+          printed(CtorOverK1.of[OverK1].apply[HigherKinded1].as_??)
+        }
+      )
+    )
+  }
+
   def testUserCtorsMisused: Expr[Data] = {
     def message(thunk: => Any): Data =
       try { hearth.fp.ignore(thunk); Data("<no error>") }

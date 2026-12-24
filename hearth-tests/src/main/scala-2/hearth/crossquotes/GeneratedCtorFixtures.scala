@@ -18,6 +18,8 @@ final private class GeneratedCtorFixtures(val c: blackbox.Context)
 
   def testUserCtorsMisusedImpl: c.Expr[Data] = testUserCtorsMisused
 
+  def testUserCtorsOnDecomposedConstructorsImpl: c.Expr[Data] = testUserCtorsOnDecomposedConstructors
+
   def testUserCtorOnTypeImpl[A: c.WeakTypeTag, Sub: c.WeakTypeTag]: c.Expr[Data] = testUserCtorOnType[A, Sub]
 
   def testUserCtorsBoundsImpl: c.Expr[Data] = testUserCtorsBounds
@@ -32,6 +34,9 @@ object GeneratedCtorFixtures {
   def testUserCtorsComposed: Data = macro GeneratedCtorFixtures.testUserCtorsComposedImpl
 
   def testUserCtorsMisused: Data = macro GeneratedCtorFixtures.testUserCtorsMisusedImpl
+
+  def testUserCtorsOnDecomposedConstructors: Data =
+    macro GeneratedCtorFixtures.testUserCtorsOnDecomposedConstructorsImpl
 
   def testUserCtorOnType[A, Sub]: Data = macro GeneratedCtorFixtures.testUserCtorOnTypeImpl[A, Sub]
 
