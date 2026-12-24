@@ -3765,7 +3765,7 @@ final class MethodsSpec extends MacroSuite {
         testCheapMemberListingsAgree[String] <==> agree
         testCheapMemberListingsAgree[List[Int]] <==> agree
         testCheapMemberListingsAgree[Option[Long]] <==> agree
-        testCheapMemberListingsAgree[java.util.ArrayList[String]] <==> agree
+        testCheapMemberListingsAgree[scala.collection.mutable.ArrayBuffer[String]] <==> agree
         testCheapMemberListingsAgree[Int] <==> agree
       }
 
