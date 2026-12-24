@@ -16,6 +16,8 @@ final private class UserCtorFixtures(val c: blackbox.Context) extends MacroCommo
 
   def testUserCtorsMisusedImpl: c.Expr[Data] = testUserCtorsMisused
 
+  def testUserCtorOnTypeImpl[A: c.WeakTypeTag, Sub: c.WeakTypeTag]: c.Expr[Data] = testUserCtorOnType[A, Sub]
+
   def testUserCtorsBoundsImpl: c.Expr[Data] = testUserCtorsBounds
 }
 
@@ -28,6 +30,8 @@ object UserCtorFixtures {
   def testUserCtorsComposed: Data = macro UserCtorFixtures.testUserCtorsComposedImpl
 
   def testUserCtorsMisused: Data = macro UserCtorFixtures.testUserCtorsMisusedImpl
+
+  def testUserCtorOnType[A, Sub]: Data = macro UserCtorFixtures.testUserCtorOnTypeImpl[A, Sub]
 
   def testUserCtorsBounds: Data = macro UserCtorFixtures.testUserCtorsBoundsImpl
 }

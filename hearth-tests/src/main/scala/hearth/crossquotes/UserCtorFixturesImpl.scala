@@ -234,5 +234,21 @@ trait UserCtorFixturesImpl { this: MacroCommons =>
     )
   }
 
+  def testUserCtorOnType[A: Type, Sub: Type]: Expr[Data] = {
+    implicit val String: Type[String] = Type.of[String]
+    val ctor = CtorK2.fromUntyped[AnyAlgLabel](UntypedType.typeConstructor(UntypedType.fromTyped[A]))
+    def unapplied[X: Type]: Data = ctor.unapply(Type[X]) match {
+      case Some((f, a)) => Data.map("F" -> printedCtor1(f), "A" -> printed(a))
+      case None         => none
+    }
+    Expr(
+      Data.map(
+        "unapply" -> unapplied[A],
+        "unapply of a subtype" -> unapplied[Sub],
+        "apply" -> printed(ctor.apply[List, String].as_??)
+      )
+    )
+  }
+
   private def printedOrNone(tpe: Option[??]): Data = tpe.fold(none)(printed)
 }
