@@ -308,8 +308,8 @@ val mimaSettings = Seq(
     val previousVersions = moduleName.value match {
       case "hearth-better-printers" | "hearth-cross-quotes" | "hearth-micro-fp" | "hearth" | "hearth-munit" =>
         Set(mimaPreviousVersion)
-      case "hearth-build" | "hearth-tests" | "hearth-tests-without-scala-reflect" | "hearth-sandwich-examples-213" | "hearth-sandwich-examples-3" |
-          "hearth-sandwich-tests" | "debug-hearth-better-printers" | "debug-hearth" =>
+      case "hearth-build" | "hearth-tests" | "hearth-tests-without-scala-reflect" | "hearth-sandwich-examples-213" |
+          "hearth-sandwich-examples-3" | "hearth-sandwich-tests" | "debug-hearth-better-printers" | "debug-hearth" =>
         Set()
       case name => sys.error(s"All modules should be explicitly checked or ignored for MiMa, missing: $name")
     }
@@ -323,8 +323,8 @@ val mimaSettings = Seq(
     moduleName.value match {
       case "hearth-better-printers" | "hearth-cross-quotes" | "hearth-micro-fp" | "hearth" | "hearth-munit" =>
         true
-      case "hearth-build" | "hearth-tests" | "hearth-tests-without-scala-reflect" | "hearth-sandwich-examples-213" | "hearth-sandwich-examples-3" |
-          "hearth-sandwich-tests" | "debug-hearth-better-printers" | "debug-hearth" =>
+      case "hearth-build" | "hearth-tests" | "hearth-tests-without-scala-reflect" | "hearth-sandwich-examples-213" |
+          "hearth-sandwich-examples-3" | "hearth-sandwich-tests" | "debug-hearth-better-printers" | "debug-hearth" =>
         false
       case name => sys.error(s"All modules should be explicitly checked or ignored for MiMa, missing: $name")
     }
@@ -1034,11 +1034,14 @@ lazy val hearthTestsWithoutScalaReflect = projectMatrix
     allowUnsafeScalaLibUpgrade := true,
     // no test here declares parameters, so every reported one comes from a macro expansion
     Test / scalacOptions ++= Seq("-Wunused:params", "-Wconf:cat=unused-params:e"),
-    Test / compile := (Test / compile).dependsOn(Def.task {
-      val withScalaReflect = (Test / dependencyClasspath).value.map(_.data.getName).filter(_.startsWith("scala-reflect"))
-      if (withScalaReflect.nonEmpty)
-        sys.error(s"scala-reflect must not be on the test classpath, found: ${withScalaReflect.mkString(", ")}")
-    }).value
+    Test / compile := (Test / compile)
+      .dependsOn(Def.task {
+        val withScalaReflect =
+          (Test / dependencyClasspath).value.map(_.data.getName).filter(_.startsWith("scala-reflect"))
+        if (withScalaReflect.nonEmpty)
+          sys.error(s"scala-reflect must not be on the test classpath, found: ${withScalaReflect.mkString(", ")}")
+      })
+      .value
   )
   .dependsOn(hearthTests % s"$Compile->$Compile")
 
