@@ -1,0 +1,19 @@
+package hearth
+package examples
+package userctors
+
+/** Kinds that Hearth has no built-in `Type.CtorN` for, used to test user-defined type constructors. */
+trait Alg[F[_], A] // F[_[_], _]
+trait Res[A, F[_]] // F[_, _[_]]
+trait BiAlg[F[_], G[_]] // F[_[_], _[_]]
+trait OverBinary[F[_, _]] // F[_[_, _]]
+trait OverK1[F[_[_]]] // F[_[_[_]]]
+trait Variant[F[+_], -A] // variance of both parameters
+
+class AlgOfOptionInt extends Alg[Option, Int]
+
+object Aliases {
+  // F[_, _[_]], so it is a constructor of a different kind than Alg
+  type Flip[A, F[_]] = Alg[F, A]
+  type Ignoring[F[_], A] = Int
+}

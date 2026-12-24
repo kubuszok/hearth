@@ -34,6 +34,10 @@ creates the engine:
 - `setA`, `setB`, ... keep `apply`/`unapply` of the constructor they fix, and build their `asUntyped` with
   `CrossQuotes.typeConstructorWithFixedArgument`.
 
+All of them extend `Type.Ctor` (the common supertype that Cross-Quotes recognise evidences by, with the constructor as
+the last type argument), and users define constructors of other kinds on the same engine through `Type.Ctor`'s
+companion - see [User-defined type constructors](user-defined-type-constructors.md).
+
 Code generators in `project/`:
 
 | Generator                            | Output                                   | Purpose                                                                             |
