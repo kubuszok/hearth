@@ -1013,6 +1013,19 @@ final class DestructuredExprsSpec extends MacroSuite {
         testReceiverChain((h: examples.parsed_exprs.AnimalHolder) => h.animal.when[examples.parsed_exprs.Dog].name) <==>
           Data.list(Data("animal"), Data("when"), Data("name"))
       }
+
+      test("sees through implicit conversions that the imported object inherits from a trait") {
+        import examples.parsed_exprs.inherited_dsl.*
+        testReceiverChain((h: examples.parsed_exprs.AnimalHolder) =>
+          h.animal.subtype[examples.parsed_exprs.Dog].name
+        ) <==>
+          Data.list(Data("animal"), Data("subtype"), Data("name"))
+        testReceiverChain((c: examples.parsed_exprs.Container) => c.items.eachOne.length) <==> Data.list(
+          Data("items"),
+          Data("eachOne"),
+          Data("length")
+        )
+      }
     }
   }
 }

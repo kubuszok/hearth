@@ -44,6 +44,13 @@ object conversions {
 object functions {
   def twice(i: Int): Int = i * 2
 }
+
+trait ConversionSyntax {
+  import scala.language.implicitConversions
+  implicit def toWrapped(i: Int): Wrapped = new Wrapped(i)
+  def thrice(i: Int): Int = i * 3
+}
+object inheritedConversions extends ConversionSyntax
 trait VarargFactory {
   def inheritedOf[A](elems: A*): Int = elems.size
 }

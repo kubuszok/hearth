@@ -356,6 +356,26 @@ final class DestructuredExprsEdgeCasesSpec extends MacroSuite {
           "receiver" -> Data.map("node" -> Data("Singleton"), "plainPrint" -> Data("functions"))
         )
       }
+
+      test("sees through an implicit conversion that the imported object inherits from a trait") {
+        import inheritedConversions.*
+        testReceiver((i: Int) => i.doubled) <==> Data.map(
+          "method" -> Data("doubled"),
+          "receiver" -> Data.map("node" -> Data("ParamRef"), "plainPrint" -> Data("i"))
+        )
+      }
+
+      test("is empty for a method that the imported object inherits from a trait") {
+        import inheritedConversions.thrice
+        testReceiver((i: Int) => thrice(i)) <==> Data.map("method" -> Data("thrice"), "receiver" -> Data("<none>"))
+      }
+
+      test("is the module of an inherited method called through its module") {
+        testReceiver((i: Int) => inheritedConversions.thrice(i)) <==> Data.map(
+          "method" -> Data("thrice"),
+          "receiver" -> Data.map("node" -> Data("Singleton"), "plainPrint" -> Data("inheritedConversions"))
+        )
+      }
     }
 
     group("binding identity") {
