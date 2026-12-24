@@ -5,31 +5,27 @@ import hearth.data.Data
 
 import scala.quoted.*
 
-final private class UserCtorFixtures(q: Quotes) extends MacroCommonsScala3(using q), UserCtorFixturesImpl
+final private class GeneratedCtorFixtures(q: Quotes) extends MacroCommonsScala3(using q), GeneratedCtorFixturesImpl
 
-object UserCtorFixtures {
+object GeneratedCtorFixtures {
 
   inline def testUserCtorsOfEveryKind: Data = ${ testUserCtorsOfEveryKindImpl }
   private def testUserCtorsOfEveryKindImpl(using q: Quotes): Expr[Data] =
-    new UserCtorFixtures(q).testUserCtorsOfEveryKind
+    new GeneratedCtorFixtures(q).testUserCtorsOfEveryKind
 
   inline def testUserCtorsOfAliasesAndVariance: Data = ${ testUserCtorsOfAliasesAndVarianceImpl }
   private def testUserCtorsOfAliasesAndVarianceImpl(using q: Quotes): Expr[Data] =
-    new UserCtorFixtures(q).testUserCtorsOfAliasesAndVariance
+    new GeneratedCtorFixtures(q).testUserCtorsOfAliasesAndVariance
 
   inline def testUserCtorsComposed: Data = ${ testUserCtorsComposedImpl }
   private def testUserCtorsComposedImpl(using q: Quotes): Expr[Data] =
-    new UserCtorFixtures(q).testUserCtorsComposed
+    new GeneratedCtorFixtures(q).testUserCtorsComposed
 
   inline def testUserCtorsMisused: Data = ${ testUserCtorsMisusedImpl }
   private def testUserCtorsMisusedImpl(using q: Quotes): Expr[Data] =
-    new UserCtorFixtures(q).testUserCtorsMisused
+    new GeneratedCtorFixtures(q).testUserCtorsMisused
 
   inline def testUserCtorsBounds: Data = ${ testUserCtorsBoundsImpl }
   private def testUserCtorsBoundsImpl(using q: Quotes): Expr[Data] =
-    new UserCtorFixtures(q).testUserCtorsBounds
-
-  inline def testUserCtorsInQuotes: Data = ${ testUserCtorsInQuotesImpl }
-  private def testUserCtorsInQuotesImpl(using q: Quotes): Expr[Data] =
-    new UserCtorFixtures(q).testUserCtorsInQuotes
+    new GeneratedCtorFixtures(q).testUserCtorsBounds
 }

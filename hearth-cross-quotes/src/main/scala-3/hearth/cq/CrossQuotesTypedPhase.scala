@@ -45,8 +45,12 @@ import scala.jdk.OptionConverters.*
   * `scala.quoted.Type` givens are found by a real implicit search instead of being guessed from the syntax. The
   * compiler's own Staging phase checks the levels and heals the types afterwards, as for hand-written quotes.
   */
-final class CrossQuotesTypedPhase(loggingEnabled: (Option[JFile], Int, Int) => Boolean) extends PluginPhase {
-  override def phaseName: String = "hearth:cross-quotes-typed"
+final class CrossQuotesTypedPhase(loggingEnabled: (Option[JFile], Int, Int) => Boolean, evidencesOnly: Boolean = false)
+    extends PluginPhase {
+  // With `typed=false` the quotes are rewritten before the typer, and this phase only materializes `Type.Ctor.Of`,
+  // which that rewriting cannot do without types.
+  override def phaseName: String =
+    if evidencesOnly then "hearth:cross-quotes-evidences" else "hearth:cross-quotes-typed"
 
   // Before posttyper, so that Pickler (TASTy) and Staging see real quotes.
   override def runsAfter: Set[String] = Set("typer")
@@ -58,7 +62,7 @@ final class CrossQuotesTypedPhase(loggingEnabled: (Option[JFile], Int, Int) => B
   override def transformUnit(tree: Tree)(using Context): Tree =
     CrossQuotesStubs.resolve match {
       case Some(stubs) =>
-        val rewriter = new CrossQuotesTypedTreeMap(this, stubs, loggingEnabled)
+        val rewriter = new CrossQuotesTypedTreeMap(this, stubs, loggingEnabled, evidencesOnly)
         val result = rewriter.transform(tree)
         if rewriter.rewrittenAny then ctx.compilationUnit.needsStaging = true
         result
@@ -161,7 +165,8 @@ private object CrossQuotesStubs {
 final private class CrossQuotesTypedTreeMap(
     phase: Phase,
     stubs: CrossQuotesStubs,
-    loggingEnabled: (Option[JFile], Int, Int) => Boolean
+    loggingEnabled: (Option[JFile], Int, Int) => Boolean,
+    evidencesOnly: Boolean
 ) extends TreeMapWithImplicits {
 
   var rewrittenAny: Boolean = false
@@ -196,7 +201,23 @@ final private class CrossQuotesTypedTreeMap(
   extension (sym: Symbol) private def isConstructorLabel(using Context): Boolean =
     sym.isClass && sym.isOwnedByMacroCommons && (sym.name == typeName("AnyK1") || sym.name == typeName("AnyK2"))
 
-  override def transform(tree: Tree)(using Context): Tree = tree match {
+  override def transform(tree: Tree)(using Context): Tree =
+    if evidencesOnly then transformEvidencesOnly(tree) else transformAll(tree)
+
+  // The quotes that the untyped rewriting makes are level-checked by the typer, before this phase, so only
+  // `Type.Ctor.Of` (which needs the types) is left for it.
+  private def transformEvidencesOnly(tree: Tree)(using Context): Tree = tree match {
+    case TypeApply(fn, List(tpt)) if stubs.ctorEvidenceOf.exists && fn.symbol == stubs.ctorEvidenceOf =>
+      logged(tree, "Type.Ctor.Of")(rewriteCtorEvidenceOf(tree, fn, tpt.tpe))
+    case definition: ValOrDefDef if definition.symbol.isOneOf(GivenOrImplicit) =>
+      val saved = definedImplicits
+      definedImplicits = saved + definition.symbol
+      try super.transform(definition)
+      finally definedImplicits = saved
+    case _ => super.transform(tree)
+  }
+
+  private def transformAll(tree: Tree)(using Context): Tree = tree match {
     case Apply(TypeApply(fn, _), List(body)) if fn.symbol == stubs.exprQuote =>
       logged(tree, "Expr.quote")(rewriteQuote(tree, fn, body))
     case Apply(TypeApply(fn, List(tpt)), List(expr)) if fn.symbol == stubs.exprSplice =>
