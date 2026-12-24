@@ -327,14 +327,14 @@ final class DestructuredExprsSpec extends MacroSuite {
         testNodeSummaries((a: Int) => (a, "x")) <==> Data.list(
           Data.map(
             "node" -> Data("Lambda"),
-            "plainPrint" -> Data("(a: scala.Int) => applyTuple2[scala.Int, java.lang.String](a, \"x\")"),
+            "plainPrint" -> Data("(a: scala.Int) => Tuple2.apply[scala.Int, java.lang.String](a, \"x\")"),
             "type" -> Data("scala.Function1[scala.Int, scala.Tuple2[scala.Int, java.lang.String]]"),
             "rebuiltConforms" -> Data(true),
             "line" -> Data(0)
           ),
           Data.map(
             "node" -> Data("MethodCall"),
-            "plainPrint" -> Data("applyTuple2[scala.Int, java.lang.String](a, \"x\")"),
+            "plainPrint" -> Data("Tuple2.apply[scala.Int, java.lang.String](a, \"x\")"),
             "type" -> Data("scala.Tuple2[scala.Int, java.lang.String]"),
             "rebuiltConforms" -> Data(true),
             "line" -> Data(0)
@@ -372,7 +372,7 @@ final class DestructuredExprsSpec extends MacroSuite {
           ),
           "body" -> Data.map(
             "nodeType" -> Data("MethodCall"),
-            "plainPrint" -> Data("applyTuple2[java.lang.String, scala.Int](b, a)"),
+            "plainPrint" -> Data("Tuple2.apply[java.lang.String, scala.Int](b, a)"),
             "methodName" -> Data("apply"),
             "appliedCount" -> Data(3)
           )
@@ -548,7 +548,7 @@ final class DestructuredExprsSpec extends MacroSuite {
           ),
           "body" -> Data.map(
             "nodeType" -> Data("MethodCall"),
-            "plainPrint" -> Data("namep"),
+            "plainPrint" -> Data("p.name"),
             "methodName" -> Data("name"),
             "appliedCount" -> Data(1)
           )
@@ -894,10 +894,10 @@ final class DestructuredExprsSpec extends MacroSuite {
         }
         result <==> Data.list(
           Data(
-            "{ import collectionscala.{mutable => m}; var counter = 0; lazy val cached = counter; def helper; <non-destructurable: counter = helper>; counter }"
+            "{ import scala.collection.{mutable => m}; var counter = 0; lazy val cached = counter; def helper; <non-destructurable: counter = helper>; counter }"
           ),
-          Data("import collectionscala.{mutable => m}"),
-          Data("collectionscala"),
+          Data("import scala.collection.{mutable => m}"),
+          Data("scala.collection"),
           Data("scala"),
           Data("var counter = 0"),
           Data("0"),
@@ -928,7 +928,7 @@ final class DestructuredExprsSpec extends MacroSuite {
           value
         }
         result <==> Data.list(
-          statement("import collectionscala.{mutable => m, immutable => _, Seq}"),
+          statement("import scala.collection.{mutable => m, immutable => _, Seq}"),
           statement("val value = 1"),
           statement("def helper"),
           statement("class Local"),

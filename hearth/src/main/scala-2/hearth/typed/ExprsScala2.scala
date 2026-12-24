@@ -4409,16 +4409,41 @@ trait ExprsScala2 extends Exprs { this: MacroCommonsScala2 =>
       case ident: Ident if dstrIsLocalValue(ident.symbol) => referenced.getOrElseUpdate(ident.symbol, ident)
       case _                                              => ()
     }
-    referenced.iterator.collect {
+    val external = referenced.iterator.collect {
       case (sym, ident) if !defined(sym) =>
         val tpe = if (ident.tpe != null && ident.tpe != NoType) ident.tpe.widen else sym.typeSignature
         val position = sym.pos match {
           case NoPosition => None
           case pos        => Some(pos)
         }
-        sym -> (dstrLocalBinding(sym, tpe, position, isExternal = true): DestructuredExpr.Binding)
+        sym -> dstrLocalBinding(sym, tpe, position, isExternal = true)
     }.toMap
+    val bindings = external.map { case (sym, binding) => sym -> (binding: DestructuredExpr.Binding) }
+    external.foreach { case (sym, binding) =>
+      binding.parseRhs = () =>
+        dstrEnclosingValRhs(sym).map { rhs =>
+          dstrImpl(rhs, dstrExternalBindings(rhs) ++ bindings)
+        }
+    }
+    bindings
   }
+
+  // `c.enclosingMethod` is deprecated but is the only way on Scala 2 to reach the definitions of the enclosing method.
+  // It holds the trees as they were before typing: the typed statements of a block are not put back into it, so the
+  // right-hand side has to be typed again, where the macro is expanded (the vals defined before it are in scope).
+  @scala.annotation.nowarn("cat=deprecation")
+  private def dstrEnclosingValRhs(sym: Symbol): Option[Tree] = scala.util
+    .Try {
+      c.enclosingMethod.collect {
+        case vd: ValDef if vd.symbol == sym && !vd.rhs.isEmpty => vd.rhs
+      }.headOption
+    }
+    .toOption
+    .flatten
+    .flatMap { rhs =>
+      if (rhs.tpe != null) Some(rhs)
+      else scala.util.Try(c.typecheck(rhs.duplicate, silent = true)).toOption.filter(_.nonEmpty)
+    }
 
   private def dstrUnitTpe: ?? = UntypedType.as_??(definitions.UnitTpe)
 

@@ -477,6 +477,50 @@ final class DestructuredExprsEdgeCasesSpec extends MacroSuite {
       }
     }
 
+    group("LocalBinding.rhs") {
+      import DestructuredExprsFixtures.testBindingRhs
+
+      test("is the right-hand side of a val defined in the expression") {
+        testBindingRhs {
+          val street = Street("Main")
+          street.name
+        } <==> Data.map(
+          "street" -> Data.map("node" -> Data("MethodCall"), "plainPrint" -> Data("Street.apply(\"Main\")"))
+        )
+      }
+
+      test("is the right-hand side of a local val of the method enclosing the macro call") {
+        def enclosing(): Data = {
+          val home = Home(Street("Main"))
+          // Scala 2 reports a val passed only to a macro as unused
+          val rhs = testBindingRhs(home.street)
+          val _ = home
+          rhs
+        }
+        enclosing() <==> Data.map(
+          "home" -> Data.map("node" -> Data("MethodCall"), "plainPrint" -> Data("Home.apply(Street.apply(\"Main\"))"))
+        )
+      }
+
+      test("sees local vals of the enclosing method that its right-hand side refers to") {
+        def enclosing(): Data = {
+          val street = Street("Main")
+          val home = Home(street)
+          val rhs = testBindingRhs(home.street)
+          val _ = home
+          rhs
+        }
+        enclosing() <==> Data.map(
+          "home" -> Data.map("node" -> Data("MethodCall"), "plainPrint" -> Data("Home.apply(street)"))
+        )
+      }
+
+      test("is empty for a parameter of the method enclosing the macro call") {
+        def enclosing(home: Home): Data = testBindingRhs(home.street)
+        enclosing(Home(Street("Main"))) <==> Data.map("home" -> Data("<none>"))
+      }
+    }
+
     group("findReferences") {
       import DestructuredExprsFixtures.testReferenceOrder
 
@@ -523,11 +567,11 @@ final class DestructuredExprsEdgeCasesSpec extends MacroSuite {
         testNodeSummaries((r: Resident) => r.home.street) <==> Data.list(
           summary(
             "Lambda",
-            "(r: hearth.examples.destructurededge.Resident) => streethomer",
+            "(r: hearth.examples.destructurededge.Resident) => r.home.street",
             "scala.Function1[hearth.examples.destructurededge.Resident, hearth.examples.destructurededge.Street]"
           ),
-          summary("MethodCall", "streethomer", "hearth.examples.destructurededge.Street"),
-          summary("MethodCall", "homer", "hearth.examples.destructurededge.Home"),
+          summary("MethodCall", "r.home.street", "hearth.examples.destructurededge.Street"),
+          summary("MethodCall", "r.home", "hearth.examples.destructurededge.Home"),
           summary("ParamRef", "r", "hearth.examples.destructurededge.Resident")
         )
       }
@@ -540,10 +584,24 @@ final class DestructuredExprsEdgeCasesSpec extends MacroSuite {
             2
           )
         } <==> Data.list(
-          summary("Block", "{ val h = <init>(); monomorphicOfh(1, 2) }", "scala.Int"),
-          summary("ValDefinition", "val h = <init>()", "scala.Unit", line = 1),
-          summary("MethodCall", "<init>()", "hearth.examples.destructurededge.VarargHolder", line = 1),
-          summary("MethodCall", "monomorphicOfh(1, 2)", "scala.Int", line = 2),
+          summary(
+            "Block",
+            "{ val h = new hearth.examples.destructurededge.VarargHolder(); h.monomorphicOf(1, 2) }",
+            "scala.Int"
+          ),
+          summary(
+            "ValDefinition",
+            "val h = new hearth.examples.destructurededge.VarargHolder()",
+            "scala.Unit",
+            line = 1
+          ),
+          summary(
+            "MethodCall",
+            "new hearth.examples.destructurededge.VarargHolder()",
+            "hearth.examples.destructurededge.VarargHolder",
+            line = 1
+          ),
+          summary("MethodCall", "h.monomorphicOf(1, 2)", "scala.Int", line = 2),
           summary("LocalReference", "h", "hearth.examples.destructurededge.VarargHolder", line = 2),
           summary("Varargs", "1, 2", "scala.collection.immutable.Seq[scala.Int]", line = 3),
           summary("Literal", "1", "scala.Int", line = 3),
@@ -640,7 +698,7 @@ final class DestructuredExprsEdgeCasesSpec extends MacroSuite {
 
       test("a method call with arguments is not a field step") {
         testParseFieldPath((s: Street) => s.name.substring(1)) <==> Data.map(
-          "error" -> Data("Expected a field access (method with only an instance), got substringnames(1)")
+          "error" -> Data("Expected a field access (method with only an instance), got s.name.substring(1)")
         )
       }
 
@@ -696,7 +754,7 @@ final class DestructuredExprsEdgeCasesSpec extends MacroSuite {
           ),
           "body" -> Data.map(
             "nodeType" -> Data("MethodCall"),
-            "plainPrint" -> Data("+lengthb()(a)"),
+            "plainPrint" -> Data("b.length().+(a)"),
             "methodName" -> Data("+"),
             "appliedCount" -> Data(2)
           )
@@ -719,7 +777,7 @@ final class DestructuredExprsEdgeCasesSpec extends MacroSuite {
         }
         result <==> Data.list(
           Data.map(
-            "plainPrint" -> Data("import collectionscala.Seq"),
+            "plainPrint" -> Data("import scala.collection.Seq"),
             "hasPosition" -> Data(true),
             "rebuiltAsUnit" -> Data(true)
           ),

@@ -389,6 +389,22 @@ trait DestructuredExprsFixturesImpl { this: MacroCommons =>
     }))
   }
 
+  /** The `rhs` of every distinct `LocalBinding` defined or referenced in the expression. */
+  def testBindingRhs[A: Type](expr: Expr[A]): Expr[Data] = {
+    val all = DestructuredExpr.parse(expr).collect {
+      case vd: DestructuredExpr.ValDefinition   => vd.binding
+      case ref: DestructuredExpr.LocalReference => ref.binding
+    }
+    val distinct = all.foldLeft(List.empty[DestructuredExpr.LocalBinding]) { (acc, b) =>
+      if (acc.exists(_ eq b)) acc else acc :+ b
+    }
+    Expr(Data.map(distinct.map { b =>
+      b.name -> b.rhs.fold(Data("<none>"))(rhs =>
+        Data.map("node" -> Data(nodeKind(rhs)), "plainPrint" -> Data(rhs.plainPrint))
+      )
+    }*))
+  }
+
   /** For every method call in the expression: the kinds of its `applied` steps next to the kinds of its method's
     * `expectations`, which they should mirror one-to-one.
     */

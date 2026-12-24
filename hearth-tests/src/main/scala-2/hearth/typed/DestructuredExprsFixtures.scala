@@ -61,6 +61,9 @@ final private class DestructuredExprsFixtures(val c: blackbox.Context)
   def testLocalBindingsImpl[A: c.WeakTypeTag](expr: c.Expr[A]): c.Expr[Data] =
     testLocalBindings[A](expr)
 
+  def testBindingRhsImpl[A: c.WeakTypeTag](expr: c.Expr[A]): c.Expr[Data] =
+    testBindingRhs[A](expr)
+
   def testAppliedMirrorsExpectationsImpl[A: c.WeakTypeTag](expr: c.Expr[A]): c.Expr[Data] =
     testAppliedMirrorsExpectations[A](expr)
 }
@@ -100,6 +103,8 @@ object DestructuredExprsFixtures {
   def testReceiver[A](expr: A): Data = macro DestructuredExprsFixtures.testReceiverImpl[A]
 
   def testLocalBindings[A](expr: A): Data = macro DestructuredExprsFixtures.testLocalBindingsImpl[A]
+
+  def testBindingRhs[A](expr: A): Data = macro DestructuredExprsFixtures.testBindingRhsImpl[A]
 
   def testAppliedMirrorsExpectations[A](expr: A): Data =
     macro DestructuredExprsFixtures.testAppliedMirrorsExpectationsImpl[A]
