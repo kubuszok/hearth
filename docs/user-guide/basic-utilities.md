@@ -715,6 +715,7 @@ Return `Some(expr)` to override the printing for that type, or `None` to use the
 | `Type.isTypeSystemSpecial[Any]`      | `Type[Any].isTypeSystemSpecial`      | `true` for Any, AnyRef, AnyVal, Null, Nothing                           |
 | `Type.isOpaqueType[MyType]`          | `Type[MyType].isOpaqueType`          | `true` for `opaque type`s                                               |
 | `Type.isUnionType[MyType]`           | `Type[MyType].isUnionType`           | `true` for union types (`A \| B`, Scala 3 only; always `false` on 2)    |
+| `Type.isIntersectionType[MyType]`    | `Type[MyType].isIntersectionType`    | `true` for `A & B` (Scala 3), `A with B` (Scala 2) (since 0.4.8)        |
 | `Type.isTuple[(Int, String)]`        | `Type[(Int, String)].isTuple`        | `true` for tuples (`TupleN`; on Scala 3 also `*:`-based ones)           |
 | `Type.isNamedTuple[MyType]`          | `Type[MyType].isNamedTuple`          | `true` for named tuples (Scala 3.7+ only; always `false` otherwise)     |
 | `Type.isProperType[A]`               | `Type[A].isProperType`               | `false` for type constructors (`List`, `F[_]`), wildcards (0.4.7+)      |
@@ -740,6 +741,7 @@ Return `Some(expr)` to override the printing for that type, or `None` to use the
 | `Type.isCaseVal[MyClass]`            | `Type[MyClass].isCaseVal`            | `true` for parameterless `enum` `case`s                                 |
 | `Type.isJavaEnum[MyClass]`           | `Type[MyClass].isJavaEnum`           | `true` for Java enum                                                    |
 | `Type.isJavaEnumValue[MyClass]`      | `Type[MyClass].isJavaEnumValue`      | `true` for Java enum value                                              |
+| `Type.isJvmEnum[MyClass]`            | `Type[MyClass].isJvmEnum`            | Java enum or Scala 3 `enum ... extends java.lang.Enum` (since 0.4.8)    |
 | `Type.isEnumeration[MyClass]`        | `Type[MyClass].isEnumeration`        | `true` for `scala.Enumeration` values (not Scala 3/Java `enum`s)        |
 
 **`Type` relationships**:
@@ -770,6 +772,9 @@ Return `Some(expr)` to override the printing for that type, or `None` to use the
 | `Type.directChildrenList[MyClass]`        | —                                         | `Option[List[(String, ??<:[MyClass])]]`      | immediate subtypes, as a list (7)       |
 | `Type.directChildrenInOrder[MyClass](o)`  | `Type[MyClass].directChildrenInOrder(o)`  | `Option[List[(String, ??<:[MyClass])]]`      | immediate subtypes, in order `o` (8)    |
 | `Type.exhaustiveChildren[MyClass]`        | `Type[MyClass].exhaustiveChildren`        | `Option[NonEmptyMap[String, ??<:[MyClass]]]` | all subtypes (1)                        |
+| `Type.symbolFullName[MyClass]`            | `Type[MyClass].symbolFullName`            | `Option[String]`                             | full name of the type's symbol (9)      |
+| `Type.typeMember[MyType]("T")`            | `Type[MyType].typeMember("T")`            | `Option[??]`                                 | type member `T` seen from `MyType` (10) |
+| `Type.enumerationObject[MyType]`          | `Type[MyType].enumerationObject`          | `Option[Expr_??<:[Enumeration]]`             | `Obj` of `Obj.Value` (11)               |
 
 1. `directChildren` and `exhaustiveChildren` work for sealed traits, Scala 3 enums, Java enums (all constants in
    declaration order, also for an enum read from a class file), Scala `Enumeration`s (the non-private `val`s), and
@@ -783,7 +788,10 @@ Return `Some(expr)` to override the printing for that type, or `None` to use the
    Children of a type declared inside a trait and used through an object mixing that trait in (e.g.
    `MyObject.Color` for a `sealed trait Color` inside `trait Cake`) are typed as seen from the object
    (`MyObject.Red.type`), so they are subtypes of the type asked about and `Expr.singletonOf` + `upcast` work.
-   Scala 2 `Enumeration` value types are recognized through any number of type aliases (`type P = WeekDay.Value`).
+   Scala 2 `Enumeration` value types are recognized through any number of type aliases (`type P = WeekDay.Value`), and
+   their values come in declaration order, also for an `Enumeration` read from the classpath (before 0.4.8 they were
+   sorted by position, so the values of one `val A, B, C = Value` came sorted by name, and on Scala 3 an `Enumeration`
+   compiled by Scala 2, e.g. `BigDecimal.RoundingMode`, had no children).
 2. `pseudoCompanionObject` is `companionObject`, but when the type (after dealiasing) is an abstract or opaque type
    member of an object - the encoding of newtype libraries, e.g. `object UserName extends Newtype[String]` with
    `type UserName = UserName.Type` (neotype, zio-prelude, monix-newtypes) or the `@newtype` expansion of
@@ -809,6 +817,47 @@ Return `Some(expr)` to override the printing for that type, or `None` to use the
    name, so for a sealed type from another module (or one an incremental build did not recompile) they come sorted by
    name. `directChildrenInOrder` (since 0.4.5) takes a `ChildrenOrder`: `ChildrenOrder.DeclarationWhenAvailable` (the
    order of `directChildren`) or `ChildrenOrder.ByName`, which is the same on both Scala versions and in every build.
+9. `symbolFullName` (since 0.4.8) is computed from the type's symbol and its owners, in the form the name is written in
+   sources, while `fqcn` is read from the printed type. They differ for a class nested in a class and referred to
+   through an instance: for `val outer = new Outer`, `Type[outer.Inner].fqcn` is `"outer.Inner"` and
+   `symbolFullName` is `Some("com.example.Outer.Inner")`. Aliases are dealiased (opaque types and abstract type
+   members keep their own name), objects, Scala 3 `enum` cases and Java enum constants give their own name
+   (`"com.example.Color.Red"`), other singleton and literal types are widened, package objects (and the objects holding
+   Scala 3 top-level definitions) are skipped. It is `None` for type parameters, wildcards, unions, intersections and
+   type lambdas.
+10. `typeMember` (since 0.4.8) reads a type member as seen from the type: an abstract member fixed by a subclass, an
+    object, a refinement or a type argument gives the type it is fixed to (`Some(Type[Int])` for `Context` of
+    `Derivation { type Context = Int }`). A member with type parameters gives a type constructor - wrap it with
+    `Type.Ctor1.fromUntyped[F](member.Underlying.asUntyped)` (or `Ctor2`, ...) to apply it. `None` when there is no such
+    member or it is still abstract (or only bounded) there.
+11. `enumerationObject` (since 0.4.8) returns the `scala.Enumeration` object of `Obj.Value`, of an alias of it, or of
+    `Obj.type`, typed with the object's singleton type, e.g. to call `withName`/`values` in the generated code. Its
+    values are `directChildrenList` (or `Enum.parse`'s children), in declaration order.
+
+**Intersection and union types** (since 0.4.8):
+
+| Companion method                 | Extension method                | Result type          | Description                                          |
+|----------------------------------|---------------------------------|----------------------|------------------------------------------------------|
+| `Type.intersectionMembers[A]`    | `Type[A].intersectionMembers`   | `Option[List[??]]`   | `List(A, B)` for `A & B` / `A with B`                |
+| `Type.intersectionOf(members)`   | —                               | `??`                 | `A & B & ...` / `A with B with ...`                  |
+| `Type.unionMembers[A]`           | `Type[A].unionMembers`          | `Option[List[??]]`   | `List(A, B)` for `A \| B` (always `None` on Scala 2) |
+| `Type.unionOf(members)`          | —                               | `Option[??]`         | `A \| B \| ...` (always `None` on Scala 2)            |
+
+The members come as written (nested intersections/unions are flattened, aliases of them too), and `unionMembers` keeps
+`Null` - unlike `directChildren`, which treats a union as an enum and refuses one whose members cannot be told apart at
+runtime. A refinement (`A { type T = Int }`, `(A with B) { def x: Int }`) is not an intersection, so it gives `None`.
+`intersectionOf`/`unionOf` take a `NonEmptyList[??]`; a single member gives the member itself (`unionOf` on Scala 3).
+
+!!! example "`T | Null` to `T` (Scala 3)"
+
+    ```scala
+    def nonNullable[A: Type]: Option[??] =
+      Type.unionMembers[A].flatMap { members =>
+        val (nulls, others) = members.partition(_.Underlying =:= Type.of[Null])
+        if (nulls.isEmpty) None
+        else NonEmptyList.fromList(others).flatMap(Type.unionOf) // Some(Type[T]) for T | Null
+      }
+    ```
 
 **Visibility checks**:
 

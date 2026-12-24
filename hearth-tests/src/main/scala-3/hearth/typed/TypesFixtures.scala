@@ -166,6 +166,36 @@ object TypesFixtures {
   inline def testFlags[A]: Data = ${ testFlagsImpl[A] }
   private def testFlagsImpl[A: Type](using q: Quotes): Expr[Data] = new TypesFixtures(q).testFlags[A]
 
+  inline def testTypeMembers[A]: Data = ${ testTypeMembersImpl[A] }
+  private def testTypeMembersImpl[A: Type](using q: Quotes): Expr[Data] = new TypesFixtures(q).testTypeMembers[A]
+
+  inline def testSymbolFullName[A]: String = ${ testSymbolFullNameImpl[A] }
+  private def testSymbolFullNameImpl[A: Type](using q: Quotes): Expr[String] =
+    new TypesFixtures(q).testSymbolFullName[A]
+
+  inline def testIntersectionAndUnionMembers[A]: Data = ${ testIntersectionAndUnionMembersImpl[A] }
+  private def testIntersectionAndUnionMembersImpl[A: Type](using q: Quotes): Expr[Data] =
+    new TypesFixtures(q).testIntersectionAndUnionMembers[A]
+
+  inline def testIntersectionOf[A, B, AAndB]: Data = ${ testIntersectionOfImpl[A, B, AAndB] }
+  private def testIntersectionOfImpl[A: Type, B: Type, AAndB: Type](using q: Quotes): Expr[Data] =
+    new TypesFixtures(q).testIntersectionOf[A, B, AAndB]
+
+  inline def testUnionOf[A, B, AOrB]: Data = ${ testUnionOfImpl[A, B, AOrB] }
+  private def testUnionOfImpl[A: Type, B: Type, AOrB: Type](using q: Quotes): Expr[Data] =
+    new TypesFixtures(q).testUnionOf[A, B, AOrB]
+
+  inline def testEnumerationObject[A]: Data = ${ testEnumerationObjectImpl[A] }
+  private def testEnumerationObjectImpl[A: Type](using q: Quotes): Expr[Data] =
+    new TypesFixtures(q).testEnumerationObject[A]
+
+  inline def testEnumerationObjectValues[A]: List[String] = ${ testEnumerationObjectValuesImpl[A] }
+  private def testEnumerationObjectValuesImpl[A: Type](using q: Quotes): Expr[List[String]] =
+    new TypesFixtures(q).testEnumerationObjectValues[A]
+
+  inline def testJvmEnum[A]: Data = ${ testJvmEnumImpl[A] }
+  private def testJvmEnumImpl[A: Type](using q: Quotes): Expr[Data] = new TypesFixtures(q).testJvmEnum[A]
+
   inline def testChildrenNames[A]: Data = ${ testChildrenNamesImpl[A] }
   private def testChildrenNamesImpl[A: Type](using q: Quotes): Expr[Data] = new TypesFixtures(q).testChildrenNames[A]
 

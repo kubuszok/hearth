@@ -810,8 +810,8 @@ final class ClassesSpec extends MacroSuite {
         )
       }
 
-      test("for a Scala Enumeration") {
-        val days = List("Fri", "Mon", "Sat", "Sun", "Thu", "Tue", "Wed")
+      test("for a Scala Enumeration, in declaration order") {
+        val days = List("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
           .map(day => Data(s"$day: hearth.examples.enums.WeekDay.$day.type"))
         testEnumChildren[examples.enums.WeekDay.Value] <==> Data.map(
           "directChildren" -> Data(days),
@@ -822,12 +822,12 @@ final class ClassesSpec extends MacroSuite {
       test("for a Scala Enumeration, only the values accessible at the call site") {
         testEnumChildren[examples.enums.EnumerationWithPrivateValue.Value] <==> Data.map(
           "directChildren" -> Data.list(
-            Data("Moon: hearth.examples.enums.EnumerationWithPrivateValue.Moon.type"),
-            Data("Sun: hearth.examples.enums.EnumerationWithPrivateValue.Sun.type")
+            Data("Sun: hearth.examples.enums.EnumerationWithPrivateValue.Sun.type"),
+            Data("Moon: hearth.examples.enums.EnumerationWithPrivateValue.Moon.type")
           ),
           "exhaustiveChildren" -> Data.list(
-            Data("Moon: hearth.examples.enums.EnumerationWithPrivateValue.Moon.type"),
-            Data("Sun: hearth.examples.enums.EnumerationWithPrivateValue.Sun.type")
+            Data("Sun: hearth.examples.enums.EnumerationWithPrivateValue.Sun.type"),
+            Data("Moon: hearth.examples.enums.EnumerationWithPrivateValue.Moon.type")
           )
         )
       }
@@ -947,6 +947,12 @@ final class ClassesSpec extends MacroSuite {
           "hearth.examples.enums.WeekDay.Tue.type: Tue / hearth.examples.enums.WeekDay.Tue.type: Tue"
         code(examples.enums.WeekDay.Sun) <==>
           "hearth.examples.enums.WeekDay.Sun.type: Sun / hearth.examples.enums.WeekDay.Sun.type: Sun"
+      }
+
+      test("for a Scala Enumeration read from the classpath") {
+        def code(input: scala.math.BigDecimal.RoundingMode.Value) = testEnumMatchOnRuntime(input)
+        code(scala.math.BigDecimal.RoundingMode.HALF_UP) <==>
+          "scala.math.BigDecimal.RoundingMode.HALF_UP.type: HALF_UP / scala.math.BigDecimal.RoundingMode.HALF_UP.type: HALF_UP"
       }
 
       test("for a Scala Enumeration with a private value") {

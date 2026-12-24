@@ -31,6 +31,15 @@ final private class TypesFixtures(val c: blackbox.Context) extends MacroCommonsS
   def testShortNameImpl[A: c.WeakTypeTag]: c.Expr[String] = testShortName[A]
 
   def testFlagsImpl[A: c.WeakTypeTag]: c.Expr[Data] = testFlags[A]
+  def testTypeMembersImpl[A: c.WeakTypeTag]: c.Expr[Data] = testTypeMembers[A]
+  def testSymbolFullNameImpl[A: c.WeakTypeTag]: c.Expr[String] = testSymbolFullName[A]
+  def testIntersectionAndUnionMembersImpl[A: c.WeakTypeTag]: c.Expr[Data] = testIntersectionAndUnionMembers[A]
+  def testIntersectionOfImpl[A: c.WeakTypeTag, B: c.WeakTypeTag, AAndB: c.WeakTypeTag]: c.Expr[Data] =
+    testIntersectionOf[A, B, AAndB]
+  def testUnionOfImpl[A: c.WeakTypeTag, B: c.WeakTypeTag, AOrB: c.WeakTypeTag]: c.Expr[Data] = testUnionOf[A, B, AOrB]
+  def testEnumerationObjectImpl[A: c.WeakTypeTag]: c.Expr[Data] = testEnumerationObject[A]
+  def testEnumerationObjectValuesImpl[A: c.WeakTypeTag]: c.Expr[List[String]] = testEnumerationObjectValues[A]
+  def testJvmEnumImpl[A: c.WeakTypeTag]: c.Expr[Data] = testJvmEnum[A]
 
   def testChildrenNamesImpl[A: c.WeakTypeTag]: c.Expr[Data] = testChildrenNames[A]
 
@@ -155,6 +164,14 @@ object TypesFixtures {
   def testShortName[A]: String = macro TypesFixtures.testShortNameImpl[A]
 
   def testFlags[A]: Data = macro TypesFixtures.testFlagsImpl[A]
+  def testTypeMembers[A]: Data = macro TypesFixtures.testTypeMembersImpl[A]
+  def testSymbolFullName[A]: String = macro TypesFixtures.testSymbolFullNameImpl[A]
+  def testIntersectionAndUnionMembers[A]: Data = macro TypesFixtures.testIntersectionAndUnionMembersImpl[A]
+  def testIntersectionOf[A, B, AAndB]: Data = macro TypesFixtures.testIntersectionOfImpl[A, B, AAndB]
+  def testUnionOf[A, B, AOrB]: Data = macro TypesFixtures.testUnionOfImpl[A, B, AOrB]
+  def testEnumerationObject[A]: Data = macro TypesFixtures.testEnumerationObjectImpl[A]
+  def testEnumerationObjectValues[A]: List[String] = macro TypesFixtures.testEnumerationObjectValuesImpl[A]
+  def testJvmEnum[A]: Data = macro TypesFixtures.testJvmEnumImpl[A]
 
   def testChildrenNames[A]: Data = macro TypesFixtures.testChildrenNamesImpl[A]
 

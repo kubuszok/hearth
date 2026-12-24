@@ -1,0 +1,205 @@
+package hearth
+package typed
+
+import hearth.data.Data
+import hearth.examples.intersections.And
+import hearth.examples.typeintrospection.*
+
+import scala.annotation.unused
+
+/** Macro implementation is in [[TypesFixturesImpl]] */
+final class TypeIntrospectionSpec extends MacroSuite {
+
+  group("trait typed.Types") {
+
+    group("methods: Type.typeMember, expected behavior") {
+      import TypesFixtures.testTypeMembers
+
+      test("for an object fixing the abstract type members of its parent") {
+        testTypeMembers[StringDerivation.type] <==> Data.map(
+          "Context" -> Data("java.lang.String"),
+          "Result[Int]" -> Data("scala.util.Either[java.lang.String, scala.Int]"),
+          "Bounded" -> Data("scala.collection.immutable.List[scala.Int]"),
+          "Inner" -> Data("<none>"),
+          "Missing" -> Data("<none>")
+        )
+      }
+
+      test("for a class fixing the type members with its type parameter") {
+        testTypeMembers[ParametrizedDerivation[Long]] <==> Data.map(
+          "Context" -> Data("scala.Long"),
+          "Result[Int]" -> Data("scala.collection.immutable.Map[scala.Long, scala.Int]"),
+          "Bounded" -> Data("scala.Option[scala.Long]"),
+          "Inner" -> Data("<none>"),
+          "Missing" -> Data("<none>")
+        )
+      }
+
+      test("for a refinement fixing the type members") {
+        testTypeMembers[Refinements.IntDerivation] <==> Data.map(
+          "Context" -> Data("scala.Int"),
+          "Result[Int]" -> Data("scala.collection.immutable.Vector[scala.Int]"),
+          "Bounded" -> Data("<none>"),
+          "Inner" -> Data("<none>"),
+          "Missing" -> Data("<none>")
+        )
+      }
+
+      test("for the type declaring abstract type members") {
+        testTypeMembers[Derivation] <==> Data.map(
+          "Context" -> Data("<none>"),
+          "Result[Int]" -> Data("<none>"),
+          "Bounded" -> Data("<none>"),
+          "Inner" -> Data("<none>"),
+          "Missing" -> Data("<none>")
+        )
+      }
+
+      test("for a value of a type fixing the type members, through its singleton type") {
+        @unused val derivation = new ParametrizedDerivation[Short]
+        testTypeMembers[derivation.type] <==> Data.map(
+          "Context" -> Data("scala.Short"),
+          "Result[Int]" -> Data("scala.collection.immutable.Map[scala.Short, scala.Int]"),
+          "Bounded" -> Data("scala.Option[scala.Short]"),
+          "Inner" -> Data("<none>"),
+          "Missing" -> Data("<none>")
+        )
+      }
+    }
+
+    group("methods: Type.symbolFullName, expected behavior") {
+      import TypesFixtures.{testNamesPrinters, testSymbolFullName}
+
+      test("for classes, nested classes and objects") {
+        testSymbolFullName[TopLevel] <==> "hearth.examples.typeintrospection.TopLevel"
+        testSymbolFullName[Container.NestedObject.DeeplyNested] <==>
+          "hearth.examples.typeintrospection.Container.NestedObject.DeeplyNested"
+        testSymbolFullName[Container.NestedObject.type] <==> "hearth.examples.typeintrospection.Container.NestedObject"
+        testSymbolFullName[Container.CaseObject.type] <==> "hearth.examples.typeintrospection.Container.CaseObject"
+      }
+
+      test("for a class nested in a class, also referred to through an instance (unlike Type.fqcn)") {
+        @unused val outer = new Outer
+        testSymbolFullName[outer.Inner] <==> "hearth.examples.typeintrospection.Outer.Inner"
+        testSymbolFullName[Outer#Inner] <==> "hearth.examples.typeintrospection.Outer.Inner"
+        testNamesPrinters[outer.Inner] <==> Data.map(
+          "Type.shortName" -> Data("Inner"),
+          "Type.fqcn" -> Data("outer.Inner"),
+          "Type.plainPrint" -> Data("outer.Inner"),
+          "Type.prettyPrint" -> Data("outer.Inner")
+        )
+      }
+
+      test("for aliases, applied types, built-in types and literal types") {
+        testSymbolFullName[Container.Alias] <==> "java.util.ArrayList"
+        testSymbolFullName[List[Int]] <==> "scala.collection.immutable.List"
+        testSymbolFullName[Array[String]] <==> "scala.Array"
+        testSymbolFullName[Int] <==> "scala.Int"
+        testSymbolFullName[AnyRef] <==> "java.lang.Object"
+        testSymbolFullName[String => Int] <==> "scala.Function1"
+        testSymbolFullName[1] <==> "scala.Int"
+      }
+
+      test("for types without a single named symbol") {
+        def ofTypeParameter[T]: String = testSymbolFullName[T]
+        ofTypeParameter[String] <==> "<none>"
+        testSymbolFullName[And[Left, Right]] <==> "<none>"
+      }
+    }
+
+    group("methods: Type.{intersectionMembers, intersectionOf}, expected behavior") {
+      import TypesFixtures.{testIntersectionAndUnionMembers, testIntersectionOf}
+
+      test("an intersection is decomposed into its members (nested ones flattened), and rebuilt from them") {
+        testIntersectionAndUnionMembers[And[And[Left, Right], Third]] <==> Data.map(
+          "Type.isIntersectionType" -> Data(true),
+          "Type.intersectionMembers" -> Data.list(
+            Data("hearth.examples.typeintrospection.Left"),
+            Data("hearth.examples.typeintrospection.Right"),
+            Data("hearth.examples.typeintrospection.Third")
+          ),
+          "Type.intersectionOf(members) =:= A" -> Data(true),
+          "Type.isUnionType" -> Data(false),
+          "Type.unionMembers" -> Data("<none>"),
+          "Type.unionOf(members) =:= A" -> Data("<none>")
+        )
+      }
+
+      test("a refinement and a class are not intersections") {
+        val notAnIntersection = Data.map(
+          "Type.isIntersectionType" -> Data(false),
+          "Type.intersectionMembers" -> Data("<none>"),
+          "Type.intersectionOf(members) =:= A" -> Data("<none>"),
+          "Type.isUnionType" -> Data(false),
+          "Type.unionMembers" -> Data("<none>"),
+          "Type.unionOf(members) =:= A" -> Data("<none>")
+        )
+        testIntersectionAndUnionMembers[Refinements.IntDerivation] <==> notAnIntersection
+        testIntersectionAndUnionMembers[TopLevel] <==> notAnIntersection
+      }
+
+      test("an intersection is built from types") {
+        testIntersectionOf[Left, Right, And[Left, Right]] <==> Data.map(
+          "Type.intersectionOf(A, B) =:= A & B" -> Data(true),
+          "Type.intersectionOf(A) =:= A" -> Data(true)
+        )
+      }
+    }
+
+    group("methods: Type.enumerationObject, expected behavior") {
+      import TypesFixtures.{testEnumerationObject, testEnumerationObjectValues}
+
+      test("for an enumeration value type, its alias and the enumeration object") {
+        val expected = Data.map(
+          "Type.enumerationObject" -> Data("hearth.examples.typeintrospection.Roundings.type"),
+          "Type.directChildrenList" -> Data.list(Data("Up"), Data("Down"), Data("Ceiling"), Data("Floor"))
+        )
+        testEnumerationObject[Roundings.Value] <==> expected
+        testEnumerationObject[Roundings.Rounding] <==> expected
+        testEnumerationObject[Roundings.type] <==> expected
+      }
+
+      test("for an enumeration read from the classpath, with its values in declaration order") {
+        testEnumerationObject[scala.math.BigDecimal.RoundingMode.RoundingMode] <==> Data.map(
+          "Type.enumerationObject" -> Data("scala.math.BigDecimal.RoundingMode.type"),
+          "Type.directChildrenList" -> Data.list(
+            Data("UP"),
+            Data("DOWN"),
+            Data("CEILING"),
+            Data("FLOOR"),
+            Data("HALF_UP"),
+            Data("HALF_DOWN"),
+            Data("HALF_EVEN"),
+            Data("UNNECESSARY")
+          )
+        )
+      }
+
+      test("for other types") {
+        testEnumerationObject[TopLevel] <==> Data.map(
+          "Type.enumerationObject" -> Data("<none>"),
+          "Type.directChildrenList" -> Data("<none>")
+        )
+      }
+
+      test("the enumeration object can be used in the generated code") {
+        testEnumerationObjectValues[Roundings.Rounding] ==> List("Up", "Down", "Ceiling", "Floor")
+      }
+    }
+
+    group("methods: Type.isJvmEnum, expected behavior") {
+      import TypesFixtures.testJvmEnum
+
+      test("for a Java enum and other types") {
+        testJvmEnum[java.util.concurrent.TimeUnit] <==> Data.map(
+          "Type.isJavaEnum" -> Data(true),
+          "Type.isJvmEnum" -> Data(true)
+        )
+        testJvmEnum[Roundings.Value] <==> Data.map(
+          "Type.isJavaEnum" -> Data(false),
+          "Type.isJvmEnum" -> Data(false)
+        )
+      }
+    }
+  }
+}
