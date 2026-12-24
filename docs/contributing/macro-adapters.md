@@ -116,6 +116,10 @@ private def name$macroAdapter[A, F[_]](a: scala.quoted.Expr[X], b: scala.quoted.
   `inline given derived`) puts them in its companion object, where they have to be public: calling a private member of
   the companion from an inline method goes through an inline accessor, which a macro call rejects with "Macro
   implementation is not statically accessible".
+- The annotation is removed from a holder once it is rewritten: the typer would otherwise resolve it, and when the
+  holder is a trait mixed into its own package's package object (Kindlings' `package object di extends
+  DICompanionCompat`), looking up `hearth` in `@hearth.MacroAdapters` goes through that package object's members - a
+  cyclic reference (`works for a trait mixed into the package object of its own package`).
 - Only files whose text contains `MacroAdapters` are traversed. After the rewrite, any `MacroAdapters.forward` left
   in such a file (no annotation, extension method, not `inline`, ...) is reported, because a `@compileTimeOnly` stub
   inside an inline method would otherwise only be reported at the user's call site.
@@ -143,6 +147,17 @@ private def name$macroAdapter[A, F[_]](a: scala.quoted.Expr[X], b: scala.quoted.
 | whitebox for one entry point | `forward[B]("m", whitebox = true)` | `transparent inline def` (flag accepted, no effect) | `makes a single entry point whitebox with forward(..., whitebox = true)` |
 | whitebox for the whole holder, with a `whitebox.Context` bundle | `@MacroAdapters(whitebox = true)` | `transparent inline def`s | `makes every entry point whitebox with @MacroAdapters(whitebox = true)` |
 | blackbox entry point in a whitebox holder | `forward[B]("m", whitebox = false)` | non-transparent `inline def` | `lets forward(..., whitebox = false) keep an entry point of a whitebox holder blackbox` (`compileErrors`) |
+| varargs, written out or passed as a sequence | `VarArgs[A]` (`Seq[Expr[A]]`) | `VarArgs[A]` (`Expr[Seq[A]]`) | `forwards varargs as VarArgs, written out or passed as a sequence` |
+| explicit call `"m[B, A](b, a)"` | ✓ | ✓ | `forwards exactly the type parameters and parameters listed in an explicit call` |
+| explicit call with several parameter lists | ✓ | ✓ | `passes each parenthesized group of an explicit call as a separate parameter list` |
+| overloads with different type parameters, one shared method | ✓ | ✓ | `lets overloads with different type parameters forward to one shared method` |
+| type parameters of an annotated (variant) class | first | first | `passes the type parameters of an annotated class before the method's own` |
+| receiver | implicit class, `Expr.macroReceiver` | extension parameter | `passes the receiver as the first parameter, and its type parameters first` |
+| receiver evaluated once | ✓ | ✓ | `evaluates the receiver once, where the user wrote it` |
+| receiver type built from type parameters (`List[A]`) | ✓ | ✓ | `passes a receiver whose type is built from the type parameters` |
+| receiver referred to by an explicit call | ✓ | ✓ | `lets an explicit call refer to the receiver by its name` |
+| string interpolator with varargs | ✓ | ✓ | `supports string interpolators with varargs` |
+| implicit class created with `new` | ✓ | n/a | `unwraps an implicit class created explicitly with new` (`MacroAdaptersScala2Spec`) |
 
 Tests: `hearth-tests/src/test/scala/hearth/MacroAdaptersSpec.scala` (shared, every row: LTS on JVM/JS/Native, Next-LTS,
 Next, untyped Cross-Quotes); fixtures in
@@ -167,7 +182,11 @@ below are copied from that output). Errors reported by the generator itself are 
 | non-literal `whitebox` in `forward` | `@MacroAdapters: whitebox passed to MacroAdapters.forward in x has to be a Boolean literal` | same |
 | non-literal `whitebox` in the annotation | `@MacroAdapters: whitebox passed to @MacroAdapters has to be a Boolean literal` | ignored (no effect on Scala 3) |
 | missing `import scala.language.experimental.macros` | `macro definition needs to be enabled by making the implicit value scala.language.experimental.macros visible.` (as for hand-written macro defs) | n/a |
-| varargs | `@MacroAdapters: varargs parameter values of varargs is not supported, write this adapter by hand` | same |
+| unreadable explicit call | `@MacroAdapters: cannot read "curried(a + b)" passed to MacroAdapters.forward: expected "method" or "method[TypeParameter, ...](parameter, ...)"` | same |
+| explicit call with names that are not the entry point's | `@MacroAdapters: B in "swapped[A, B](a, x)" is not a type parameter of unknown (type parameters: A)` and `x in "swapped[A, B](a, x)" is not a parameter of unknown (parameters: a)`, one error | same |
+| receiver with more than one parameter | `@MacroAdapters: implicit class TwoParams has to take exactly one parameter (and no implicit parameters) to have MacroAdapters.forward entry points` (also for an implicit parameter list) | n/a (the parser rejects it) |
+| receiver with implicit/using parameters | same as above | `@MacroAdapters: the extension of m has to take exactly one parameter (and no using parameters) to have MacroAdapters.forward entry points` |
+| receiver that is not an implicit class application (`val ops = new Ops(x); ops.m`) | `Expected the macro to be called on a value of type X, but it was called on ops` (from `Expr.macroReceiver`, at the call site; tested with `compileErrors`) | n/a |
 | context bound on the entry point | `@MacroAdapters: context bounds of contextBound are not supported, use an explicit implicit parameter list instead` | `... use an explicit using parameter list instead` |
 | non-literal method name | `@MacroAdapters: the method name passed to MacroAdapters.forward in nonLiteral has to be a string literal` | same |
 | no result type | `@MacroAdapters: noResultType needs an explicit result type` | same |
@@ -175,16 +194,15 @@ below are copied from that output). Errors reported by the generator itself are 
 | unsupported kind (`F[_[_], _]`, ...) | `@MacroAdapters: the kind of type parameter F of x is not supported (only A, F[_], F[_, _], ... and Alg[_[_]])` | same |
 | annotated holder without `forward` | `@MacroAdapters: MacroAdaptersErrors5 has no method with MacroAdapters.forward[Bundle]("method") as its body` | (nothing to do, no error) |
 | not `inline` | n/a | `@MacroAdapters: notInline has to be an inline def (or inline given) on Scala 3` |
-| `forward` outside an annotated holder / in an extension method | `MacroAdapters.forward[Bundle]("method") can only be the body of a method in an object annotated with @MacroAdapters` (`@compileTimeOnly`, reported after typing) | `@MacroAdapters: MacroAdapters.forward[Bundle]("method") can only be the body of an inline def in an object, a class or a trait annotated with @MacroAdapters (extension methods are not supported)` |
+| `forward` outside an annotated holder / in a nested non-implicit class | `MacroAdapters.forward[Bundle]("method") can only be the body of a method in an object, a class or a trait annotated with @MacroAdapters, or in an implicit class in one` (`@compileTimeOnly`, reported after typing) | `@MacroAdapters: MacroAdapters.forward[Bundle]("method") can only be the body of an inline def in an object, a class or a trait annotated with @MacroAdapters, or in an extension in one` |
 | missing `-Ymacro-annotations` | `@MacroAdapters needs the -Ymacro-annotations compiler option on Scala 2 (in the module that defines the macros)` plus the `forward` error for each entry point | n/a |
 | missing plugin | n/a | `@compileTimeOnly` message of `forward`, at the call site of the entry point (not tested: Hearth always compiles with the plugin) |
 | name clash with `name$macroAdapter` / `MacroAdapters$Glue` | compiler's double definition error (not tested) | same |
 
-Not supported, and left to hand-written adapters: `c.prefix` receivers (implicit classes on Scala 2; extension methods
-on Scala 3, whose receiver would be a parameter but whose Scala 2 counterpart cannot be generated), varargs splitting,
-alias-aware type constructors (`c.macroApplication`), guards or config wrapping before the call, entry points whose
-type parameters differ from the shared method's (e.g. Kindlings' `wireWith`), generic bundles or bundles with extra
-constructor parameters (pipez).
+Not supported, and left to hand-written adapters: alias-aware type constructors (`c.macroApplication`), generic
+bundles or bundles with extra constructor parameters (pipez's `PipezMacrosImpl2[P, In, Out](c)(...)`), and explicit
+calls passing anything but the entry point's own type parameters and parameters. Guards or config wrapping before the
+call are expressed as a bundle method that one platform overrides (see the user guide).
 
 Whitebox: Scala 2 whitebox implementations need a `whitebox.Context`, so whitebox entry points get a separate
 `MacroAdapters$WhiteboxGlue(val c: whitebox.Context)` next to `MacroAdapters$Glue`. The holder-level setting is the
@@ -196,3 +214,74 @@ phase accepts and ignores the flag (validating only that it is a literal), and t
 
 The Scala 2 macro annotation is in the `hearth` artifact for JVM, JS and Native; the Scala 3 phase is in the plugin,
 which runs in the compiler regardless of the target platform. The shared spec runs on all of them.
+
+## Receivers, varargs, explicit calls (0.4.8)
+
+A second survey of the downstream entry points that the first version could not generate (Kindlings: 125 hand-written
+Scala 2 entry points left; pipez: 6 DSL methods; refined-compat: `refineMV`, `RefinedTypeOpsM.apply`; arch4s: 4
+string interpolators) found four shapes: receivers (implicit classes / extensions), varargs, type parameters that come
+from the enclosing class or differ from the shared method's, and logic around the shared method.
+
+### Receivers
+
+Scala 3 has no prefix: an extension method's receiver is a parameter, so the phase finds `ExtMethods` in the holder's
+body and treats the extension's type parameters and its single parameter as leading type parameters and parameters
+(`untpd.cpy.ExtMethods` keeps the rest of the extension unchanged; the desugarer later adds the extension's clauses to
+each method). On Scala 2 the receiver is `c.prefix`, the implicit class application `Ops[A](value)`; the macro
+annotation finds implicit classes with `forward` methods in the holder's body, and the generated code passes
+`bundle.Expr.macroReceiver[R]` (where `R` is the implicit class's parameter type). `Expr.macroReceiver` is public
+(Scala 2 only), because hand-written adapters need exactly the same thing (Kindlings' jsoniter/xml/yaml `Ops`, di
+`buildPlanImpl`, mock `dslOperands` and optics `objFromPrefix` all matched `c.prefix` themselves).
+
+A cross-version "prefix" API was considered and rejected: on Scala 3, `Quotes` gives no access to the macro
+application, and reading the receiver from the inlined call (`enclosingInlineds`) would splice the receiver a second
+time, after the inliner already bound it to a proxy - evaluating it twice. The cross-version contract is therefore
+"the shared method takes the receiver as an `Expr[A]`".
+
+The receiver's `Type` (needed by `Expr.macroReceiver[R]`) is materialized from the type parameters' evidences already
+in scope in the glue (checked with `List[A]` and `DIPlan[A]` receivers).
+
+### Varargs
+
+Scala 2: the glue's parameter becomes `c.Tree*` (the macro implementation signature allows it) and is mapped to
+`bundle.c.Expr[A]`s, i.e. `bundle.VarArgs[A]`. Scala 3: the implementation takes `scala.quoted.Expr[Seq[A]]`, which is
+`VarArgs[A]`. `VarArgs.toSeqExpr` was added so that a shared method can pass the arguments on as one `Seq` in both the
+written-out and the splatted case (Scala 2 gives a single `xs: _*` argument for the latter, Scala 3 nothing).
+
+### Explicit calls
+
+The string may describe the call: `"method[B, A](b, a)(c)"`. It is parsed by `hearth.cq.MacroAdaptersCall`, which
+lives in the shared sources of `hearth-cross-quotes` because both the Scala 2 macro annotation (`hearth` depends on
+`hearth-cross-quotes` on Scala 2) and the Scala 3 phase use it - so both accept the same strings and report the same
+errors (tested by `MacroAdaptersCallSpec`, on Scala 2 where the module is on the test classpath). Only names are
+allowed: parsing arbitrary Scala types or expressions would need the compiler's parser, whose constructor changed
+between 3.3 and 3.10, and a typed lambda (`forward[Bundle](_.method[T](t))`) would not type-check outside the
+generator (in the IDE, or when the annotation is missing) because `t` is a `T`, not an `Expr[T]`. On Scala 3 an
+explicit call passes only the referenced parameters to the implementation.
+
+### Type parameters of a class holder
+
+They are prepended to the method's own on both versions (without variance, which a method's type parameter cannot
+have). No existing generated holder had type parameters, so this changed nothing that compiled before.
+
+### Logic around the shared method
+
+The generated code may call any method of the bundle, so a platform that needs to wrap the shared method (Kindlings'
+jsoniter binds a config that defines code on Scala 2) overrides an entry-point method of the shared trait in its
+bundle. This needs no generator support.
+
+### Measured downstream
+
+On a copy of Kindlings (against a local build of this branch), 78 of the 125 hand-written Hearth-based Scala 2 entry
+points use a newly supported shape: 35 cats `X.derived` extensions, 25 di entry points (`build`, `autowire`, the 23
+`wireWith` overloads), 5 optics methods, 3 scalacheck extensions, 3 mock DSL methods, 6 jsoniter/xml/yaml `syntax`
+methods and di-cats `wireResource`. 45 more were already generatable (plain forwarders, or forwarders to a bundle
+method for the ones with Scala 2-only logic), and 2 (the parser's `grammar`/`interpreted`, which return untyped trees)
+are not. A sample of each shape was converted - yaml and jsoniter `syntax` (receivers; jsoniter through an overridden
+entry-point method), scalacheck extensions (receiver dropped by an explicit call), mock DSL (receiver + varargs),
+optics `modify`/`modifyAll`/lens factories (receiver, varargs, class type parameters, whitebox bundle), di
+`build`/`autowire`/`wireWith` (receiver, varargs, explicit call over 23 overloads) - and these modules compile and pass
+their tests on both Scala versions. In refined-compat, `refineMV` (class type parameters, reordered by an explicit
+call) and `RefinedTypeOpsM.apply` (trait type parameters, `ev` dropped) were converted the same way. pipez's 6 DSL
+methods have a supported shape but their bundle is not Hearth-based, and its derivation bundles take extra constructor
+parameters; arch4s's 4 interpolators (Scala 3 only) are extensions with varargs.

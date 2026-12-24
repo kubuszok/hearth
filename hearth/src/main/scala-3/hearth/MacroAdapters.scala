@@ -21,8 +21,13 @@ import scala.annotation.{compileTimeOnly, StaticAnnotation}
   * implementation creates the bundle and calls its `deriveShow` method: value parameters (of all parameter lists,
   * `using` ones included) are passed as `Expr`s in one parameter list, type parameters as type arguments, with a given
   * `Type` for each of them (and a `Type.Ctor1`/`Type.Ctor2`/.../`Type.CtorK1` for a higher-kinded one). The generated
-  * code is type-checked when the macro library is compiled, so a wrong method name, arity or type is a compile error
-  * there, not at the call site.
+  *
+  *   - varargs (`values: A*`, `inline` if the macro should see the individual arguments) are passed as `VarArgs[A]`,
+  *   - in an annotated class or trait, the class's type parameters come before the method's own,
+  *   - in an extension of the annotated holder (`extension [A](value: A)`, the Scala 3 counterpart of a Scala 2
+  *     implicit class), the receiver (`value`) is passed first and the extension's type parameters come first,
+  *   - `MacroAdapters.forward[Bundle]("method[B, A](b, a)")` passes exactly the listed type parameters and parameters
+  *     of the entry point, in this order (one argument list per parentheses).
   *
   * On Scala 2 the same annotation is a macro annotation (it needs `-Ymacro-annotations`, but only in a module that
   * defines macros with it).
@@ -52,20 +57,23 @@ object MacroAdapters {
     * bundle `Bundle` and forwards to its `method`.
     *
     * It has to be the whole body of an `inline def` (or `inline given`) with an explicit result type, in an
-    * object/class/trait annotated with `@MacroAdapters`, compiled with the `hearth-cross-quotes` plugin.
+    * object/class/trait annotated with `@MacroAdapters` or in an extension in one, compiled with the
+    * `hearth-cross-quotes` plugin.
     *
     * @since 0.4.8
     *
     * @tparam Bundle
     *   the macro bundle (`class Bundle(q: Quotes) extends MacroCommonsScala3(using q), ...`)
     * @param method
-    *   the name of the bundle's method (a string literal) that implements the macro
+    *   the name of the bundle's method that implements the macro (a string literal), optionally with the type
+    *   parameters and parameters of the entry point to pass to it, e.g. `"method[B, A](b, a)"`; without them, every
+    *   type parameter and every parameter is passed
     * @param whitebox
     *   whether this entry point's implementation is a whitebox macro (Scala 2 only; a Boolean literal); when omitted,
     *   the `whitebox` of the `@MacroAdapters` annotation is used
     */
   @compileTimeOnly(
-    "MacroAdapters.forward[Bundle](\"method\") can only be the body of an inline def in an object annotated with @MacroAdapters, compiled with the hearth-cross-quotes plugin"
+    "MacroAdapters.forward[Bundle](\"method\") can only be the body of an inline def in an object, a class or a trait annotated with @MacroAdapters (or in an extension in one), compiled with the hearth-cross-quotes plugin"
   )
   def forward[Bundle](method: String, whitebox: Boolean = false): Nothing =
     sys.error("MacroAdapters.forward should have been replaced")

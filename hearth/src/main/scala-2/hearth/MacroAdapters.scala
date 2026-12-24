@@ -25,6 +25,14 @@ import scala.reflect.macros.whitebox
   * `Type.Ctor1`/`Type.Ctor2`/.../`Type.CtorK1` for a higher-kinded one). The generated code is type-checked when the
   * macro library is compiled, so a wrong method name, arity or type is a compile error there, not at the call site.
   *
+  *   - varargs (`values: A*`) are passed as `VarArgs[A]`,
+  *   - in an annotated class or trait, the class's type parameters come before the method's own,
+  *   - in an implicit class of the annotated holder (`implicit class Ops[A](value: A)`, the Scala 2 counterpart of a
+  *     Scala 3 `extension [A](value: A)`), the receiver (`value`, read with `Expr.macroReceiver`) is passed first and
+  *     the implicit class's type parameters come first,
+  *   - `MacroAdapters.forward[Bundle]("method[B, A](b, a)")` passes exactly the listed type parameters and parameters
+  *     of the entry point, in this order (one argument list per parentheses).
+  *
   * On Scala 2 it is a macro annotation, so a module that defines macros with it (not the modules that use them, and not
   * macro modules with hand-written adapters only) needs the `-Ymacro-annotations` compiler option. On Scala 3 the same
   * annotation is handled by the `hearth-cross-quotes` compiler plugin.
@@ -58,20 +66,22 @@ object MacroAdapters {
     * bundle `Bundle` and forwards to its `method`.
     *
     * It has to be the whole body of a method with an explicit result type, in an object/class/trait annotated with
-    * `@MacroAdapters`.
+    * `@MacroAdapters` or in an implicit class of one.
     *
     * @since 0.4.8
     *
     * @tparam Bundle
     *   the macro bundle (`class Bundle(val c: blackbox.Context) extends MacroCommonsScala2 ...`)
     * @param method
-    *   the name of the bundle's method (a string literal) that implements the macro
+    *   the name of the bundle's method that implements the macro (a string literal), optionally with the type
+    *   parameters and parameters of the entry point to pass to it, e.g. `"method[B, A](b, a)"`; without them, every
+    *   type parameter and every parameter is passed
     * @param whitebox
     *   whether this entry point's implementation is a whitebox macro (Scala 2 only; a Boolean literal); when omitted,
     *   the `whitebox` of the `@MacroAdapters` annotation is used
     */
   @compileTimeOnly(
-    "MacroAdapters.forward[Bundle](\"method\") can only be the body of a method in an object annotated with @MacroAdapters"
+    "MacroAdapters.forward[Bundle](\"method\") can only be the body of a method in an object, a class or a trait annotated with @MacroAdapters, or in an implicit class in one"
   )
   def forward[Bundle](method: String, whitebox: Boolean = false): Nothing =
     sys.error("MacroAdapters.forward should have been replaced")
@@ -166,26 +176,45 @@ final private[hearth] class MacroAdaptersMacros(val c: whitebox.Context) {
       implementation: DefDef
   )
 
-  private def generate(dd: DefDef, implName: TermName, holderIsWhitebox: Boolean): Generated = {
-    val DefDef(mods, name, tparams, paramss, tpt, Forward(bundle, methodTree, whiteboxTree)) = dd: @unchecked
+  /** Where an entry point is defined: directly in the annotated holder (whose type parameters, for a class or a trait,
+    * come first), or in an implicit class of the holder, whose single constructor parameter is the receiver.
+    */
+  private case class Enclosing(outerTypeParams: List[TypeDef], receiver: Option[ValDef], implPrefix: String)
+  private val inHolder = Enclosing(Nil, None, "")
+
+  private def generate(
+      dd: DefDef,
+      implName: TermName,
+      holderIsWhitebox: Boolean,
+      enclosing: Enclosing
+  ): Generated = {
+    val DefDef(mods, name, ownTparams, paramss, tpt, Forward(bundle, methodTree, whiteboxTree)) = dd: @unchecked
     val isWhitebox = whiteboxTree.fold(holderIsWhitebox)(whiteboxValue(_, s"MacroAdapters.forward in $name"))
     val glueName = if (isWhitebox) whiteboxGlueName else blackboxGlueName
-    val method = methodTree match {
-      case Literal(Constant(method: String)) => TermName(method)
-      case _                                 =>
+    val call = methodTree match {
+      case Literal(Constant(text: String)) => cq.MacroAdaptersCall.parse(text).fold(fail(methodTree.pos, _), identity)
+      case _                               =>
         fail(methodTree.pos, s"the method name passed to MacroAdapters.forward in $name has to be a string literal")
     }
     if (tpt.isEmpty) fail(dd.pos, s"$name needs an explicit result type")
     if (mods.hasFlag(Flag.MACRO)) fail(dd.pos, s"$name is already a macro")
     paramss.flatten.foreach { param =>
-      if (isRepeated(param.tpt))
-        fail(param.pos, s"varargs parameter ${param.name} of $name is not supported, write this adapter by hand")
       if (param.name.decodedName.toString.startsWith("evidence$"))
         fail(dd.pos, s"context bounds of $name are not supported, use an explicit implicit parameter list instead")
     }
+    val tparams = enclosing.outerTypeParams ++ ownTparams
     tparams.foreach { tparam =>
       if (hasBoundedHoles(tparam))
         fail(tparam.pos, s"type parameter ${tparam.name} of $name has bounded holes, which are not supported")
+    }
+    val valueParams = enclosing.receiver.toList ++ paramss.flatten
+    call.unknownNames(
+      name.decodedName.toString,
+      tparams.map(_.name.decodedName.toString),
+      valueParams.map(_.name.decodedName.toString)
+    ) match {
+      case Nil    => ()
+      case errors => fail(methodTree.pos, errors.mkString("\n"))
     }
 
     val ctx = TermName("c")
@@ -196,7 +225,13 @@ final private[hearth] class MacroAdaptersMacros(val c: whitebox.Context) {
     val resultVal = TermName("result$macroAdapter")
 
     val implParamss = paramss.map(_.map { param =>
-      ValDef(Modifiers(Flag.PARAM), param.name, tq"$ctxRef.Tree", EmptyTree)
+      val tree = tq"$ctxRef.Tree"
+      val tpe = param.tpt match {
+        case repeated @ AppliedTypeTree(fun, _) if isRepeated(repeated) =>
+          treeCopy.AppliedTypeTree(repeated, fun.duplicate, List(tree))
+        case _ => tree
+      }
+      ValDef(Modifiers(Flag.PARAM), param.name, tpe, EmptyTree)
     })
     val tags = tparams.map { tparam =>
       ValDef(
@@ -223,26 +258,45 @@ final private[hearth] class MacroAdaptersMacros(val c: whitebox.Context) {
               }"""
       }
     }
-    val args = paramss.flatten.map { param =>
-      q"$bundleVal.c.Expr[${withoutByName(param.tpt.duplicate)}](${param.name}.asInstanceOf[$bundleVal.c.Tree])"
+    val receiverArg = enclosing.receiver.map { receiver =>
+      receiver.name.decodedName.toString -> q"$bundleVal.Expr.macroReceiver[${receiver.tpt.duplicate}]"
     }
-    val targs = tparams.map(tparam => Ident(tparam.name))
-    val call = {
-      val select = q"$bundleVal.$method"
+    val paramArgs = paramss.flatten.map { param =>
+      val arg = param.tpt match {
+        case repeated @ AppliedTypeTree(_, List(elem)) if isRepeated(repeated) =>
+          val tree = TermName("tree$macroAdapter")
+          q"${param.name}.map(($tree: $ctxRef.Tree) => $bundleVal.c.Expr[${elem.duplicate}]($tree.asInstanceOf[$bundleVal.c.Tree]))"
+        case other =>
+          q"$bundleVal.c.Expr[${withoutByName(other.duplicate)}](${param.name}.asInstanceOf[$bundleVal.c.Tree])"
+      }
+      param.name.decodedName.toString -> arg
+    }
+    val argsByName = (receiverArg.toList ++ paramArgs).toMap
+    val (targs, argLists) = call.explicit match {
+      case None =>
+        (tparams.map(tparam => Ident(tparam.name)), List((receiverArg.toList ++ paramArgs).map(_._2)))
+      case Some(cq.MacroAdaptersCall.Explicit(typeArgs, lists, _)) =>
+        (
+          typeArgs.getOrElse(Nil).map(name => Ident(tparams.find(_.name.decodedName.toString == name).get.name)),
+          lists.map(_.map(argsByName(_).duplicate))
+        )
+    }
+    val callTree = {
+      val select = q"$bundleVal.${TermName(call.method).encodedName.toTermName}"
       val withTypes = if (targs.isEmpty) select else q"$select[..$targs]"
-      if (args.isEmpty) withTypes else q"$withTypes(..$args)"
+      argLists.filter(_.nonEmpty || call.explicit.isDefined).foldLeft(withTypes)((fun, args) => q"$fun(..$args)")
     }
     val body = q"""{
       val $bundleVal = new ${bundle.duplicate}($ctxRef)
       ..$typeEvidences
-      val $resultVal: $bundleVal.Expr[${tpt.duplicate}] = $call
+      val $resultVal: $bundleVal.Expr[${tpt.duplicate}] = $callTree
       $resultVal.asInstanceOf[$ctxRef.Expr[${tpt.duplicate}]]
     }"""
     val implementation = atPos(dd.rhs.pos.focus)(
       DefDef(
         NoMods,
         implName,
-        tparams.map(_.duplicate),
+        tparams.map(withoutVariance),
         implParamss ++ (if (tags.isEmpty) Nil else List(tags)),
         tq"$ctxRef.Expr[${tpt.duplicate}]",
         body
@@ -250,18 +304,46 @@ final private[hearth] class MacroAdaptersMacros(val c: whitebox.Context) {
     )
     def entryPoint(holder: TermName): DefDef = {
       val implRef = Select(Select(Ident(holder), glueName.toTermName), implName)
-      val macroRef = if (targs.isEmpty) implRef else TypeApply(implRef, targs.map(_.duplicate))
+      val macroRef = if (tparams.isEmpty) implRef else TypeApply(implRef, tparams.map(tparam => Ident(tparam.name)))
       treeCopy.DefDef(
         dd,
         Modifiers(mods.flags | Flag.MACRO, mods.privateWithin, mods.annotations),
         name,
-        tparams,
+        ownTparams,
         paramss,
         tpt,
         atPos(dd.rhs.pos)(macroRef)
       )
     }
     Generated(dd, isWhitebox, entryPoint, implementation)
+  }
+
+  // A class's type parameter may be variant, a method's may not.
+  private def withoutVariance(tparam: TypeDef): TypeDef =
+    TypeDef(Modifiers(Flag.PARAM), tparam.name, tparam.tparams.map(_.duplicate), tparam.rhs.duplicate)
+
+  private def isForward(tree: Tree): Boolean = tree match {
+    case DefDef(_, _, _, _, _, Forward(_, _, _)) => true
+    case _                                       => false
+  }
+
+  private def receiverOf(cls: ClassDef): ValDef = {
+    val constructorParams = cls.impl.body.collectFirst { case DefDef(_, termNames.CONSTRUCTOR, _, vparamss, _, _) =>
+      vparamss
+    }
+    constructorParams match {
+      case Some(List(List(receiver))) if !receiver.mods.hasFlag(Flag.IMPLICIT) => receiver
+      case _                                                                   =>
+        fail(
+          cls.pos,
+          s"implicit class ${cls.name} has to take exactly one parameter (and no implicit parameters) to have MacroAdapters.forward entry points"
+        )
+    }
+  }
+
+  private def isImplicitClass(tree: Tree): Boolean = tree match {
+    case cls: ClassDef => cls.mods.hasFlag(Flag.IMPLICIT) && cls.impl.body.exists(isForward)
+    case _             => false
   }
 
   def transform(annottees: Tree*): Tree = {
@@ -271,9 +353,9 @@ final private[hearth] class MacroAdaptersMacros(val c: whitebox.Context) {
       case (cls: ClassDef) :: (module: ModuleDef) :: Nil => (cls, Some(module))
       case _ => fail(c.enclosingPosition, "it can only annotate an object, a class or a trait")
     }
-    val (holderName, body) = holder match {
-      case module: ModuleDef => (module.name, module.impl.body)
-      case cls: ClassDef     => (cls.name.toTermName, cls.impl.body)
+    val (holderName, holderTypeParams, body) = holder match {
+      case module: ModuleDef => (module.name, Nil, module.impl.body)
+      case cls: ClassDef     => (cls.name.toTermName, cls.tparams, cls.impl.body)
     }
 
     val holderIsWhitebox = c.prefix.tree match {
@@ -281,19 +363,32 @@ final private[hearth] class MacroAdaptersMacros(val c: whitebox.Context) {
       case Apply(_, List(arg)) => whiteboxValue(arg, "@MacroAdapters")
       case _                   => false
     }
-    val forwards = body.collect { case dd @ DefDef(_, _, _, _, _, Forward(_, _, _)) => dd }
+    val forwards: List[(DefDef, Enclosing)] = body.flatMap {
+      case dd: DefDef if isForward(dd)           => List(dd -> inHolder.copy(outerTypeParams = holderTypeParams))
+      case cls: ClassDef if isImplicitClass(cls) =>
+        val enclosing = Enclosing(cls.tparams, Some(receiverOf(cls)), s"${cls.name.encodedName.toString}$$")
+        cls.impl.body.collect { case dd: DefDef if isForward(dd) => dd -> enclosing }
+      case _ => Nil
+    }
     if (forwards.isEmpty)
       fail(c.enclosingPosition, s"$holderName has no method with MacroAdapters.forward[Bundle](\"method\") as its body")
-    val overloaded = forwards.groupBy(_.name).collect { case (name, defs) if defs.size > 1 => name }.toSet
-    val overloadIndex = scala.collection.mutable.Map.empty[TermName, Int]
-    val generated = forwards.map { dd =>
+    def baseName(dd: DefDef, enclosing: Enclosing) = enclosing.implPrefix + dd.name.encodedName.toString
+    val overloaded = forwards
+      .groupBy { case (dd, enclosing) => baseName(dd, enclosing) }
+      .collect {
+        case (name, defs) if defs.size > 1 => name
+      }
+      .toSet
+    val overloadIndex = scala.collection.mutable.Map.empty[String, Int]
+    val generated = forwards.map { case (dd, enclosing) =>
+      val base = baseName(dd, enclosing)
       val implName =
-        if (overloaded(dd.name)) {
-          val index = overloadIndex.getOrElse(dd.name, 0) + 1
-          overloadIndex(dd.name) = index
-          TermName(s"${dd.name.encodedName.toString}$$$index")
-        } else dd.name.encodedName.toTermName
-      generate(dd, implName, holderIsWhitebox)
+        if (overloaded(base)) {
+          val index = overloadIndex.getOrElse(base, 0) + 1
+          overloadIndex(base) = index
+          TermName(s"$base$$$index")
+        } else TermName(base)
+      generate(dd, implName, holderIsWhitebox, enclosing)
     }
 
     // A whitebox implementation needs a whitebox context, so whitebox and blackbox entry points get separate glues.
@@ -313,7 +408,15 @@ final private[hearth] class MacroAdaptersMacros(val c: whitebox.Context) {
     val entryPoints = generated.map(g => g.original -> g.entryPoint(holderName)).toMap
     def withEntryPoints(body: List[Tree]): List[Tree] = body.map {
       case dd: DefDef if entryPoints.contains(dd) => entryPoints(dd)
-      case other                                  => other
+      case cls: ClassDef if isImplicitClass(cls)  =>
+        treeCopy.ClassDef(
+          cls,
+          cls.mods,
+          cls.name,
+          cls.tparams,
+          treeCopy.Template(cls.impl, cls.impl.parents, cls.impl.self, withEntryPoints(cls.impl.body))
+        )
+      case other => other
     }
 
     // Macro implementations have to be static, so a class or a trait keeps the glue in its companion object.

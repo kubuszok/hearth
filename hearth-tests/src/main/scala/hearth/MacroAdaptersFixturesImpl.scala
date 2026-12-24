@@ -66,4 +66,44 @@ trait MacroAdaptersFixturesImpl { this: MacroCommons =>
       }
     }
   }
+
+  def describeReceiver[A: Type](receiver: Expr[A], label: Expr[String]): Expr[String] = {
+    val typeName = Expr(Type[A].plainPrint)
+    Expr.quote(Expr.splice(label) + ": " + Expr.splice(receiver).toString + " (" + Expr.splice(typeName) + ")")
+  }
+
+  def describeList[A: Type](list: Expr[List[A]]): Expr[String] = {
+    val typeName = Expr(Type[A].plainPrint)
+    Expr.quote(Expr.splice(list).mkString(", ") + " (" + Expr.splice(typeName) + ")")
+  }
+
+  def swapped[X: Type, Y: Type](x: Expr[X], y: Expr[Y]): Expr[String] = {
+    val typeNames = Expr(Type[X].plainPrint + ", " + Type[Y].plainPrint)
+    Expr.quote(Expr.splice(x).toString + "/" + Expr.splice(y).toString + " (" + Expr.splice(typeNames) + ")")
+  }
+
+  def curried(a: Expr[Int])(b: Expr[String]): Expr[String] =
+    Expr.quote(Expr.splice(a).toString + " then " + Expr.splice(b))
+
+  def factoryResult[R: Type](factory: Expr[Any]): Expr[String] = {
+    val typeName = Expr(Type[R].plainPrint)
+    Expr.quote(Expr.splice(typeName) + " from " + Expr.splice(factory).toString.nonEmpty.toString)
+  }
+
+  def sumValues(label: Expr[String], values: VarArgs[Int]): Expr[String] = {
+    implicit val int: Type[Int] = Type.of[Int]
+    val description = Expr(
+      values.toIterableOption.fold("passed as a sequence")(written => s"${written.size} written out")
+    )
+    val all = values.toSeqExpr
+    Expr.quote(Expr.splice(label) + ": " + Expr.splice(all).sum.toString + " (" + Expr.splice(description) + ")")
+  }
+
+  def interpolate(context: Expr[StringContext], args: VarArgs[Any]): Expr[String] = {
+    implicit val any: Type[Any] = Type.of[Any]
+    val written = args.toIterableOption.getOrElse(Nil)
+    val count = Expr(written.size)
+    val all = VarArgs.from(written)
+    Expr.quote(Expr.splice(context).s(Expr.splice(all)*) + " (" + Expr.splice(count).toString + " arguments)")
+  }
 }

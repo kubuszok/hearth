@@ -448,6 +448,17 @@ Scala 3):
        (so the shared method takes them as context bounds or implicit parameters),
  - the result has to be an `Expr` of `R` or of its subtype.
 
+The same rules extend to a few more shapes:
+
+ - **varargs** `values: A*` are passed as [`VarArgs[A]`](#varargs) (on Scala 3 make them `inline values: A*` if the
+   macro should see the individual arguments, as with hand-written adapters),
+ - in an annotated **class or trait** (`class Builder[P] { def apply[T](...) }`), the class's type parameters come
+   before the method's own: `bundle.methodName[P, T](...)`,
+ - in an **implicit class** of the annotated holder (Scala 2) or an **extension** in it (Scala 3), the receiver comes
+   first: its type parameters before the method's own, the receiver itself before the method's parameters (see
+   [receivers](#receivers-implicit-classes-and-extension-methods) below),
+ - an **explicit call** lists exactly what to pass (see [explicit calls](#explicit-calls) below).
+
 In other words, `def derived[A](implicit config: ShowConfig): Show[A] = MacroAdapters.forward[ShowMacros]("deriveShow")`
 generates the same adapter as this hand-written one:
 
@@ -467,6 +478,95 @@ inline def derived[A](using config: ShowConfig): Show[A] = ${ derivedImpl[A]('co
 private def derivedImpl[A](config: Expr[ShowConfig])(using A: Type[A], quotes: Quotes): Expr[Show[A]] =
   new ShowMacros(quotes).deriveShow[A](config)
 ```
+
+#### Receivers: implicit classes and extension methods
+
+A macro called as a method of a value (`value.toJson`, `"..."`-interpolators, `obj.modify(_.field)`) is written as a
+method of an implicit class on Scala 2 and as an extension method on Scala 3. Put them into the annotated holder; the
+shared method takes the receiver as its first parameter:
+
+```scala
+// shared
+def deriveToJson[A: Type](value: Expr[A], config: Expr[JsonConfig]): Expr[String] = ...
+
+// Scala 2
+@MacroAdapters
+object syntax {
+  implicit class JsonOps[A](private val value: A) extends AnyVal {
+    def toJson(implicit config: JsonConfig): String = MacroAdapters.forward[JsonMacros]("deriveToJson")
+  }
+}
+
+// Scala 3
+@MacroAdapters
+object syntax {
+  extension [A](value: A) {
+    inline def toJson(using config: JsonConfig): String = MacroAdapters.forward[JsonMacros]("deriveToJson")
+  }
+}
+```
+
+On Scala 3 the receiver is simply a parameter (`'value`). On Scala 2 the macro is called on the implicit class's
+instance (`c.prefix` is `JsonOps[A](value)`), and the generated code unwraps it with `Expr.macroReceiver[A]` - which
+you can also call in a hand-written Scala 2 adapter:
+
+```scala
+// Scala 2, hand-written
+implicit class JsonOps[A](private val value: A) extends AnyVal {
+  def toJson(implicit config: JsonConfig): String = macro JsonMacros.toJsonImpl[A]
+}
+class JsonMacros(val c: blackbox.Context) extends MacroCommonsScala2 with JsonMacrosImpl {
+  def toJsonImpl[A: c.WeakTypeTag](config: c.Expr[JsonConfig]): c.Expr[String] =
+    deriveToJson[A](Expr.macroReceiver[A], config)
+}
+```
+
+`Expr.macroReceiver[A]` returns the argument of the implicit class (or of an implicit conversion), the expression as
+the user wrote it (it is not evaluated, so splice it once), and reports an error if the macro was called on something
+else (e.g. a stored `val ops = new JsonOps(x)`). The implicit class has to take exactly one parameter (and no
+implicit ones), the extension one parameter (and no `using` clauses). A receiver the macro does not need (e.g.
+`implicit class ShowDerived(companion: Show.type)` adding `Show.derived[A]`) is left out with an explicit call:
+`MacroAdapters.forward[ShowMacros]("deriveShow[A]")`.
+
+#### Explicit calls
+
+When the shared method does not take every type parameter and parameter of the entry point, in the same order, write
+the call in the string: `MacroAdapters.forward[Bundle]("method[B, A](b, a)(c)")`. It passes exactly the listed type
+parameters and parameters (the receiver included, by its name), each parenthesized group as a separate parameter list;
+`"method[A]"` passes no value arguments at all, `"method[A]()"` an empty parameter list. Type arguments and arguments
+have to be names of the entry point's type parameters and parameters (anything else is an
+`@MacroAdapters: x in "..." is not a parameter of method` error), e.g.:
+
+```scala
+// one shared method for 23 overloads, which only needs the result type
+def wireWith[A, B, RES](factory: (A, B) => RES): RES = MacroAdapters.forward[WiringMacros]("wireWith[RES](factory)")
+// the shared method takes the type parameters in a different order and does not need the evidence
+def apply[P](t: T)(implicit ev: Refined[T, P] =:= FTP, v: Validate[T, P]): FTP =
+  MacroAdapters.forward[RefinedMacros]("applyRef[FTP, T, P](t, v)")
+```
+
+The generated code is still type-checked, and `Expr`s are covariant, so an `Expr[(A, B) => RES]` can be passed where
+the shared method takes an `Expr[Any]`.
+
+#### Platform-specific logic around the shared method
+
+The generated code calls a method of the bundle, which does not have to be the shared method: when one platform has
+to do something around it (e.g. bind an argument before the derivation sees it), give the shared trait an entry-point
+method and override it in that platform's bundle:
+
+```scala
+// shared
+def toJsonEntry[A: Type](value: Expr[A], config: Expr[JsonConfig]): Expr[String] = deriveToJson[A](value, config)
+
+// Scala 2 bundle
+override def toJsonEntry[A: Type](value: Expr[A], config: Expr[JsonConfig]): Expr[String] =
+  withConfigBound(config)(deriveToJson[A](value, _))
+```
+
+Both entry points then forward to `"toJsonEntry"`. Bundles that take more constructor parameters than the context
+(or type parameters) cannot be created by the generated code, so keep hand-written adapters for them.
+
+#### Where the generated code goes
 
 On Scala 2 the implementations live in a private class nested in the annotated object, on Scala 3 they are private
 methods of the object (named `name$macroAdapter`). If you annotate a class or a trait (e.g. a `XxxCompanionCompat`
@@ -491,12 +591,14 @@ Setup:
  - Scala 3: the [`hearth-cross-quotes` compiler plugin](cross-quotes.md) handles it (in both its default and
    `typed=false` modes). Entry points have to be `inline def`s (or `inline given`s, `transparent inline def`s).
 
-Shapes that need extra logic are not supported, keep a hand-written adapter for them (other entry points of the same
-object can still be generated): `c.prefix` receivers (implicit classes on Scala 2, extension methods on Scala 3), varargs
-parameters, context bounds on the entry point (write an explicit `implicit`/`using` parameter instead), type parameters
-with bounded holes (`F[_ <: X]`) or kinds other than `A`, `F[_, ...]` and `Alg[_[_]]`, bundles with constructor
-parameters other than the context, and entry points whose type parameters differ from the shared method's. Each of
-them is reported with an `@MacroAdapters: ...` compile error.
+Shapes that are not supported, keep a hand-written adapter for them (other entry points of the same object can still
+be generated): context bounds on the entry point (write an explicit `implicit`/`using` parameter instead), type
+parameters with bounded holes (`F[_ <: X]`) or kinds other than `A`, `F[_, ...]` and `Alg[_[_]]`, implicit classes
+with more than one (or implicit) parameters and extensions with `using` clauses, and explicit calls with arguments
+other than the entry point's own type parameters and parameters. Each of them is reported with an
+`@MacroAdapters: ...` compile error. Bundles with constructor parameters other than the context (or with type
+parameters) and entry points that inspect the macro application itself (`c.macroApplication`) cannot be generated
+either.
 
 Whitebox macros: on Scala 2 the generated implementations are blackbox unless you ask for whitebox ones - for every
 entry point of the holder with `@MacroAdapters(whitebox = true)`, or for a single one with
@@ -1729,6 +1831,13 @@ args.toIterableOption match {
   case Some(exprs) => // written out (also `method()`): one Expr[A] per argument
   case None        => // `method(xs*)`: handle the sequence as a whole (or report an error)
 }
+```
+
+`toSeqExpr` (since 0.4.8) gives all the arguments as one `Expr[Seq[A]]` in both cases, e.g. to pass them on to a
+runtime method that takes a `Seq`:
+
+```scala
+Expr.quote { registry.registerAll(Expr.splice(args.toSeqExpr)) }
 ```
 
 If you want to pass variadic arguments into AST, you can use `VarArgs.apply` or `VarArgs.from`, combined with `Expr.splice`:

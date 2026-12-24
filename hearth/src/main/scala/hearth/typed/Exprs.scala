@@ -968,6 +968,13 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
 
     def from[A: Type](iterable: Iterable[Expr[A]]): Expr[Seq[A]]
     final def apply[A: Type](exprs: Expr[A]*): Expr[Seq[A]] = from(exprs.to(Iterable))
+
+    /** All the arguments as one `Seq[A]` expression, also when they were passed as a sequence (`f(xs*)` / `f(xs: _*)`),
+      * which [[toIterable]] cannot split.
+      *
+      * @since 0.4.8
+      */
+    def toSeqExpr[A: Type](args: VarArgs[A]): Expr[Seq[A]]
   }
 
   implicit final class VarArgsMethods[A](private val varArgs: VarArgs[A]) {
@@ -978,6 +985,9 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
     def toList: List[Expr[A]] = toIterable.toList
     def toVector: Vector[Expr[A]] = toIterable.toVector
     def to[C](factory: scala.collection.Factory[Expr[A], C]): C = toIterable.to(factory)
+
+    /** @see [[VarArgsModule.toSeqExpr]] @since 0.4.8 */
+    def toSeqExpr(implicit A: Type[A]): Expr[Seq[A]] = VarArgs.toSeqExpr(varArgs)
   }
 
   /** Provides support for building pattern-matching expressions.
