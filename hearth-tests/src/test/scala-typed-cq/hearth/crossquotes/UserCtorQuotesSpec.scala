@@ -10,17 +10,19 @@ final class UserCtorQuotesSpec extends MacroSuite {
   private val List = "scala.collection.immutable.List"
 
   private def expected: Data = Data.map(
-        "Type.of" -> Data(
-          s"scala.util.Either[$Alg[scala.Option, scala.Int], hearth.examples.userctors.BiAlg[scala.Some, scala.Option]]"
-        ),
-        "of a type parameter" -> Data(s"$Alg[$List, scala.Int]"),
-        "Expr.quote" -> Data(true),
-        "lambda" -> Data(true),
-        "anonymous class" -> Data("anonymous class"),
-        "nested" -> Data("hearth.examples.userctors.BiAlg[scala.Option, scala.Some] true")
-      )
+    "Type.of" -> Data(
+      s"scala.util.Either[$Alg[scala.Option, scala.Int], hearth.examples.userctors.BiAlg[scala.Some, scala.Option]]"
+    ),
+    "of a type parameter" -> Data(s"$Alg[$List, scala.Int]"),
+    "Expr.quote" -> Data(true),
+    "lambda" -> Data(true),
+    "anonymous class" -> Data("anonymous class"),
+    "nested" -> Data("hearth.examples.userctors.BiAlg[scala.Option, scala.Some] true")
+  )
 
-  group("User-defined type constructors as implicit evidences in Type.of, Expr.quote, nested quotes, lambdas, anonymous classes and of[G]") {
+  group(
+    "User-defined type constructors as implicit evidences in Type.of, Expr.quote, nested quotes, lambdas, anonymous classes and of[G]"
+  ) {
 
     test("hand-written") {
       UserCtorQuotesFixtures.testHandWrittenCtorsInQuotes <==> expected
