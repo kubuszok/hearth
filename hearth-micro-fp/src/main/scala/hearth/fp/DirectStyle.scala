@@ -1,6 +1,7 @@
 package hearth
 package fp
 
+import scala.annotation.unchecked.uncheckedVariance
 import scala.util.{Failure, Success, Try}
 import scala.util.control.{ControlThrowable, NoStackTrace}
 
@@ -19,8 +20,25 @@ import scala.util.control.{ControlThrowable, NoStackTrace}
   *
   * and it would handle: errors, missing values, etc. as if we used something like for-comprehension/traverse, etc.
   *
-  * It is not as seamless as Scala 3 direct-style relying on context functions and passing `runSafe` as `given`, but
-  * still, occasionally it can make the code easier to read, especially if we're working with some structure that does
+  * [[DirectStyle.scope]] does the same without naming the `runSafe` function - it passes the [[DirectStyle.RunSafe]]
+  * implicitly (through a context function on Scala 3, a macro on Scala 2) to [[DirectStyle.runSafe]]:
+  *
+  * {{{
+  * import hearth.fp.DirectStyle.{runSafe, scope}
+  *
+  * scope[F] {
+  *   val a: A = runSafe(fa: F[A])
+  *   val b: B = runSafe(fb: F[B])
+  *   ...
+  *   c: C
+  * } // : F[C]
+  * }}}
+  *
+  * Prefer `scope` in new code; `scoped` stays. A helper method taking `(implicit runSafe: RunSafe[F])` works with both:
+  * inside `scope` the implicit is passed for us, inside `scoped { implicit runSafe => ... }` we mark the parameter as
+  * implicit.
+  *
+  * Occasionally direct style makes the code easier to read, especially if we're working with some structure that does
   * not support `Applicative`/`Traverse`/etc., e.g.:
   *
   * {{{
@@ -62,7 +80,7 @@ object DirectStyle {
 
   def apply[F[_]](implicit F: DirectStyle[F]): DirectStyle[F] = F
 
-  /** Direct-style block in which [[runSafe]] extracts values of `F[X]`, without naming the `runSafe` function:
+  /** Direct-style block in which [[runSafe]] extracts values of `F[X]`, with the [[RunSafe]] passed implicitly:
     *
     * {{{
     * import hearth.fp.DirectStyle.{runSafe, scope}
@@ -76,21 +94,38 @@ object DirectStyle {
     *
     * Nested scopes may use the same or different `F`s: [[runSafe]] belongs to the innermost scope of its `F`.
     *
-    * It works the same as [[DirectStyle.scoped]] (with the same stack-safety caveat), and both can be mixed.
+    * It works the same as [[DirectStyle.scoped]] (with the same stack-safety caveat), and both can be mixed. A helper
+    * method called inside the scope takes it as an implicit parameter and uses [[runSafe]] in its body:
+    *
+    * {{{
+    * def sum(a: Option[Int], b: Option[Int])(implicit runSafe: RunSafe[Option]): Int = runSafe(a) + runSafe(b)
+    *
+    * scope[Option](sum(Option(1), Option(2))) // Some(3)
+    * }}}
     *
     * @since 0.4.8
     */
   def scope[F[_]]: ScopeBuilder[F] = new ScopeBuilder[F]
 
-  /** Extracts the value of `value` inside the innermost [[scope]] of the same `F`.
+  /** Extracts the value of `value` inside the innermost [[scope]] of the same `F` (or a `scoped` block whose `runSafe`
+    * is marked `implicit`).
     *
     * @since 0.4.8
     */
-  def runSafe[F[_], A](value: => F[A])(implicit scope: DirectStyleScope[F]): A = scope.run(value)
+  def runSafe[F[_], A](value: => F[A])(implicit runSafe: RunSafe[F]): A = runSafe(value)
 
-  final class RunSafe[F[_]](directStyle: DirectStyle[F]) {
+  /** Extracts values of `F[X]` inside the block of [[DirectStyle.scoped]] or [[DirectStyle.scope]] that created it.
+    *
+    * `F` is contravariant (since 0.4.8), so the `RunSafe` of `Option` also extracts a `Some[A]`, whose `F` is inferred
+    * as `Some`.
+    */
+  @scala.annotation.implicitNotFound(
+    "runSafe(...), and any method taking an implicit RunSafe[F], can only be used inside DirectStyle.scope[F] { ... } (or MIO.scope { ... }) with the same F, found none for ${F}"
+  )
+  final class RunSafe[-F[_]](directStyle: DirectStyle[F]) extends RunSafeOutsideOfScope {
     def apply[A](value: => F[A]): A = directStyle.runUnsafe(this.asOwner)(value)
-    private[DirectStyle] def asOwner: ScopeOwner[F] = this.asInstanceOf[ScopeOwner[F]]
+    // Only the block that created this `RunSafe` reads its owner, with the `F` it was created for.
+    private[DirectStyle] def asOwner: ScopeOwner[F @uncheckedVariance] = this.asInstanceOf[ScopeOwner[F]]
 
     // For debugging purposes
     private lazy val id = counter.getAndIncrement()

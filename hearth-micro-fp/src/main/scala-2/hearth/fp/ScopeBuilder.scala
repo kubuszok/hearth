@@ -3,28 +3,21 @@ package fp
 
 import scala.language.experimental.macros
 
-/** The [[DirectStyle.RunSafe]] of the innermost [[DirectStyle.scope]] of `F`, which [[DirectStyle.runSafe]] uses.
+/** A parent of [[DirectStyle.RunSafe]], so that its companion is in the implicit scope of every `RunSafe[F]`. */
+private[fp] trait RunSafeOutsideOfScope
+
+/** Fills in the [[DirectStyle.RunSafe]] while `scope[F] { ... }`'s body is typechecked, before the macro replaces it
+  * with the `RunSafe` of the scope. Anywhere else it stays, and reports that `runSafe` is used outside of a scope.
   *
-  * Created by the code that `scope[F] { ... }` expands to (which is why the constructor is public), not by users.
-  *
-  * @since 0.4.8
+  * It is a public top-level object because a `scope` around an `Expr.quote` of Cross-Quotes sees the quoted code
+  * printed and parsed again before the scope is expanded, with this reference in it.
   */
-final class DirectStyleScope[-F[_]](runSafe: DirectStyle.RunSafe[F]) {
+object RunSafeOutsideOfScope {
 
-  /** Extracts `value` - `F` is contravariant, so a scope of `Option` also extracts a `Some[A]`, whose `F` is inferred
-    * as `Some`.
-    */
-  def run[A](value: => F[A]): A = runSafe(value)
-}
-object DirectStyleScope {
-
-  /** Fills in the `DirectStyleScope` while `scope[F] { ... }`'s body is typechecked, before the macro replaces it.
-    * Anywhere else it stays, and reports that `runSafe` is used outside of a scope.
-    */
   @scala.annotation.compileTimeOnly(
-    "runSafe(...), and any method taking an implicit DirectStyleScope[F], can only be used inside DirectStyle.scope[F] { ... } (or MIO.scope { ... }) with the same F"
+    "runSafe(...), and any method taking an implicit RunSafe[F], can only be used inside DirectStyle.scope[F] { ... } (or MIO.scope { ... }) with the same F"
   )
-  implicit def notInScope[F[_]]: DirectStyleScope[F] = sys.error("runSafe(...) used outside of DirectStyle.scope")
+  implicit def notInScope[F[_]]: DirectStyle.RunSafe[F] = sys.error("runSafe(...) used outside of DirectStyle.scope")
 }
 
 /** Builds a [[DirectStyle.scope]]: `scope[F] { ... }`.
@@ -40,11 +33,10 @@ final class ScopeBuilder[F[_]] {
   def apply[A](body: A)(implicit F: DirectStyle[F]): F[A] = macro ScopeBuilderMacros.applyImpl[F, A]
 }
 
-/** Scala 2 has no context functions, so `body` is typechecked with `DirectStyleScope.notInScope` filling in every
-  * `DirectStyleScope[F]` that [[DirectStyle.runSafe]] (or a helper taking the scope implicitly) needs. This macro
-  * replaces those of its own `F` with the `DirectStyleScope` of a `DirectStyle.scoped` block, and moves `body` into
-  * that block. Scopes nested in `body` are expanded first, so they have already replaced theirs: the remaining ones
-  * belong to this scope.
+/** Scala 2 has no context functions, so `body` is typechecked with `RunSafeOutsideOfScope.notInScope` filling in every
+  * `RunSafe[F]` that [[DirectStyle.runSafe]] (or a helper taking it implicitly) needs. This macro replaces those of its
+  * own `F` with the `RunSafe` of a `DirectStyle.scoped` block, and moves `body` into that block. Scopes nested in
+  * `body` are expanded first, so they have already replaced theirs: the remaining ones belong to this scope.
   */
 final private[fp] class ScopeBuilderMacros(val c: scala.reflect.macros.blackbox.Context) {
   import c.universe.*
@@ -54,38 +46,21 @@ final private[fp] class ScopeBuilderMacros(val c: scala.reflect.macros.blackbox.
       ATag: c.WeakTypeTag[A]
   ): c.Tree = {
     val fCtor = FTag.tpe.typeConstructor
-    val notInScope = typeOf[DirectStyleScope.type].member(TermName("notInScope"))
-    // `DirectStyleScope` is contravariant, so the fallback itself is inferred as `notInScope[Any]`: the `F` it stands
-    // for is in the parameter it is passed to - `runSafe`'s `DirectStyleScope[Some]` for `runSafe(Some(a))`, which a
-    // scope of `Option` serves, or the `DirectStyleScope[F]` of a helper method that takes the scope implicitly.
-    // `baseType` also sees through an alias of the scope type (`type OptScope = DirectStyleScope[Option]`).
-    val scopeClass = typeOf[DirectStyleScope[Option]].typeSymbol
+    val notInScope = typeOf[RunSafeOutsideOfScope.type].member(TermName("notInScope"))
+    // `RunSafe` is contravariant, so the fallback itself is inferred as `notInScope[Any]`: the `F` it stands for is in
+    // the parameter it is passed to - `runSafe`'s `RunSafe[Some]` for `runSafe(Some(a))`, which a scope of `Option`
+    // serves, or the `RunSafe[F]` of a helper method that takes it implicitly. `baseType` also sees through an alias of
+    // the `RunSafe` type (`type OptionRunSafe = RunSafe[Option]`).
+    val runSafeClass = typeOf[DirectStyle.RunSafe[Option]].typeSymbol
     def isThisScopes(parameter: Type): Boolean = {
       val byValue = parameter match {
         case TypeRef(_, byName, List(underlying)) if byName == definitions.ByNameParamClass => underlying
         case _                                                                              => parameter
       }
-      byValue.baseType(scopeClass).typeArgs match {
+      byValue.baseType(runSafeClass).typeArgs match {
         case List(scopeF) => appliedType(scopeF, typeOf[Any]) <:< appliedType(fCtor, typeOf[Any])
         case _            => false
       }
-    }
-
-    // Typechecked first with a placeholder body, so that the scope value and the closure have symbols to refer to.
-    val scopeName = TermName(c.freshName("scope"))
-    val skeleton = c.typecheck(q"""
-      $F.scoped[${ATag.tpe}] { (runSafe: _root_.hearth.fp.DirectStyle.RunSafe[$fCtor]) =>
-        implicit val $scopeName: _root_.hearth.fp.DirectStyleScope[$fCtor] =
-          new _root_.hearth.fp.DirectStyleScope[$fCtor](runSafe)
-        (_root_.scala.Predef.??? : ${ATag.tpe})
-      }""")
-    var scopeSymbol: Symbol = NoSymbol
-    var closureSymbol: Symbol = NoSymbol
-    skeleton.foreach {
-      case closure @ Function(List(_), Block(List(scope: ValDef), _)) if scope.name == scopeName =>
-        closureSymbol = closure.symbol
-        scopeSymbol = scope.symbol
-      case _ =>
     }
 
     def isFallback(tree: Tree): Boolean = tree match {
@@ -93,7 +68,37 @@ final private[fp] class ScopeBuilderMacros(val c: scala.reflect.macros.blackbox.
       case _                 => false
     }
 
-    var replaced = 0
+    def thisScopesFallbacks(tree: Apply): List[Tree] = {
+      val parameters = tree.fun.tpe match {
+        case MethodType(params, _) => params.map(_.info)
+        case _                     => Nil
+      }
+      tree.args.zip(parameters).collect {
+        case (fallback, parameter) if isFallback(fallback) && isThisScopes(parameter) => fallback
+      }
+    }
+    // A scope whose body only nests other scopes does not use its own `RunSafe`, which `-Wunused` would report.
+    val usesRunSafe = body.exists {
+      case apply: Apply => thisScopesFallbacks(apply).nonEmpty
+      case _            => false
+    }
+
+    // Typechecked first with a placeholder body, so that the closure and its `RunSafe` parameter have symbols.
+    val runSafeName = TermName(c.freshName("runSafe"))
+    val skeleton = c.typecheck(q"""
+      $F.scoped[${ATag.tpe}] { (${if (usesRunSafe) runSafeName
+      else termNames.WILDCARD}: _root_.hearth.fp.DirectStyle.RunSafe[$fCtor]) =>
+        (_root_.scala.Predef.??? : ${ATag.tpe})
+      }""")
+    var runSafeSymbol: Symbol = NoSymbol
+    var closureSymbol: Symbol = NoSymbol
+    skeleton.foreach {
+      case closure @ Function(List(runSafe), Typed(_, _)) =>
+        closureSymbol = closure.symbol
+        runSafeSymbol = runSafe.symbol
+      case _ =>
+    }
+
     val withScope = new Transformer {
       override def transform(tree: Tree): Tree = tree match {
         case Apply(fun, args) if args.exists(isFallback) =>
@@ -103,8 +108,7 @@ final private[fp] class ScopeBuilderMacros(val c: scala.reflect.macros.blackbox.
           }
           val withThisScope = args.zipAll(parameters, EmptyTree, NoType).collect {
             case (fallback, parameter) if isFallback(fallback) && isThisScopes(parameter) =>
-              replaced += 1
-              c.internal.setPos(c.internal.setType(Ident(scopeSymbol), scopeSymbol.info), fallback.pos)
+              c.internal.setPos(c.internal.setType(Ident(runSafeSymbol), runSafeSymbol.info), fallback.pos)
             case (arg, _) if arg.nonEmpty => transform(arg)
           }
           treeCopy.Apply(tree, transform(fun), withThisScope)
@@ -115,9 +119,8 @@ final private[fp] class ScopeBuilderMacros(val c: scala.reflect.macros.blackbox.
 
     new Transformer {
       override def transform(tree: Tree): Tree = tree match {
-        // A scope whose body only nests other scopes does not use its own value, which `-Wunused` would report.
-        case Block(List(scope: ValDef), _) if scope.symbol == scopeSymbol =>
-          if (replaced == 0) ownedByClosure else treeCopy.Block(tree, List(scope), ownedByClosure)
+        case closure @ Function(List(runSafe), _) if runSafe.symbol == runSafeSymbol =>
+          treeCopy.Function(closure, List(runSafe), ownedByClosure)
         case _ => super.transform(tree)
       }
     }.transform(skeleton)

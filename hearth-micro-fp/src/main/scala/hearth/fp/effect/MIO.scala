@@ -445,19 +445,21 @@ object MIO {
     */
   def scoped[A](runSafe: DirectStyle.RunSafe[MIO] => A): MIO[A] = DirectStyleForMio.scoped(runSafe)
 
-  /** Direct-style block for `MIO` in which [[hearth.fp.DirectStyle.runSafe]] extracts values of `MIO[X]`, without
-    * naming the `runSafe` function: `MIO.scope { runSafe(mio1) + runSafe(mio2) }`. See [[hearth.fp.DirectStyle.scope]].
+  /** Direct-style block for `MIO` in which [[hearth.fp.DirectStyle.runSafe]] extracts values of `MIO[X]`, with the
+    * `RunSafe` passed implicitly: `MIO.scope { runSafe(mio1) + runSafe(mio2) }`. See [[hearth.fp.DirectStyle.scope]].
+    * Prefer it to [[MIO.scoped]] in new code.
     *
     * @since 0.4.8
     */
   def scope: fp.ScopeBuilder[MIO] = DirectStyle.scope[MIO]
 
   /** The implicit parameter of a helper that uses [[hearth.fp.DirectStyle.runSafe]] on `MIO` values when called inside
-    * [[MIO.scope]]: `def helper(implicit scope: MIO.Scope): Int = runSafe(mio)`.
+    * [[MIO.scope]] (or `MIO.scoped { implicit runSafe => ... }`): `def helper(implicit runSafe: MIO.Scope): Int =
+    * runSafe(mio)`.
     *
     * @since 0.4.8
     */
-  type Scope = fp.DirectStyleScope[MIO]
+  type Scope = DirectStyle.RunSafe[MIO]
 
   /** Whether each Log.scoped should also benchmark the scope duration. */
   var benchmarkScopes: Boolean = false
