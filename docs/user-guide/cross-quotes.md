@@ -309,9 +309,8 @@ Which evidence a quote uses is decided by the same rule on Scala 2 and on Scala 
    only one of them`;
 5. without candidates, the built-in evidence is summoned as before.
 
-Only the constructors that a quote uses are resolved, so unrelated evidences in scope never cause errors. The old
-Scala 3 rewriting (`typed=false`) runs before the typer, so it only recognises `Type.CtorN` and `Type.CtorK1` - see
-below.
+Only the constructors that a quote uses are resolved, so unrelated evidences in scope never cause errors. The rule is
+the same with the old Scala 3 rewriting (`typed=false`).
 
 #### User-defined type constructors
 
@@ -388,13 +387,6 @@ not within its bounds: >: scala.Nothing <: scala.AnyVal`.
     is expected, the same on both versions, e.g. `@GenerateCtor: can only annotate a trait, and Foo is a class` or
     `@GenerateCtor needs the -Ymacro-annotations compiler option on Scala 2 (in the module that declares the type
     constructor)`.
-
-!!! warning "The old Scala 3 rewriting (`typed=false`)"
-
-    Defining user-defined constructors, `apply`, `unapply`, `of` (`Type.Ctor.Of`) and `@GenerateCtor` work in both
-    modes, but the old rewriting runs before the typer, so it cannot tell which implicits are evidences: a quote that
-    mentions a constructor of another kind fails with the compiler's `Reference to G within quotes requires a given
-    scala.quoted.Type[G]`. Use the default typed rewriting for that.
 
 ### Expression Quoting and Splicing
 
