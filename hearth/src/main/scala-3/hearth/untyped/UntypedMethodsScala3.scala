@@ -1527,10 +1527,12 @@ trait UntypedMethodsScala3 extends UntypedMethods { this: MacroCommonsScala3 =>
     private def unsortedMethodsOfSingleSymbol(
         instanceTpe: UntypedType,
         wanted: Symbol => Boolean,
-        fromDeclarations: Boolean
+        fromDeclarationsIfScala: Boolean
     ): List[UntypedMethod] = {
       // An alias's own symbol has no case fields nor primary constructor; those of the aliased class do.
       val symbol = dealiasRecursive(instanceTpe).typeSymbol
+      // Java classes also see the static members of their superclasses, which are not among their declarations.
+      val fromDeclarations = fromDeclarationsIfScala && !symbol.flags.is(Flags.JavaDefined)
       // `fieldMembers` only returns the type's OWN fields, so `val` fields inherited from parent CLASSES (e.g. the
       // constructor vals of an abstract parent) are neither methods nor own fields and would vanish entirely. Walk the
       // base classes and pick up their public, non-synthetic fields, deduplicating by name (closest class wins, since
