@@ -6128,10 +6128,25 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
       }
     }
     accumulator.foldTree((), treeAny.asInstanceOf[Tree])(Symbol.spliceOwner)
-    referenced.iterator.collect {
-      case (sym, tpe) if !defined(sym) =>
-        sym -> (dstrLocalBinding(sym, tpe, isExternal = true): DestructuredExpr.Binding)
+    val external = referenced.iterator.collect {
+      case (sym, tpe) if !defined(sym) => sym -> dstrLocalBinding(sym, tpe, isExternal = true)
     }.toMap
+    val bindings = external.map { case (sym, binding) => sym -> (binding: DestructuredExpr.Binding) }
+    external.foreach { case (sym, binding) =>
+      binding.parseRhs = () =>
+        dstrDefinitionRhs(sym).map { rhs =>
+          dstrImpl(rhs, dstrExternalBindings(rhs) ++ bindings)
+        }
+    }
+    bindings
+  }
+
+  private def dstrDefinitionRhs(symAny: Any): Option[Any] = {
+    import quotes.reflect.*
+    scala.util
+      .Try(symAny.asInstanceOf[Symbol].tree)
+      .toOption
+      .collect { case ValDef(_, _, Some(rhs)) => rhs }
   }
 
   private def dstrUnitTpe: ?? = {

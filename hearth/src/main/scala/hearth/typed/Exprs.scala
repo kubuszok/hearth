@@ -2650,7 +2650,23 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
         val isExternal: Boolean,
         val position: Option[Position],
         private[hearth] val bindingSymbol: Any
-    ) extends Binding
+    ) extends Binding {
+
+      // Set by the platform parser after construction: a new constructor parameter would break binary compatibility.
+      private[hearth] var parseRhs: () => Option[DestructuredExpr] = () => None
+
+      /** The right-hand side this binding was initialized with (`val name = rhs`), destructured.
+        *
+        * For a binding defined in the destructured expression it is the [[ValDefinition.rhs]]. For an [[isExternal]]
+        * one it is read from the definition outside of the parsed expression: a local `val`/`var`/`lazy val` of the
+        * method enclosing the macro call, or (on Scala 3) a proxy that inlining binds an argument or `this` of an
+        * `inline def` to (`val Builder_this = new Builder(...)`), whose reference is all that a macro called from the
+        * `inline def` receives. `None` for parameters, and when the compiler does not give the definition's tree.
+        *
+        * @since 0.4.8
+        */
+      lazy val rhs: Option[DestructuredExpr] = parseRhs()
+    }
 
     /** A reference to a [[Binding]] found by [[DestructuredExpr.findReferences]].
       *
@@ -2710,12 +2726,23 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
       }
       def toUntypedExpr: UntypedExpr = rebuild()
       def plainPrint: String = {
-        val parts = applied.map {
-          case ai: MethodCall.AppliedInstance => ai.value.plainPrint
-          case at: MethodCall.AppliedTypes    => at.typeArgs.map(_.plainPrint).mkString("[", ", ", "]")
-          case av: MethodCall.AppliedValues   => av.args.map(_.plainPrint).mkString("(", ", ", ")")
+        val instance = applied.collectFirst { case ai: MethodCall.AppliedInstance =>
+          ai.value match {
+            case _: Lambda | _: Block => s"(${ai.value.plainPrint})."
+            case other                => s"${other.plainPrint}."
+          }
         }
-        s"${method.name}${parts.mkString}"
+        def values(av: MethodCall.AppliedValues): String = av.args.map(_.plainPrint).mkString("(", ", ", ")")
+        if (method.isConstructor)
+          // the type arguments of a constructor are a part of the constructed type
+          s"new ${tpe.plainPrint}${applied.collect { case av: MethodCall.AppliedValues => values(av) }.mkString}"
+        else {
+          val arguments = applied.collect {
+            case at: MethodCall.AppliedTypes  => at.typeArgs.map(_.plainPrint).mkString("[", ", ", "]")
+            case av: MethodCall.AppliedValues => values(av)
+          }
+          s"${instance.getOrElse("")}${method.name}${arguments.mkString}"
+        }
       }
 
       /** The value this method was called on, as written in the source, normalized across platforms.
@@ -2957,6 +2984,8 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
         val rhs: DestructuredExpr,
         private[hearth] val rebuild: () => UntypedExpr
     ) extends DestructuredExpr {
+      binding.parseRhs = () => Some(rhs)
+
       def toUntypedExpr: UntypedExpr = rebuild()
       override def position: Option[Position] = binding.position
       def plainPrint: String = {

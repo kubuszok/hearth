@@ -3834,6 +3834,21 @@ A reference to a local value defined *outside* of the parsed expression (e.g. a 
 macro) is a `LocalReference` whose `binding.isExternal` is `true`. Local `def`s, classes, objects and type aliases
 become `LocalDefinition`s, so a DSL can reject them at their own position.
 
+`binding.rhs` (since 0.4.8) is the destructured right-hand side the binding was initialized with - the
+`ValDefinition`'s `rhs` for a binding of the parsed expression, and for an external one the right-hand side of the local
+`val`/`var`/`lazy val` of the enclosing method (`None` for parameters). It matters on Scala 3 for a macro called from an
+`inline def`: inlining binds `this` and the arguments of the `inline def` to proxies (`val Builder_this = new
+Builder(...)`) defined outside of the expression the macro receives, which is then only a reference to the proxy. A
+fluent DSL can follow the chain the user wrote through it:
+
+```scala
+def chainOf(node: DestructuredExpr): List[DestructuredExpr.MethodCall] = node match {
+  case call: DestructuredExpr.MethodCall      => call :: call.receiver.fold(List.empty[DestructuredExpr.MethodCall])(chainOf)
+  case ref: DestructuredExpr.LocalReference   => ref.binding.rhs.fold(List.empty[DestructuredExpr.MethodCall])(chainOf)
+  case _                                      => Nil
+}
+```
+
 ### Finding References
 
 `collect` follows the semantic `children` and stops at `NonDestructurable` leaves. To answer "is this binding used

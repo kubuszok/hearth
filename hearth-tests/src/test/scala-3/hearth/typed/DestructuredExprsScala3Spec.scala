@@ -83,7 +83,7 @@ final class DestructuredExprsScala3Spec extends MacroSuite {
       import DestructuredExprsFixtures.{testParseGeneral, testStatements}
       testParseGeneral((c: examples.parsed_exprs.Ctx) ?=> c.toString) <==> Data.map(
         "nodeType" -> Data("Lambda"),
-        "plainPrint" -> Data("(c: hearth.examples.parsed_exprs.Ctx) ?=> toStringc()")
+        "plainPrint" -> Data("(c: hearth.examples.parsed_exprs.Ctx) ?=> c.toString()")
       )
       // the import is deliberately unused
       @scala.annotation.nowarn
@@ -143,6 +143,21 @@ final class DestructuredExprsScala3Spec extends MacroSuite {
     }
   }
 
+  group("typed.DestructuredExpr (Scala 3 inline proxies)") {
+
+    test("LocalBinding.rhs of the proxy of an inline method's this is the instance it was called on") {
+      new DestructuredExprsScala3Spec.StreetBuilder(examples.parsed_exprs.Address("Main", "City")).streetRhs <==>
+        Data.map(
+          "StreetBuilder_this" -> Data.map(
+            "node" -> Data("MethodCall"),
+            "plainPrint" -> Data(
+              "new hearth.typed.DestructuredExprsScala3Spec.StreetBuilder(Address.apply(\"Main\", \"City\"))"
+            )
+          )
+        )
+    }
+  }
+
   group("typed.DestructuredExpr (Scala 3 tuples)") {
     import DestructuredExprsFixtures.*
 
@@ -191,5 +206,11 @@ final class DestructuredExprsScala3Spec extends MacroSuite {
         Data("cons")
       )
     }
+  }
+}
+object DestructuredExprsScala3Spec {
+
+  final class StreetBuilder(val address: examples.parsed_exprs.Address) {
+    inline def streetRhs: Data = DestructuredExprsFixtures.testBindingRhs(this.address.street)
   }
 }

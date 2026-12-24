@@ -94,6 +94,10 @@ object DestructuredExprsFixtures {
   private def testLocalBindingsImpl[A: Type](expr: Expr[A])(using q: Quotes): Expr[Data] =
     new DestructuredExprsFixtures(q).testLocalBindings[A](expr)
 
+  inline def testBindingRhs[A](inline expr: A): Data = ${ testBindingRhsImpl[A]('expr) }
+  private def testBindingRhsImpl[A: Type](expr: Expr[A])(using q: Quotes): Expr[Data] =
+    new DestructuredExprsFixtures(q).testBindingRhs[A](expr)
+
   inline def testAppliedMirrorsExpectations[A](inline expr: A): Data = ${ testAppliedMirrorsExpectationsImpl[A]('expr) }
   private def testAppliedMirrorsExpectationsImpl[A: Type](expr: Expr[A])(using q: Quotes): Expr[Data] =
     new DestructuredExprsFixtures(q).testAppliedMirrorsExpectations[A](expr)
