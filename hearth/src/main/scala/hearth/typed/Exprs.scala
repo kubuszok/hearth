@@ -257,7 +257,7 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
       * compilers do not warn about it by default. `-Wnonunit-statement` and `-Wvalue-discard` together report such a
       * discarded builder (on Scala 2 the former is enough, on Scala 3 each catches cases the other misses).
       *
-      * For a type known only as an [[UntypedType]], take its `as_??` and summon its `Underlying`:
+      * For a type known only as an `UntypedType`, take its `as_??` and summon its `Underlying`:
       * `import tpe.as_??.Underlying as T; Expr.summoning[T].resolveAsOption.map(_.asUntyped)`.
       *
       * [[summonImplicit]], [[summonImplicitIgnoring]] and [[summonImplicitWith]] are the simple forms of the same

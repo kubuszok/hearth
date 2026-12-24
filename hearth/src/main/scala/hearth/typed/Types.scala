@@ -215,7 +215,7 @@ trait Types extends TypeConstructors with TypesCrossQuotes with TypesCompat { th
     /** The object of which `A` is a member: the prefix of the fully dealiased `A`, when it is a stable path to an
       * object - `WeekDay` for `WeekDay.Value` (and its aliases), `UserName` for a newtype's `UserName.Type`, `Outer`
       * for `Outer.Inner`. `None` for a prefix that is a package, a value that is not an object, or not a path. The
-      * expression's type is the object's singleton type. See [[UntypedTypeModule.prefixObject]].
+      * expression's type is the object's singleton type. See `UntypedType.prefixObject`.
       *
       * For a `scala.Enumeration`, it is the object to call `withName`/`values` on in the generated code:
       * {{{
