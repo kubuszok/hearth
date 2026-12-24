@@ -387,6 +387,25 @@ final class EnvironmentSpec extends MacroSuite {
       }
     }
 
+    group("methods: Environment.currentExpansionOwner and isExpandedInside, expected behavior") {
+      import EnvironmentFixtures.{testOwnerOfSummoningExpansion, testRecordOwner}
+      import hearth.examples.owners.OwnerProbe
+
+      test("an expansion caused by the implicit search of another expansion is inside its owner") {
+        testOwnerOfSummoningExpansion[Int] <==> Data.map(
+          "the expansion is inside its own owner" -> Data(true),
+          "handles of the same owner are equal" -> Data(true),
+          "an expansion caused by its implicit search is inside its owner" -> Data(true)
+        )
+      }
+
+      test("an expansion in another definition is not inside the recorded owner") {
+        val recorded = testRecordOwner
+        val elsewhere = implicitly[OwnerProbe[String]]
+        (recorded, elsewhere.insideRecordedOwner) ==> (((), false))
+      }
+    }
+
     group("methods: Environment.mioBenchmarkFlameGraphDir, expected behavior") {
       import EnvironmentFixtures.testMioBenchmarkFlameGraphDir
 

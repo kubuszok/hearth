@@ -182,6 +182,37 @@ trait Environments extends EnvironmentCrossQuotesSupport { env: MacroCommons =>
       */
     final def isNestedInMacroExpansion: Boolean = enclosingMacroExpansions.nonEmpty
 
+    /** The definition the current expansion is in (a `val`, `def`, class...), as a handle that can be kept after the
+      * expansion ends.
+      *
+      * Together with [[isExpandedInside]] it tells whether a later expansion is nested in this one: a macro that starts
+      * an implicit search records its owner (e.g. in a global map) and a macro expanded by that search finds it among
+      * its own owners - unlike a macro expanded elsewhere. [[enclosingMacroExpansions]] tells which macros the current
+      * expansion is nested in; this tells whether it is nested in one particular expansion that you keep state for.
+      *
+      * {{{
+      * // the outer macro
+      * MyLibState.searchingFrom = Some(Environment.currentExpansionOwner)
+      * try Expr.summonImplicit[Codec[A]] finally MyLibState.searchingFrom = None
+      * // a macro expanded by that search
+      * if (MyLibState.searchingFrom.exists(Environment.isExpandedInside)) ...
+      * }}}
+      *
+      * On Scala 2 only a whitebox implicit macro is expanded by the search itself; a blackbox one is expanded after the
+      * search has chosen it, when the code that uses the result is type-checked.
+      *
+      * @since 0.4.8
+      */
+    def currentExpansionOwner: ExpansionOwner
+
+    /** Whether the current expansion is in the definition that `owner` is the handle of, or in a definition nested in
+      * it
+      *   - see [[currentExpansionOwner]].
+      *
+      * @since 0.4.8
+      */
+    def isExpandedInside(owner: ExpansionOwner): Boolean
+
     /** An expansion of a macro that is in progress, see [[enclosingMacroExpansions]].
       *
       * @param macroFullName

@@ -341,6 +341,15 @@ trait EnvironmentsScala2 extends Environments { this: MacroCommonsScala2 =>
       }
     }
 
+    override def currentExpansionOwner: ExpansionOwner =
+      new ExpansionOwner(c.internal.enclosingOwner, c.internal.enclosingOwner.fullName)
+
+    override def isExpandedInside(owner: ExpansionOwner): Boolean =
+      Iterator
+        .iterate(c.internal.enclosingOwner)(_.owner)
+        .takeWhile(symbol => symbol != null && symbol != c.universe.NoSymbol)
+        .exists(_ == owner.symbol)
+
     override def reportInfo(msg: String): Unit = c.echo(c.enclosingPosition, msg)
     override def reportInfo(msg: String, position: Position): Unit = c.echo(position, msg)
     override def reportWarn(msg: String): Unit = c.warning(c.enclosingPosition, msg)

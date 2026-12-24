@@ -100,6 +100,16 @@ object EnvironmentFixtures {
   private def testSummonedNestingProbeImpl[A: Type](using q: Quotes): Expr[List[String]] =
     new EnvironmentFixtures(q).testSummonedNestingProbe[A]
 
+  def ownerProbeImpl[A: Type](using q: Quotes): Expr[examples.owners.OwnerProbe[A]] =
+    new EnvironmentFixtures(q).ownerProbe[A]
+
+  inline def testOwnerOfSummoningExpansion[A]: Data = ${ testOwnerOfSummoningExpansionImpl[A] }
+  private def testOwnerOfSummoningExpansionImpl[A: Type](using q: Quotes): Expr[Data] =
+    new EnvironmentFixtures(q).testOwnerOfSummoningExpansion[A]
+
+  inline def testRecordOwner: Unit = ${ testRecordOwnerImpl }
+  private def testRecordOwnerImpl(using q: Quotes): Expr[Unit] = new EnvironmentFixtures(q).testRecordOwner
+
   inline def testIsNestedInMacroExpansion: Boolean = ${ testIsNestedInMacroExpansionImpl }
   private def testIsNestedInMacroExpansionImpl(using q: Quotes): Expr[Boolean] =
     new EnvironmentFixtures(q).testIsNestedInMacroExpansion

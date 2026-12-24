@@ -217,6 +217,39 @@ trait EnvironmentFixturesImpl { this: MacroCommons =>
 
   def testIsNestedInMacroExpansion: Expr[Boolean] = Expr(Environment.isNestedInMacroExpansion)
 
+  def ownerProbe[A: Type]: Expr[examples.owners.OwnerProbe[A]] = {
+    val inside = Expr(examples.owners.OwnerRecord.current.exists(Environment.isExpandedInside))
+    Expr.quote(examples.owners.OwnerProbe[A](Expr.splice(inside)))
+  }
+
+  def testOwnerOfSummoningExpansion[A: Type]: Expr[Data] = {
+    implicit val ProbeType: Type[examples.owners.OwnerProbe[A]] = Type.of[examples.owners.OwnerProbe[A]]
+    val owner = Environment.currentExpansionOwner
+    examples.owners.OwnerRecord.current = Some(owner)
+    val probe =
+      try Expr.summonImplicit[examples.owners.OwnerProbe[A]].toOption
+      finally examples.owners.OwnerRecord.current = None
+    val isInsideItself = Expr(Environment.isExpandedInside(owner))
+    val isEqualToAnotherHandle = Expr(owner == Environment.currentExpansionOwner)
+    probe match {
+      case Some(probe) =>
+        Expr.quote(
+          Data.map(
+            "the expansion is inside its own owner" -> Data(Expr.splice(isInsideItself)),
+            "handles of the same owner are equal" -> Data(Expr.splice(isEqualToAnotherHandle)),
+            "an expansion caused by its implicit search is inside its owner" ->
+              Data(Expr.splice(probe).insideRecordedOwner)
+          )
+        )
+      case None => Environment.reportErrorAndAbort("OwnerProbe was not found")
+    }
+  }
+
+  def testRecordOwner: Expr[Unit] = {
+    examples.owners.OwnerRecord.current = Some(Environment.currentExpansionOwner)
+    Expr.quote(())
+  }
+
   def testMioBenchmarkFlameGraphDir: Expr[Data] =
     Expr(Data(Environment.mioBenchmarkFlameGraphDir.exists(_.endsWith("flame-graphs"))))
 
