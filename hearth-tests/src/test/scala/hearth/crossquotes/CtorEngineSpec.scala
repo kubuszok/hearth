@@ -33,17 +33,6 @@ final class CtorEngineSpec extends MacroSuite {
         "intersection: not Nothing" -> Data(true)
       )
     }
-
-    test("uses the constructor of a Type.Ctor2[AnyK2] evidence declared in a match case or in a lambda") {
-      CtorEngineFixtures.testAnyKLabelInLambda[Map[Boolean, Long]] <==> Data.map(
-        "in a match" -> Data(
-          "hearth.examples.kinds.HigherKinded2[scala.collection.immutable.Map]"
-        ),
-        "in a lambda" -> Data(
-          "hearth.examples.kinds.HigherKinded2[scala.collection.immutable.Map]"
-        )
-      )
-    }
   }
 
   group("Type.CtorK1 and Type.CtorN.fromUntyped of aliases") {

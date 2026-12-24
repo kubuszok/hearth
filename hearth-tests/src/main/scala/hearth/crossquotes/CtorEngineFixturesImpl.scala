@@ -39,7 +39,7 @@ trait CtorEngineFixturesImpl { this: MacroCommons =>
     val upperBounded = Type.of[Arity2[A, ? <: A]]
     val lowerBounded = Type.of[Arity2[A, ? >: A]]
     val nested = Type.of[Option[Either[A, ?]]]
-    val intersection = Type.of[Arity1[A] with Arity2[A, Int]]
+    val intersection = Type.of[IntersectionTypes.Arity1AndArity2[A]]
     Expr(
       Data.map(
         "scala.Either alias: wildcard accepts any argument" -> Data(Type.of[Either[A, Int]] <:< scalaEither),

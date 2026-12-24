@@ -17,7 +17,7 @@ trait KebsCrossQuotesFixturesImpl { this: MacroCommons =>
   /** Issue: on Scala 2 cross-quotes, an intersection bound of the macro's own type parameter is lost inside
     * `Expr.quote`, so `new LabelledHolder[V, E](...)` does not typecheck against `LabelledHolder`'s bounds.
     */
-  def testIntersectionBoundedTypeParamsInQuote[V: Type, E <: Entry[V] with LabelledEntry[V]: Type](
+  def testIntersectionBoundedTypeParamsInQuote[V: Type, E <: IntersectionTypes.EntryWithLabel[V]: Type](
       entry: Expr[E]
   ): Expr[LabelledHolder[V, E]] =
     Expr.quote(new LabelledHolder[V, E](List(Expr.splice(entry))))
