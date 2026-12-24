@@ -381,7 +381,8 @@ trait DestructuredExprsFixturesImpl { this: MacroCommons =>
             "lazy" -> b.isLazy,
             "implicit" -> b.isImplicit,
             "synthetic" -> b.isSynthetic,
-            "external" -> b.isExternal
+            "external" -> b.isExternal,
+            "inlineProxy" -> b.isInlineProxy
           ).collect { case (flag, true) => Data(flag) }
         ),
         "hasPosition" -> Data(b.position.isDefined)

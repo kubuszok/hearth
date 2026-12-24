@@ -3838,14 +3838,18 @@ become `LocalDefinition`s, so a DSL can reject them at their own position.
 `ValDefinition`'s `rhs` for a binding of the parsed expression, and for an external one the right-hand side of the local
 `val`/`var`/`lazy val` of the enclosing method (`None` for parameters). It matters on Scala 3 for a macro called from an
 `inline def`: inlining binds `this` and the arguments of the `inline def` to proxies (`val Builder_this = new
-Builder(...)`) defined outside of the expression the macro receives, which is then only a reference to the proxy. A
-fluent DSL can follow the chain the user wrote through it:
+Builder(...)`) defined outside of the expression the macro receives, which is then only a reference to the proxy.
+`binding.isInlineProxy` tells such a proxy apart from a `val` the user wrote (whose right-hand side the program has
+already evaluated, so splicing it again would evaluate it twice). A fluent DSL can follow the chain the user wrote
+through the proxies:
 
 ```scala
 def chainOf(node: DestructuredExpr): List[DestructuredExpr.MethodCall] = node match {
-  case call: DestructuredExpr.MethodCall      => call :: call.receiver.fold(List.empty[DestructuredExpr.MethodCall])(chainOf)
-  case ref: DestructuredExpr.LocalReference   => ref.binding.rhs.fold(List.empty[DestructuredExpr.MethodCall])(chainOf)
-  case _                                      => Nil
+  case call: DestructuredExpr.MethodCall =>
+    call :: call.receiver.fold(List.empty[DestructuredExpr.MethodCall])(chainOf)
+  case ref: DestructuredExpr.LocalReference if ref.binding.isInlineProxy =>
+    ref.binding.rhs.fold(List.empty[DestructuredExpr.MethodCall])(chainOf)
+  case _ => Nil
 }
 ```
 

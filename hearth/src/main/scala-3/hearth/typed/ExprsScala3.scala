@@ -6133,12 +6133,36 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
     }.toMap
     val bindings = external.map { case (sym, binding) => sym -> (binding: DestructuredExpr.Binding) }
     external.foreach { case (sym, binding) =>
+      binding.inlineProxy = dstrIsInlineProxy(sym)
       binding.parseRhs = () =>
         dstrDefinitionRhs(sym).map { rhs =>
           dstrImpl(rhs, dstrExternalBindings(rhs) ++ bindings)
         }
     }
     bindings
+  }
+
+  // The quotes API does not expose the compiler's `InlineProxy` flag, but `Flags` are the compiler's flag sets.
+  private def dstrIsInlineProxy(symAny: Any): Boolean = {
+    import quotes.reflect.*
+    val kindFlags = 3L // TERMS | TYPES: a flag set has to share a kind and a flag with the tested flag
+    scala.util
+      .Try {
+        val compilerFlags = java.lang.Class
+          .forName("dotty.tools.dotc.core.Flags$", true, quotes.getClass.getClassLoader)
+          .getField("MODULE$")
+          .get(null)
+        val inlineProxy = compilerFlags.getClass.getMethod("InlineProxy").invoke(compilerFlags) match {
+          case bits: java.lang.Long => bits.longValue
+          case _                    => 0L
+        }
+        val common = (symAny.asInstanceOf[Symbol].flags: Any) match {
+          case bits: java.lang.Long => bits.longValue & inlineProxy
+          case _                    => 0L
+        }
+        (common & kindFlags) != 0L && (common & ~kindFlags) != 0L
+      }
+      .getOrElse(false)
   }
 
   private def dstrDefinitionRhs(symAny: Any): Option[Any] = {

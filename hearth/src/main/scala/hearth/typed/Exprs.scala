@@ -2654,6 +2654,18 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
 
       // Set by the platform parser after construction: a new constructor parameter would break binary compatibility.
       private[hearth] var parseRhs: () => Option[DestructuredExpr] = () => None
+      private[hearth] var inlineProxy: Boolean = false
+
+      /** Whether this is a proxy that Scala 3 inlining binds `this` or an argument of an `inline def` to (`val
+        * Builder_this = new Builder(...)`), rather than a `val` the user wrote. Always `false` on Scala 2.
+        *
+        * A macro called from an `inline def` receives references to such proxies instead of the expressions the user
+        * passed, and their [[rhs]] holds those expressions. Following the [[rhs]] of a user's `val` instead would
+        * duplicate an expression that the program already evaluated once.
+        *
+        * @since 0.4.8
+        */
+      def isInlineProxy: Boolean = inlineProxy
 
       /** The right-hand side this binding was initialized with (`val name = rhs`), destructured.
         *
