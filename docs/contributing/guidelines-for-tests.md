@@ -610,6 +610,13 @@ compileErrors(
 )
 ```
 
+`compileErrors` only type-checks the snippet, so it cannot see errors reported by macro annotations (Scala 2) or by
+the Cross-Quotes phases that run after the typer (Scala 3), nor compile with different options. For those, JVM tests
+use `hearth.NegCompiler` (`hearth-tests/src/test/scalajvm/`): it compiles real source files in a separate JVM with the
+compiler, classpath and plugin options of `hearth-tests` (written by sbt to the `hearth-neg-compiler.properties`
+resource), optionally with extra options (`NegCompiler.macroAnnotations`) or without the Cross-Quotes plugin, and returns
+what the compiler printed. `UserCtorCompileErrorsSpec` is an example.
+
 ### Testing incorrect macro output
 
 If the bug manifests as a macro producing wrong results, add a test case to an existing fixture
