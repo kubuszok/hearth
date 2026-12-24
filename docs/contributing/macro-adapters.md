@@ -119,7 +119,9 @@ private def name$macroAdapter[A, F[_]](a: scala.quoted.Expr[X], b: scala.quoted.
 - The annotation is removed from a holder once it is rewritten: the typer would otherwise resolve it, and when the
   holder is a trait mixed into its own package's package object (Kindlings' `package object di extends
   DICompanionCompat`), looking up `hearth` in `@hearth.MacroAdapters` goes through that package object's members - a
-  cyclic reference (`works for a trait mixed into the package object of its own package`).
+  cyclic reference (`works for a trait mixed into the package object of its own package`). It only shows up when the
+  trait's file is typed before the package object's and has no import above the trait (with one, the cycle does
+  not occur), so the fixture keeps both files in one directory and uses fully qualified names.
 - Only files whose text contains `MacroAdapters` are traversed. After the rewrite, any `MacroAdapters.forward` left
   in such a file (no annotation, extension method, not `inline`, ...) is reported, because a `@compileTimeOnly` stub
   inside an inline method would otherwise only be reported at the user's call site.
