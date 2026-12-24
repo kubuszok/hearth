@@ -540,21 +540,59 @@ final private class CrossQuotesTypedTreeMap(
         case _                    => None
       }
 
-  /** The types of the implicit values in scope that are evidences of the constructor `tpe` - for the kinds that Hearth
-    * has no built-in constructor for, they are the only way to find one, since the type of the evidence to summon is
-    * unknown.
+  /** An implicit value in scope that is an evidence of a type constructor (see `ctorOfEvidence`). */
+  final private case class CtorEvidenceRef(ref: TermRef, name: String, builtIn: Boolean)
+
+  /** The evidences of the type constructor `tpe` visible here (implicit values and parameters of enclosing methods and
+    * classes, imported implicits), without the ones shadowed by an inner implicit of the same name, the one being
+    * defined and the ones defined after `span`. `builtInType` is the built-in evidence type (`Type.CtorN[tpe]`) if
+    * there is one for the kind of `tpe`.
     */
-  private def ctorEvidenceTypesInScope(tpe: Type)(using Context): List[Type] = {
-    val found = scala.collection.mutable.ListBuffer.empty[Type]
+  private def ctorEvidencesInScope(tpe: Type, builtInType: Type, span: Span)(using Context): List[CtorEvidenceRef] = {
+    val found = scala.collection.mutable.ListBuffer.empty[CtorEvidenceRef]
+    val seenNames = scala.collection.mutable.Set.empty[String]
     var implicits = ctx.implicits
     while implicits != null do {
-      implicits.refs.foreach { ref =>
-        val evidence = ref.underlyingRef.widen.finalResultType
-        if ctorOfEvidence(evidence).exists(_ =:= tpe) && !found.exists(_ =:= evidence) then found += evidence
+      val level = implicits.refs.map(implicitRef => implicitRef.implicitName.show -> implicitRef.underlyingRef)
+      level.foreach { case (name, ref) =>
+        val sym = ref.symbol
+        val evidence = ref.widen.finalResultType
+        if !seenNames(name) && !ref.underlying.isInstanceOf[MethodOrPoly] && !definedImplicits(sym) &&
+        !isForwardReference(sym, span) && !found.exists(_.ref.symbol == sym) &&
+        ctorOfEvidence(evidence).exists(_ =:= tpe)
+        then found += CtorEvidenceRef(ref, name, builtInType.exists && evidence =:= builtInType)
       }
+      seenNames ++= level.map(_._1)
       implicits = implicits.outerImplicits
     }
     found.toList
+  }
+
+  private def isForwardReference(sym: Symbol, span: Span)(using Context): Boolean =
+    sym.exists && sym.owner.isTerm && !sym.isOneOf(Method | Param | Lazy) && sym.span.exists &&
+      sym.span.start > span.start
+
+  /** The evidence of the type constructor `tpe` that a quote uses: the only built-in one (`Type.CtorN[tpe]`,
+    * `Type.CtorK1[tpe]`) in scope, otherwise the only one; several of them are reported as ambiguous. Without any in
+    * scope, the built-in one is summoned (from an implicit def or the implicit scope).
+    */
+  private def ctorEvidence(tpe: Type, builtInType: Type, span: Span)(using Context): Option[Tree] = {
+    val inScope = ctorEvidencesInScope(tpe, builtInType, span)
+    val builtIns = inScope.filter(_.builtIn)
+    def ambiguous(evidences: List[CtorEvidenceRef]): Option[Tree] = {
+      val name = tpe.typeSymbol.name.show
+      report.error(
+        s"Cross-Quotes: several type constructor evidences of $name are in implicit scope (${evidences.map(_.name).sorted.mkString(", ")}), so it is ambiguous which constructor $name stands for - keep only one of them",
+        ctx.source.atSpan(span)
+      )
+      None
+    }
+    if builtIns.size == 1 then Some(ref(builtIns.head.ref))
+    else if builtIns.size > 1 then ambiguous(builtIns)
+    else if inScope.size == 1 then Some(ref(inScope.head.ref))
+    else if inScope.size > 1 then ambiguous(inScope)
+    else if builtInType.exists then summonEvidence(builtInType, span)
+    else None
   }
 
   /** `given casted$T: scala.quoted.Type[T] = <Hearth evidence of T>`, if there is one in the implicit scope. */
@@ -574,10 +612,7 @@ final private class CrossQuotesTypedTreeMap(
       else (NoType, true)
     val evidence =
       if !isHigherKinded then summonEvidence(evidenceType, span)
-      else
-        (if evidenceType.exists then summonEvidence(evidenceType, span) else None).orElse {
-          ctorEvidenceTypesInScope(tpe).iterator.flatMap(summonEvidence(_, span)).nextOption()
-        }
+      else ctorEvidence(tpe, evidenceType, span)
     evidence.flatMap { found =>
       // In a Scala 3-only bundle `Type` is `scala.quoted.Type`, and Staging finds the evidence on its own.
       if found.tpe <:< quotedType then None
@@ -600,11 +635,9 @@ final private class CrossQuotesTypedTreeMap(
   private def summonEvidence(evidenceType: Type, span: Span)(using Context): Option[Tree] = {
     // MiniPhase transforms run with `ctx.phase` set to the next phase, where implicit search is no longer allowed.
     val found = atPhase(phase)(CrossQuotesTypedCompat.inferImplicitArg(evidenceType, span, definedImplicits))
-    def isForwardReference(sym: Symbol): Boolean =
-      sym.exists && sym.owner.isTerm && !sym.isOneOf(Method | Param | Lazy) && sym.span.exists &&
-        sym.span.start > span.start
     if found.tpe.isInstanceOf[SearchFailureType] then None
-    else if found.existsSubTree(t => definedImplicits.contains(t.symbol) || isForwardReference(t.symbol)) then None
+    else if found.existsSubTree(t => definedImplicits.contains(t.symbol) || isForwardReference(t.symbol, span))
+    then None
     else Some(found)
   }
 

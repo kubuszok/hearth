@@ -93,7 +93,9 @@ final class UserCtorCompileErrorsSpec extends MacroSuite {
     test("without -Ymacro-annotations on Scala 2, or without the Cross-Quotes plugin on Scala 3") {
       val source = "Annotated.scala" -> inMacroCommons("@GenerateCtor trait Annotated[HKT[_]] extends Type.Ctor")
       if (isScala3)
-        compileWithoutCrossQuotesPlugin(source)().check("@GenerateCtor needs the hearth-cross-quotes compiler plugin on Scala 3")
+        compileWithoutCrossQuotesPlugin(source)().check(
+          "@GenerateCtor needs the hearth-cross-quotes compiler plugin on Scala 3"
+        )
       else
         compile(source)().check("@GenerateCtor needs the -Ymacro-annotations compiler option on Scala 2")
     }
@@ -123,7 +125,9 @@ final class UserCtorCompileErrorsSpec extends MacroSuite {
 
   group("Type.Ctor.Of: mistakes in the evidence type are reported while the macro library compiles") {
 
-    test("a type that is not an evidence, a constructor that is not the last type argument, a type parameter without an evidence") {
+    test(
+      "a type that is not an evidence, a constructor that is not the last type argument, a type parameter without an evidence"
+    ) {
       // Scala 3 stops at the first phase that reports errors, so each mistake is compiled on its own.
       compile(
         "NotAnEvidence.scala" -> inMacroCommons(
@@ -151,6 +155,51 @@ final class UserCtorCompileErrorsSpec extends MacroSuite {
           """
         )
       )().check("`G` is a type parameter of `of`, so the type constructor it stands for is unknown here")
+    }
+  }
+
+  group("Cross-Quotes: several evidences of one constructor in scope are reported as ambiguous") {
+
+    def ambiguous(names: String): String =
+      s"Cross-Quotes: several type constructor evidences of G are in implicit scope ($names), so it is ambiguous which constructor G stands for - keep only one of them"
+
+    test("in one method") {
+      compile(
+        "Ambiguous.scala" -> inMacroCommons(
+          """
+          trait EvidenceA[HKT[_[_], _]] extends Type.Ctor
+          trait EvidenceB[HKT[_[_], _]] extends Type.Ctor
+          def quoted[G[_[_], _]](implicit second: EvidenceB[G], first: EvidenceA[G]): Expr[Option[G[Option, Int]]] =
+            Expr.quote(Option.empty[G[Option, Int]])
+          """
+        )
+      )().check(ambiguous("first, second"))
+    }
+
+    test("in a method and in its class") {
+      compile(
+        "Ambiguous.scala" -> inMacroCommons(
+          """
+          trait EvidenceA[HKT[_[_], _]] extends Type.Ctor
+          trait EvidenceB[HKT[_[_], _]] extends Type.Ctor
+          final class Holder[G[_[_], _]](implicit first: EvidenceA[G]) {
+            def quoted(implicit second: EvidenceB[G]): Expr[Option[G[Option, Int]]] =
+              Expr.quote(Option.empty[G[Option, Int]])
+          }
+          """
+        )
+      )().check(ambiguous("first, second"))
+    }
+
+    test("two built-in evidences") {
+      compile(
+        "Ambiguous.scala" -> inMacroCommons(
+          """
+          def quoted[G[_]](implicit first: Type.Ctor1[G], second: Type.Ctor1[G]): Expr[Option[G[Int]]] =
+            Expr.quote(Option.empty[G[Int]])
+          """
+        )
+      )().check(ambiguous("first, second"))
     }
   }
 }

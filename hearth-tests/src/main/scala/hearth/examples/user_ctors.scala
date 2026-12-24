@@ -17,3 +17,6 @@ object Aliases {
   type Flip[A, F[_]] = Alg[F, A]
   type Ignoring[F[_], A] = Int
 }
+
+/** Another constructor of the kind of [[Alg]], to tell apart which evidence was used. */
+trait OtherAlg[F[_], A]
