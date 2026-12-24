@@ -13,9 +13,10 @@ final class SummoningNewestScala2Spec extends MacroSuite {
     test("Expr.summonImplicitIgnoringOnlyCandidates uses one for a dependency of a candidate, as the compiler does") {
       import DescribeConstantAuto.derived
       val _ = derived[Item]
-      testSummonImplicitIgnoringOnlyCandidates[Describe[Page[Item]], DescribeConstantAuto.type]("derived") <==> Data.map(
-        "found" -> Data(true)
-      )
+      testSummonImplicitIgnoringOnlyCandidates[Describe[Page[Item]], DescribeConstantAuto.type]("derived") <==> Data
+        .map(
+          "found" -> Data(true)
+        )
     }
 
     test("Expr.summonImplicitIgnoring does not use one for a dependency of a candidate either") {
