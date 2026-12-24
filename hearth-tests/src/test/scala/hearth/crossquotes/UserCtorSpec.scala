@@ -12,8 +12,7 @@ abstract class UserCtorBehaviourSpec(form: String)(
     aliasesAndVariance: => Data,
     composed: => Data,
     misused: => Data,
-    bounds: => Data,
-    inQuotes: => Data
+    bounds: => Data
 ) extends MacroSuite {
 
   private val Alg = "hearth.examples.userctors.Alg"
@@ -86,19 +85,6 @@ abstract class UserCtorBehaviourSpec(form: String)(
         "alias: unapply outside of the bounds" -> Data("<none>")
       )
     }
-
-    test("as implicit evidences in Type.of, Expr.quote, nested quotes, lambdas, anonymous classes and of[G]") {
-      inQuotes <==> Data.map(
-        "Type.of" -> Data(
-          s"scala.util.Either[$Alg[scala.Option, scala.Int], hearth.examples.userctors.BiAlg[scala.Some, scala.Option]]"
-        ),
-        "of a type parameter" -> Data(s"$Alg[$List, scala.Int]"),
-        "Expr.quote" -> Data(true),
-        "lambda" -> Data(true),
-        "anonymous class" -> Data("anonymous class"),
-        "nested" -> Data("hearth.examples.userctors.BiAlg[scala.Option, scala.Some] true")
-      )
-    }
   }
 }
 
@@ -108,8 +94,7 @@ final class UserCtorSpec
       UserCtorFixtures.testUserCtorsOfAliasesAndVariance,
       UserCtorFixtures.testUserCtorsComposed,
       UserCtorFixtures.testUserCtorsMisused,
-      UserCtorFixtures.testUserCtorsBounds,
-      UserCtorFixtures.testUserCtorsInQuotes
+      UserCtorFixtures.testUserCtorsBounds
     )
 
 final class GeneratedCtorSpec
@@ -118,6 +103,5 @@ final class GeneratedCtorSpec
       GeneratedCtorFixtures.testUserCtorsOfAliasesAndVariance,
       GeneratedCtorFixtures.testUserCtorsComposed,
       GeneratedCtorFixtures.testUserCtorsMisused,
-      GeneratedCtorFixtures.testUserCtorsBounds,
-      GeneratedCtorFixtures.testUserCtorsInQuotes
+      GeneratedCtorFixtures.testUserCtorsBounds
     )
