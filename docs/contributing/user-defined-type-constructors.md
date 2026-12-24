@@ -52,6 +52,19 @@ trait AlgebraCtors { this: MacroCommons =>
 }
 ```
 
+## Hand-written constructors are the supported form
+
+A user-defined constructor is written **entirely by hand**, as above: the trait extends `Type.Ctor`, and its bodies call
+the helpers. No annotation, compiler flag or plugin feature is needed to define one. Cross-Quotes recognise it on both
+Scala versions just because its type extends `Type.Ctor`, and it behaves the same on Scala 2 and Scala 3. Any code
+generation added later (an annotation filling in the bodies) has to stay an **optional shortcut**:
+
+- it may only generate what can be written by hand with the public helpers, so a generated constructor and a
+  hand-written one are indistinguishable to Cross-Quotes and to users;
+- the compiler flag it needs (`-Ymacro-annotations` on Scala 2) is needed only in the modules that opt in to it;
+- it has to work alike on Scala 2 and Scala 3;
+- docs and skills show the hand-written form first, and the generated one as the shortcut.
+
 ## Why not generate the constructors from annotated signatures
 
 The intended design was: the user writes the signatures, puts a Hearth annotation on the trait, and something generates
@@ -99,6 +112,7 @@ documented behaviour without a test of its own. Tests live in `hearth-tests`: `U
 
 | Case                                                          | Expected behaviour                                    | Test                                              |
 |---------------------------------------------------------------|-------------------------------------------------------|---------------------------------------------------|
+| a hand-written constructor, without any annotation or compiler flag | ✓ (every user-defined constructor in the tests is written this way, on both Scala versions) | `UserCtorSpec`, `CtorMarkerSpec` |
 | `F[_[_], _]`, `F[_, _[_]]`, `F[_[_], _[_]]`                     | ✓ apply, unapply, `of`, `fromUntyped`                 | `UserCtorSpec` "of every kind"                    |
 | `F[_[_, _]]` (a parameter taking 2 types)                     | ✓ the argument is a `Type.Ctor2`                      | `UserCtorSpec` "of every kind"                    |
 | `F[_[_[_]]]` (a parameter of kind `(* -> *) -> *`)            | ✓ the argument is a `Type.CtorK1`                     | `UserCtorSpec` "of every kind"                    |
