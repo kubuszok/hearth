@@ -15,6 +15,8 @@ final private class CtorEvidenceRulesFixtures(val c: blackbox.Context)
   def testBuiltInEvidenceWinsImpl: c.Expr[Data] = testBuiltInEvidenceWins
 
   def testInnerEvidenceShadowsOuterImpl: c.Expr[Data] = testInnerEvidenceShadowsOuter
+
+  def testBoundedEvidencesImpl: c.Expr[Data] = testBoundedEvidences
 }
 
 object CtorEvidenceRulesFixtures {
@@ -24,4 +26,6 @@ object CtorEvidenceRulesFixtures {
   def testBuiltInEvidenceWins: Data = macro CtorEvidenceRulesFixtures.testBuiltInEvidenceWinsImpl
 
   def testInnerEvidenceShadowsOuter: Data = macro CtorEvidenceRulesFixtures.testInnerEvidenceShadowsOuterImpl
+
+  def testBoundedEvidences: Data = macro CtorEvidenceRulesFixtures.testBoundedEvidencesImpl
 }

@@ -3,9 +3,7 @@ package crossquotes
 
 import hearth.data.Data
 
-/** The `AnyK1`/`AnyK2` labels stand for the real constructor in `Type.of` with Scala 2 and the typed Scala 3
-  * cross-quotes only.
-  */
+/** The `AnyK1`/`AnyK2` labels stand for the real constructor in `Type.of`. */
 final class AnyKLabelSpec extends MacroSuite {
 
   group("Type.of with an AnyK2 label") {

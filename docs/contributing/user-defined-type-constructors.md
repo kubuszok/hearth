@@ -123,7 +123,9 @@ phase (`hearth:cross-quotes-evidences`, `CrossQuotesTypedPhase(evidencesOnly = t
 - for every native quote and `scala.quoted.Type.of` inside a `MacroCommons`, finds the abstract type constructors that
   Staging will have to heal and that have no `scala.quoted.Type` given (an implicit search that only finds the
   compiler's synthesized `Type.of[G]` counts as none), and adds a given for each of them, picked by the same rule as the
-  typed mode (the same code), with the same ambiguity error.
+  typed mode (the same code), with the same ambiguity error;
+- gives the `AnyK1`/`AnyK2` labels a given of its own: with the one the pre-typer rewriting makes from a
+  `Type.Ctor2[AnyK2]`, Staging leaves the label class in the quote instead of the constructor.
 
 So user-defined evidences work in quotes in both modes, with the same errors, and every test runs in the untyped row
 too.
@@ -180,6 +182,8 @@ Tests (in `hearth-tests`, `hearth-sandwich-tests`):
 | evidences as members of enclosing classes and traits (also an abstract type member as the constructor) | ✓ | `CtorEvidenceRulesSpec` |
 | imported evidences (named, wildcard)                                 | ✓                            | `CtorEvidenceRulesSpec` |
 | a built-in and a user evidence of the same constructor               | ✓ the built-in one           | `CtorEvidenceRulesSpec` |
+| bounded evidences: `Type.CtorN.UpperBounded`, `Type.CtorN.Bounded`, a user-defined constructor with bounded parameters | ✓ | `CtorEvidenceRulesSpec` |
+| `AnyK1`/`AnyK2` labels standing for a decomposed constructor        | ✓                            | `AnyKLabelSpec` |
 | an inner evidence with the same name as an outer one                 | ✓ the inner one              | `CtorEvidenceRulesSpec` |
 | two evidences (in one method, in a method and its class, two built-in) | ✗ ambiguity error          | `UserCtorCompileErrorsSpec` |
 | no evidence of `G` at all                                            | ✗ Scala 3 (both modes): the compiler's `Reference to G within quotes requires a given scala.quoted.Type[G]`; Scala 2: `G` is quoted by name, so the expanded code does not compile | `UserCtorCompileErrorsSpec` |

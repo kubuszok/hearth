@@ -30,5 +30,22 @@ final class CtorEvidenceRulesSpec extends MacroSuite {
         "hearth.examples.userctors.OtherAlg[scala.Option, scala.Int]"
       )
     }
+
+    test("bounded ones (Type.CtorN.UpperBounded, Type.CtorN.Bounded, user-defined) are used by quotes") {
+      CtorEvidenceRulesFixtures.testBoundedEvidences <==> Data.map(
+        "upper-bounded built-in" -> Data.map(
+          "Type.of" -> Data("hearth.crossquotes.BoundedCtors.F1[hearth.crossquotes.BoundedCtors.SubMarker]"),
+          "Expr.quote" -> Data(true)
+        ),
+        "bounded built-in" -> Data.map(
+          "Type.of" -> Data("hearth.crossquotes.BoundedCtors.G1[hearth.crossquotes.BoundedCtors.Marker]"),
+          "Expr.quote" -> Data(true)
+        ),
+        "bounded user-defined" -> Data.map(
+          "Type.of" -> Data("hearth.examples.userctors.ValBox[scala.Long, scala.Option]"),
+          "Expr.quote" -> Data(true)
+        )
+      )
+    }
   }
 }

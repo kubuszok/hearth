@@ -22,4 +22,8 @@ object CtorEvidenceRulesFixtures {
   inline def testInnerEvidenceShadowsOuter: Data = ${ testInnerEvidenceShadowsOuterImpl }
   private def testInnerEvidenceShadowsOuterImpl(using q: Quotes): Expr[Data] =
     new CtorEvidenceRulesFixtures(q).testInnerEvidenceShadowsOuter
+
+  inline def testBoundedEvidences: Data = ${ testBoundedEvidencesImpl }
+  private def testBoundedEvidencesImpl(using q: Quotes): Expr[Data] =
+    new CtorEvidenceRulesFixtures(q).testBoundedEvidences
 }
