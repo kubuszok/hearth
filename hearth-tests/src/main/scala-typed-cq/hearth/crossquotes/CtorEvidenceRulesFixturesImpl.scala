@@ -26,7 +26,8 @@ trait CtorEvidenceRulesFixturesImpl { this: MacroCommons =>
     implicit val A: Type[A] = tpe
     UntypedType.typeConstructor(UntypedType.fromTyped[A])
   }
-  private def algEvidence[G[_[_], _]]: EvidenceK2[G] = EvidenceK2.fromUntyped[G](constructorOf(Type.of[Alg[Option, Int]]))
+  private def algEvidence[G[_[_], _]]: EvidenceK2[G] =
+    EvidenceK2.fromUntyped[G](constructorOf(Type.of[Alg[Option, Int]]))
   private def otherAlgEvidence[G[_[_], _]]: EvidenceK2[G] =
     EvidenceK2.fromUntyped[G](constructorOf(Type.of[OtherAlg[Option, Int]]))
 

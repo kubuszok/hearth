@@ -51,6 +51,13 @@ trait GeneratedCtorFixturesImpl { this: MacroCommons =>
     def unapply[X](X: Type[X]): Option[(UntypedType, ??)]
   }
 
+  // F[_ <: AnyVal, _[_]]
+  @GenerateCtor
+  trait CtorValK[HKT[_ <: AnyVal, _[_]]] extends Type.Ctor {
+    def apply[A <: AnyVal, F[_]](implicit A: Type[A], F: Type.Ctor1[F]): Type[HKT[A, F]]
+    def unapply[X](X: Type[X]): Option[(??, Type.Ctor1[AnyK1])]
+  }
+
   implicit private val OptionCtor: Type.Ctor1[Option] = Type.Ctor1.of[Option]
   implicit private val ListCtor: Type.Ctor1[List] = Type.Ctor1.of[List]
 
@@ -162,6 +169,27 @@ trait GeneratedCtorFixturesImpl { this: MacroCommons =>
       )
     )
   }
+
+  def testUserCtorsBounds: Expr[Data] = {
+    implicit val Int: Type[Int] = Type.of[Int]
+    implicit val String: Type[String] = Type.of[String]
+    def message(thunk: => Any): Data =
+      try { hearth.fp.ignore(thunk); Data("<no error>") }
+      catch { case e: HearthRequirementError => Data(e.description) }
+    val box = CtorValK.of[ValBox]
+    val alias = CtorValK.of[Aliases.ValAlias]
+    val string = UntypedType.fromTyped[String]
+    Expr(
+      Data.map(
+        "apply within the bounds" -> printed(box.apply[Int, Option].as_??),
+        "apply outside of the bounds" -> message(Type.Ctor.applyArguments[Any](box)(string, OptionCtor.asUntyped)),
+        "alias: unapply within the bounds" -> printedOrNone(alias.unapply(Type.of[Alg[Option, Int]]).map(_._1)),
+        "alias: unapply outside of the bounds" -> printedOrNone(alias.unapply(Type.of[Alg[Option, String]]).map(_._1))
+      )
+    )
+  }
+
+  private def printedOrNone(tpe: Option[??]): Data = tpe.fold(none)(printed)
 
   def testUserCtorsInQuotes: Expr[Data] = {
     implicit val G: CtorK2[Alg] = CtorK2.of[Alg]

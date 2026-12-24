@@ -5,7 +5,9 @@ import hearth.data.Data
 
 import scala.quoted.*
 
-final private class CtorEvidenceRulesFixtures(q: Quotes) extends MacroCommonsScala3(using q), CtorEvidenceRulesFixturesImpl
+final private class CtorEvidenceRulesFixtures(q: Quotes)
+    extends MacroCommonsScala3(using q),
+      CtorEvidenceRulesFixturesImpl
 
 object CtorEvidenceRulesFixtures {
 
