@@ -858,12 +858,19 @@ lazy val hearthTests = projectMatrix
       val properties = new java.util.Properties
       properties.setProperty("scala3", isScala3.toString)
       properties.setProperty("main", if (isScala3) "dotty.tools.dotc.Main" else "scala.tools.nsc.Main")
-      properties.setProperty("compilerClasspath", scalaInstance.value.allJars.map(_.getAbsolutePath).mkString(java.io.File.pathSeparator))
-      properties.setProperty("classpath", (Compile / fullClasspath).value.map(_.data.getAbsolutePath).mkString(java.io.File.pathSeparator))
+      properties.setProperty(
+        "compilerClasspath",
+        scalaInstance.value.allJars.map(_.getAbsolutePath).mkString(java.io.File.pathSeparator)
+      )
+      properties.setProperty(
+        "classpath",
+        (Compile / fullClasspath).value.map(_.data.getAbsolutePath).mkString(java.io.File.pathSeparator)
+      )
       properties.setProperty("options", keptOptions.mkString("\n"))
       IO.createDirectory(file.getParentFile)
       val out = new java.io.FileOutputStream(file)
-      try properties.store(out, null) finally out.close()
+      try properties.store(out, null)
+      finally out.close()
       Seq(file)
     }.taskValue,
     Test / sourceGenerators += Def.task {
