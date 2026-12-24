@@ -4,7 +4,7 @@ import hearth.data.Data
 import hearth.examples.adapters.{AdapterConfig, AdapterShow}
 
 import scala.language.experimental.macros
-import scala.reflect.macros.blackbox
+import scala.reflect.macros.{blackbox, whitebox}
 
 // Final, like most bundles: the generated glue creates the bundle instead of extending it.
 final private class MacroAdaptersFixtures(val c: blackbox.Context)
@@ -45,7 +45,22 @@ object MacroAdaptersFixtures {
 
   def phantomTypeParameter[A]: Data = MacroAdapters.forward[MacroAdaptersFixtures]("phantomTypeParameter")
 
+  def whiteboxEntryPoint: Any = MacroAdapters.forward[MacroAdaptersWhiteboxFixtures]("noParameters", whitebox = true)
+
   def notGenerated: String = "methods without MacroAdapters.forward are left alone"
+}
+
+// A bundle that can only be created with a whitebox context.
+final private class MacroAdaptersWhiteboxFixtures(val c: whitebox.Context)
+    extends MacroCommonsScala2
+    with MacroAdaptersFixturesImpl
+
+@MacroAdapters(whitebox = true)
+object MacroAdaptersWhiteboxFixtures {
+
+  def whiteboxResult[A, B, C]: Any = MacroAdapters.forward[MacroAdaptersWhiteboxFixtures]("typeParameters")
+
+  def blackboxResult: Any = MacroAdapters.forward[MacroAdaptersFixtures]("noParameters", whitebox = false)
 }
 
 @MacroAdapters

@@ -337,10 +337,20 @@ These examples show how to write Scala-specific macros with Hearth.
 
 !!! info "Since 0.4.8"
 
+!!! note "Optional"
+
+    `@MacroAdapters` is an optional shortcut. Hand-written adapters, as in the examples above, keep working and stay
+    the documented, fully supported way to wire macros - and the only way for the shapes the generator does not handle.
+    Nothing in Hearth requires the annotation: a macro library that does not use it needs neither `-Ymacro-annotations`
+    on Scala 2 nor anything beyond the usual `hearth-cross-quotes` plugin on Scala 3. You can also mix both styles,
+    even in one object.
+
 The forwarding glue in the examples above (`yourMacroImpl` on Scala 2, `object YourMacro { def yourMacro(using Quotes) }`
-on Scala 3) does nothing but create the bundle and call one of its methods. `@MacroAdapters` generates it: you still
-write the bundle classes and the public entry points (they differ between Scala versions anyway), but the body of each
-entry point becomes `MacroAdapters.forward[Bundle]("methodName")`.
+on Scala 3) does nothing but create the bundle and call one of its methods. If you prefer not to write it, `@MacroAdapters`
+can generate it: you still write the bundle classes and the public entry points (they differ between Scala versions
+anyway), but the body of each entry point becomes `MacroAdapters.forward[Bundle]("methodName")`. The generated code is
+exactly what you would write by hand (see below), so you can switch an entry point back to a hand-written adapter at
+any time.
 
 !!! example "Generated adapters"
 
@@ -438,6 +448,26 @@ Scala 3):
        (so the shared method takes them as context bounds or implicit parameters),
  - the result has to be an `Expr` of `R` or of its subtype.
 
+In other words, `def derived[A](implicit config: ShowConfig): Show[A] = MacroAdapters.forward[ShowMacros]("deriveShow")`
+generates the same adapter as this hand-written one:
+
+```scala
+// Scala 2
+def derived[A](implicit config: ShowConfig): Show[A] = macro ShowGlue.derived[A]
+class ShowGlue(val c: blackbox.Context) {
+  def derived[A](config: c.Tree)(implicit A: c.WeakTypeTag[A]): c.Expr[Show[A]] = {
+    val bundle = new ShowMacros(c)
+    implicit val AType: bundle.Type[A] = A.asInstanceOf[bundle.Type[A]]
+    bundle.deriveShow[A](bundle.c.Expr[ShowConfig](config.asInstanceOf[bundle.c.Tree])).asInstanceOf[c.Expr[Show[A]]]
+  }
+}
+
+// Scala 3
+inline def derived[A](using config: ShowConfig): Show[A] = ${ derivedImpl[A]('config) }
+private def derivedImpl[A](config: Expr[ShowConfig])(using A: Type[A], quotes: Quotes): Expr[Show[A]] =
+  new ShowMacros(quotes).deriveShow[A](config)
+```
+
 On Scala 2 the implementations live in a private class nested in the annotated object, on Scala 3 they are private
 methods of the object (named `name$macroAdapter`). If you annotate a class or a trait (e.g. a `XxxCompanionCompat`
 trait with `implicit def derived`/`inline given derived`, mixed into companion objects), they are put into its
@@ -454,18 +484,39 @@ value deriveShw is not a member of example.ShowMacros - did you mean bundle$macr
 
 Setup:
 
- - Scala 2: `@MacroAdapters` is a macro annotation, so the module that **defines** the macros needs
-   `scalacOptions += "-Ymacro-annotations"`. Modules that only **use** your macros do not.
+ - Scala 2: `@MacroAdapters` is a macro annotation, so a module that **defines** macros **with `@MacroAdapters`** needs
+   `scalacOptions += "-Ymacro-annotations"` (and, as for any macro definition,
+   `import scala.language.experimental.macros`). Modules that only **use** your macros, and macro modules with
+   hand-written adapters only, do not.
  - Scala 3: the [`hearth-cross-quotes` compiler plugin](cross-quotes.md) handles it (in both its default and
    `typed=false` modes). Entry points have to be `inline def`s (or `inline given`s, `transparent inline def`s).
 
 Shapes that need extra logic are not supported, keep a hand-written adapter for them (other entry points of the same
 object can still be generated): `c.prefix` receivers (implicit classes on Scala 2, extension methods on Scala 3), varargs
 parameters, context bounds on the entry point (write an explicit `implicit`/`using` parameter instead), type parameters
-with bounded holes (`F[_ <: X]`) or kinds other than `A`, `F[_, ...]` and `Alg[_[_]]`, Scala 2 whitebox macros (the
-generated Scala 2 implementation is blackbox, a Scala 3 `transparent inline def` works), bundles with constructor
+with bounded holes (`F[_ <: X]`) or kinds other than `A`, `F[_, ...]` and `Alg[_[_]]`, bundles with constructor
 parameters other than the context, and entry points whose type parameters differ from the shared method's. Each of
 them is reported with an `@MacroAdapters: ...` compile error.
+
+Whitebox macros: on Scala 2 the generated implementations are blackbox unless you ask for whitebox ones - for every
+entry point of the holder with `@MacroAdapters(whitebox = true)`, or for a single one with
+`MacroAdapters.forward[Bundle]("method", whitebox = true)` (which also overrides the holder's setting, e.g.
+`whitebox = false` in a whitebox holder). A bundle that takes a `whitebox.Context` needs it. On Scala 3 the flag has no
+effect, because there a macro is whitebox when its entry point is a `transparent inline def`, so the same markers
+compile on both:
+
+```scala
+// Scala 2
+@MacroAdapters(whitebox = true)
+object Evidences {
+  implicit def derived[A]: IsElementOf[A] = MacroAdapters.forward[EvidenceMacros]("deriveIsElementOf")
+}
+// Scala 3
+@MacroAdapters(whitebox = true)
+object Evidences {
+  transparent inline given derived[A]: IsElementOf[A] = MacroAdapters.forward[EvidenceMacros]("deriveIsElementOf")
+}
+```
 
 !!! tip "Seeing the generated code"
 

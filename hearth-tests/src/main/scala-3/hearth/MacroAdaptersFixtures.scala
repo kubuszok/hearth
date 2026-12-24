@@ -42,9 +42,18 @@ object MacroAdaptersFixtures {
 
   inline def phantomTypeParameter[A]: Data = MacroAdapters.forward[MacroAdaptersFixtures]("phantomTypeParameter")
 
-  transparent inline def transparentResult: Any = MacroAdapters.forward[MacroAdaptersFixtures]("noParameters")
+  transparent inline def whiteboxEntryPoint: Any =
+    MacroAdapters.forward[MacroAdaptersFixtures]("noParameters", whitebox = true)
 
   def notGenerated: String = "methods without MacroAdapters.forward are left alone"
+}
+
+@MacroAdapters(whitebox = true)
+object MacroAdaptersWhiteboxFixtures {
+
+  transparent inline def whiteboxResult[A, B, C]: Any = MacroAdapters.forward[MacroAdaptersFixtures]("typeParameters")
+
+  inline def blackboxResult: Any = MacroAdapters.forward[MacroAdaptersFixtures]("noParameters", whitebox = false)
 }
 
 @MacroAdapters

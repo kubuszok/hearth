@@ -4,6 +4,23 @@
 macro entry points and a macro bundle. This document records the design, the supported and rejected shapes, the exact
 error messages and where each case is tested.
 
+## Optional, never an obligation
+
+Generating adapters is a convenience. Hand-written adapters (`def x = macro Bundle.xImpl` + bundle forwarders on
+Scala 2, `inline def x = ${ Obj.xImpl('a) }` + `object Obj { def xImpl(using Quotes) }` on Scala 3) stay documented
+first in the user guide, fully supported, and the only way for the shapes listed below as unsupported. The two styles
+can be mixed in one holder. Rules that keep it that way:
+
+- Everything the generator emits is expressible by hand (the user guide shows the hand-written equivalent of a
+  generated entry point); no Hearth API exists only for the generated code.
+- Nothing in Hearth requires the annotation or its compiler flag. Hearth's own Scala 2 build uses
+  `-Ymacro-annotations` (defining a macro annotation needs it), but its users do not: a downstream macro module without
+  the flag and without `@MacroAdapters` compiles and works against the published jars. This was checked with
+  scala-cli against a locally published snapshot, and the docs snippets with hand-written adapters, which run in CI
+  without the flag, check it continuously.
+- On Scala 3 `MacroAdaptersPhase` returns immediately for files whose text does not contain `MacroAdapters`, and
+  leaves files that mention it without an annotated holder unchanged (it only reports stray `forward` markers).
+
 ## Why only the glue
 
 A survey of Kindlings (~160 Scala 2 / ~140 Scala 3 entry points) and pipez showed that neither the public signatures
@@ -123,10 +140,12 @@ private def name$macroAdapter[A, F[_]](a: scala.quoted.Expr[X], b: scala.quoted.
 | non-forward members of the holder | left alone | left alone | `leaves methods without MacroAdapters.forward alone` |
 | trait mixed into companions (`implicit def` / `inline given derived`) | glue in companion | impls in companion | `generates an implicit derivation in the companion's implicit scope` |
 | final bundle | ✓ | ✓ | the fixture bundle is final |
-| `transparent inline def` | - | ✓ | `MacroAdaptersScala3Spec` |
+| whitebox for one entry point | `forward[B]("m", whitebox = true)` | `transparent inline def` (flag accepted, no effect) | `makes a single entry point whitebox with forward(..., whitebox = true)` |
+| whitebox for the whole holder, with a `whitebox.Context` bundle | `@MacroAdapters(whitebox = true)` | `transparent inline def`s | `makes every entry point whitebox with @MacroAdapters(whitebox = true)` |
+| blackbox entry point in a whitebox holder | `forward[B]("m", whitebox = false)` | non-transparent `inline def` | `lets forward(..., whitebox = false) keep an entry point of a whitebox holder blackbox` (`compileErrors`) |
 
 Tests: `hearth-tests/src/test/scala/hearth/MacroAdaptersSpec.scala` (shared, every row: LTS on JVM/JS/Native, Next-LTS,
-Next, untyped Cross-Quotes) and `hearth-tests/src/test/scala-3/hearth/MacroAdaptersScala3Spec.scala`; fixtures in
+Next, untyped Cross-Quotes); fixtures in
 `hearth-tests/src/main/scala{,-2,-3}/hearth/MacroAdaptersFixtures*.scala`. Sandwich tests are not needed: the
 generated code is ordinary Scala 2 macros / Scala 3 inline methods, which the existing sandwich tests already cover.
 
@@ -144,7 +163,10 @@ below are copied from that output). Errors reported by the generator itself are 
 | argument type mismatch | `type mismatch; found: bundle$macroAdapter.c.Expr[String] required: bundle$macroAdapter.Expr[Int]` | `Found: (value : scala.quoted.Expr[String]) Required: scala.quoted.Expr[Int]` |
 | incompatible result | `type mismatch; found: bundle$macroAdapter.Expr[hearth.data.Data] required: bundle$macroAdapter.Expr[String]` | `Found: scala.quoted.Expr[hearth.data.Data] Required: scala.quoted.Expr[String]` |
 | `Bundle` is not a bundle | `multiple constructors for String ... cannot be invoked with (scala.reflect.macros.blackbox.Context)` | `None of the overloaded alternatives of constructor String ... match arguments ((quotes$macroAdapter : scala.quoted.Quotes))` |
-| whitebox bundle | `type mismatch; found: Context (in scala.reflect.macros.blackbox) required: Context (in scala.reflect.macros.whitebox)` | n/a (use `transparent inline def`) |
+| whitebox bundle without `whitebox = true` | `type mismatch; found: Context (in scala.reflect.macros.blackbox) required: Context (in scala.reflect.macros.whitebox)` | n/a (use `transparent inline def`) |
+| non-literal `whitebox` in `forward` | `@MacroAdapters: whitebox passed to MacroAdapters.forward in x has to be a Boolean literal` | same |
+| non-literal `whitebox` in the annotation | `@MacroAdapters: whitebox passed to @MacroAdapters has to be a Boolean literal` | ignored (no effect on Scala 3) |
+| missing `import scala.language.experimental.macros` | `macro definition needs to be enabled by making the implicit value scala.language.experimental.macros visible.` (as for hand-written macro defs) | n/a |
 | varargs | `@MacroAdapters: varargs parameter values of varargs is not supported, write this adapter by hand` | same |
 | context bound on the entry point | `@MacroAdapters: context bounds of contextBound are not supported, use an explicit implicit parameter list instead` | `... use an explicit using parameter list instead` |
 | non-literal method name | `@MacroAdapters: the method name passed to MacroAdapters.forward in nonLiteral has to be a string literal` | same |
@@ -162,7 +184,13 @@ Not supported, and left to hand-written adapters: `c.prefix` receivers (implicit
 on Scala 3, whose receiver would be a parameter but whose Scala 2 counterpart cannot be generated), varargs splitting,
 alias-aware type constructors (`c.macroApplication`), guards or config wrapping before the call, entry points whose
 type parameters differ from the shared method's (e.g. Kindlings' `wireWith`), generic bundles or bundles with extra
-constructor parameters (pipez), Scala 2 whitebox macros.
+constructor parameters (pipez).
+
+Whitebox: Scala 2 whitebox implementations need a `whitebox.Context`, so whitebox entry points get a separate
+`MacroAdapters$WhiteboxGlue(val c: whitebox.Context)` next to `MacroAdapters$Glue`. The holder-level setting is the
+default; `forward`'s `whitebox` argument, when given, overrides it, so one holder can mix both kinds (and bundles
+taking either context). Scala 3 has no such distinction - `transparent inline def` makes a macro whitebox - so the
+phase accepts and ignores the flag (validating only that it is a literal), and the same markers compile on both.
 
 ## Platforms
 

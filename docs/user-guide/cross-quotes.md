@@ -36,6 +36,7 @@ Cross Quotes is a library that provides a unified way to write quoted expression
 
     In objects annotated with `@MacroAdapters` it generates the implementations of `inline def`s written as
     `MacroAdapters.forward[Bundle]("method")` - see [Generated adapters](basic-utilities.md#generated-adapters).
+    This is optional: hand-written adapters keep working, and files that do not use `@MacroAdapters` are left alone.
 
 !!! tip "Using a coding agent?"
 

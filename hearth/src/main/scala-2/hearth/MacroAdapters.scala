@@ -25,19 +25,29 @@ import scala.reflect.macros.whitebox
   * `Type.Ctor1`/`Type.Ctor2`/.../`Type.CtorK1` for a higher-kinded one). The generated code is type-checked when the
   * macro library is compiled, so a wrong method name, arity or type is a compile error there, not at the call site.
   *
-  * On Scala 2 it is a macro annotation, so the module that defines the macros (not the modules that use them) needs the
-  * `-Ymacro-annotations` compiler option. On Scala 3 the same annotation is handled by the `hearth-cross-quotes`
-  * compiler plugin.
+  * On Scala 2 it is a macro annotation, so a module that defines macros with it (not the modules that use them, and not
+  * macro modules with hand-written adapters only) needs the `-Ymacro-annotations` compiler option. On Scala 3 the same
+  * annotation is handled by the `hearth-cross-quotes` compiler plugin.
+  *
+  * Generating adapters is optional: hand-written adapters keep working, can be mixed with generated ones (even in one
+  * object) and remain the way to wire shapes the generator does not support. Nothing in Hearth requires this
+  * annotation.
+  *
+  * Whitebox: the generated implementations are blackbox unless `whitebox = true` is passed here (for all entry points)
+  * or to [[MacroAdapters.forward]] (for one, overriding this setting). A bundle taking a `whitebox.Context` needs it.
   *
   * @see
   *   [[https://scala-hearth.readthedocs.io/en/latest/basic-utilities/#generated-adapters]] for supported shapes
   *
   * @since 0.4.8
+  *
+  * @param whitebox
+  *   whether the generated implementations are whitebox macros (Scala 2 only)
   */
 @compileTimeOnly(
   "@MacroAdapters needs the -Ymacro-annotations compiler option on Scala 2 (in the module that defines the macros)"
 )
-final class MacroAdapters extends StaticAnnotation {
+final class MacroAdapters(val whitebox: Boolean = false) extends StaticAnnotation {
   def macroTransform(annottees: Any*): Any = macro MacroAdaptersMacros.transform
 }
 
@@ -56,25 +66,33 @@ object MacroAdapters {
     *   the macro bundle (`class Bundle(val c: blackbox.Context) extends MacroCommonsScala2 ...`)
     * @param method
     *   the name of the bundle's method (a string literal) that implements the macro
+    * @param whitebox
+    *   whether this entry point's implementation is a whitebox macro (Scala 2 only; a Boolean literal); when omitted,
+    *   the `whitebox` of the `@MacroAdapters` annotation is used
     */
   @compileTimeOnly(
     "MacroAdapters.forward[Bundle](\"method\") can only be the body of a method in an object annotated with @MacroAdapters"
   )
-  def forward[Bundle](method: String): Nothing = sys.error("MacroAdapters.forward should have been replaced")
+  def forward[Bundle](method: String, whitebox: Boolean = false): Nothing =
+    sys.error("MacroAdapters.forward should have been replaced")
 }
 
 final private[hearth] class MacroAdaptersMacros(val c: whitebox.Context) {
   import c.universe.*
 
-  private val glueName = TypeName("MacroAdapters$Glue")
+  private val blackboxGlueName = TypeName("MacroAdapters$Glue")
+  private val whiteboxGlueName = TypeName("MacroAdapters$WhiteboxGlue")
 
   private def fail(pos: Position, message: String): Nothing = c.abort(pos, s"@MacroAdapters: $message")
 
   private object Forward {
-    def unapply(tree: Tree): Option[(Tree, Tree)] = tree match {
+    def unapply(tree: Tree): Option[(Tree, Tree, Option[Tree])] = tree match {
       case Apply(TypeApply(Select(qualifier, TermName("forward")), List(bundle)), List(method))
           if isMacroAdapters(qualifier) =>
-        Some((bundle, method))
+        Some((bundle, method, None))
+      case Apply(TypeApply(Select(qualifier, TermName("forward")), List(bundle)), List(method, whitebox))
+          if isMacroAdapters(qualifier) =>
+        Some((bundle, method, Some(whitebox)))
       case Block(Nil, inner) => unapply(inner)
       case Typed(inner, _)   => unapply(inner)
       case _                 => None
@@ -134,10 +152,24 @@ final private[hearth] class MacroAdaptersMacros(val c: whitebox.Context) {
     }
   }
 
-  private case class Generated(original: DefDef, entryPoint: TermName => DefDef, implementation: DefDef)
+  private def whiteboxValue(tree: Tree, where: String): Boolean = tree match {
+    case Literal(Constant(value: Boolean))            => value
+    case NamedArg(Ident(TermName("whitebox")), value) => whiteboxValue(value, where)
+    case Assign(Ident(TermName("whitebox")), value)   => whiteboxValue(value, where)
+    case _ => fail(tree.pos, s"whitebox passed to $where has to be a Boolean literal")
+  }
 
-  private def generate(dd: DefDef, implName: TermName): Generated = {
-    val DefDef(mods, name, tparams, paramss, tpt, Forward(bundle, methodTree)) = dd: @unchecked
+  private case class Generated(
+      original: DefDef,
+      isWhitebox: Boolean,
+      entryPoint: TermName => DefDef,
+      implementation: DefDef
+  )
+
+  private def generate(dd: DefDef, implName: TermName, holderIsWhitebox: Boolean): Generated = {
+    val DefDef(mods, name, tparams, paramss, tpt, Forward(bundle, methodTree, whiteboxTree)) = dd: @unchecked
+    val isWhitebox = whiteboxTree.fold(holderIsWhitebox)(whiteboxValue(_, s"MacroAdapters.forward in $name"))
+    val glueName = if (isWhitebox) whiteboxGlueName else blackboxGlueName
     val method = methodTree match {
       case Literal(Constant(method: String)) => TermName(method)
       case _                                 =>
@@ -229,7 +261,7 @@ final private[hearth] class MacroAdaptersMacros(val c: whitebox.Context) {
         atPos(dd.rhs.pos)(macroRef)
       )
     }
-    Generated(dd, entryPoint, implementation)
+    Generated(dd, isWhitebox, entryPoint, implementation)
   }
 
   def transform(annottees: Tree*): Tree = {
@@ -244,7 +276,12 @@ final private[hearth] class MacroAdaptersMacros(val c: whitebox.Context) {
       case cls: ClassDef     => (cls.name.toTermName, cls.impl.body)
     }
 
-    val forwards = body.collect { case dd @ DefDef(_, _, _, _, _, Forward(_, _)) => dd }
+    val holderIsWhitebox = c.prefix.tree match {
+      case Apply(_, Nil)       => false
+      case Apply(_, List(arg)) => whiteboxValue(arg, "@MacroAdapters")
+      case _                   => false
+    }
+    val forwards = body.collect { case dd @ DefDef(_, _, _, _, _, Forward(_, _, _)) => dd }
     if (forwards.isEmpty)
       fail(c.enclosingPosition, s"$holderName has no method with MacroAdapters.forward[Bundle](\"method\") as its body")
     val overloaded = forwards.groupBy(_.name).collect { case (name, defs) if defs.size > 1 => name }.toSet
@@ -256,12 +293,23 @@ final private[hearth] class MacroAdaptersMacros(val c: whitebox.Context) {
           overloadIndex(dd.name) = index
           TermName(s"${dd.name.encodedName.toString}$$$index")
         } else dd.name.encodedName.toTermName
-      generate(dd, implName)
+      generate(dd, implName, holderIsWhitebox)
     }
 
-    val glue = q"""private class $glueName(val c: _root_.scala.reflect.macros.blackbox.Context) {
-      ..${generated.map(_.implementation)}
-    }"""
+    // A whitebox implementation needs a whitebox context, so whitebox and blackbox entry points get separate glues.
+    val (whiteboxes, blackboxes) = generated.partition(_.isWhitebox)
+    val glue = List(
+      Option.when(blackboxes.nonEmpty)(
+        q"""private class $blackboxGlueName(val c: _root_.scala.reflect.macros.blackbox.Context) {
+          ..${blackboxes.map(_.implementation)}
+        }"""
+      ),
+      Option.when(whiteboxes.nonEmpty)(
+        q"""private class $whiteboxGlueName(val c: _root_.scala.reflect.macros.whitebox.Context) {
+          ..${whiteboxes.map(_.implementation)}
+        }"""
+      )
+    ).flatten
     val entryPoints = generated.map(g => g.original -> g.entryPoint(holderName)).toMap
     def withEntryPoints(body: List[Tree]): List[Tree] = body.map {
       case dd: DefDef if entryPoints.contains(dd) => entryPoints(dd)
@@ -280,7 +328,7 @@ final private[hearth] class MacroAdaptersMacros(val c: whitebox.Context) {
               module.impl,
               module.impl.parents,
               module.impl.self,
-              withEntryPoints(module.impl.body) :+ glue
+              withEntryPoints(module.impl.body) ++ glue
             )
           )
         )
@@ -298,9 +346,9 @@ final private[hearth] class MacroAdaptersMacros(val c: whitebox.Context) {
               module,
               module.mods,
               module.name,
-              treeCopy.Template(module.impl, module.impl.parents, module.impl.self, module.impl.body :+ glue)
+              treeCopy.Template(module.impl, module.impl.parents, module.impl.self, module.impl.body ++ glue)
             )
-          case None => q"object $holderName { $glue }"
+          case None => q"object $holderName { ..$glue }"
         }
         List(newClass, newCompanion)
     }

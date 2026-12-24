@@ -24,15 +24,26 @@ import scala.annotation.{compileTimeOnly, StaticAnnotation}
   * code is type-checked when the macro library is compiled, so a wrong method name, arity or type is a compile error
   * there, not at the call site.
   *
-  * On Scala 2 the same annotation is a macro annotation (it needs `-Ymacro-annotations` in the module that defines the
-  * macros).
+  * On Scala 2 the same annotation is a macro annotation (it needs `-Ymacro-annotations`, but only in a module that
+  * defines macros with it).
+  *
+  * Generating adapters is optional: hand-written adapters keep working, can be mixed with generated ones (even in one
+  * object) and remain the way to wire shapes the generator does not support. Nothing in Hearth requires this
+  * annotation, and the plugin leaves files that do not use it alone.
+  *
+  * Whitebox: `whitebox` has no effect on Scala 3, where a macro is whitebox when its entry point is a
+  * `transparent inline def`; it is accepted so that the same annotation and markers compile on Scala 2, where it
+  * selects whitebox implementations.
   *
   * @see
   *   [[https://scala-hearth.readthedocs.io/en/latest/basic-utilities/#generated-adapters]] for supported shapes
   *
   * @since 0.4.8
+  *
+  * @param whitebox
+  *   whether the generated implementations are whitebox macros (Scala 2 only)
   */
-final class MacroAdapters extends StaticAnnotation
+final class MacroAdapters(val whitebox: Boolean = false) extends StaticAnnotation
 
 /** @since 0.4.8 */
 object MacroAdapters {
@@ -49,9 +60,13 @@ object MacroAdapters {
     *   the macro bundle (`class Bundle(q: Quotes) extends MacroCommonsScala3(using q), ...`)
     * @param method
     *   the name of the bundle's method (a string literal) that implements the macro
+    * @param whitebox
+    *   whether this entry point's implementation is a whitebox macro (Scala 2 only; a Boolean literal); when omitted,
+    *   the `whitebox` of the `@MacroAdapters` annotation is used
     */
   @compileTimeOnly(
     "MacroAdapters.forward[Bundle](\"method\") can only be the body of an inline def in an object annotated with @MacroAdapters, compiled with the hearth-cross-quotes plugin"
   )
-  def forward[Bundle](method: String): Nothing = sys.error("MacroAdapters.forward should have been replaced")
+  def forward[Bundle](method: String, whitebox: Boolean = false): Nothing =
+    sys.error("MacroAdapters.forward should have been replaced")
 }
