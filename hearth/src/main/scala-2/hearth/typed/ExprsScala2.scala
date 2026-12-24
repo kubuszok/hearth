@@ -81,6 +81,41 @@ trait ExprsScala2 extends Exprs { this: MacroCommonsScala2 =>
     }
     import platformSpecific.*
 
+    /** The value this macro method was called on, as the user wrote it (Scala 2 only).
+      *
+      * For `value.method(...)` where `method` is a macro defined in an implicit class (`implicit class Ops(value: A)`)
+      * or reached through an implicit conversion, `c.prefix` is the wrapper (`Ops(value)`), and this method returns the
+      * wrapped `value`. For a method called directly on an object or an instance, it returns that object, i.e.
+      * `c.prefix` itself. The expression is not evaluated, so it can be spliced into the generated code once.
+      *
+      * On Scala 3 there is no such prefix: an extension method (`extension (value: A) inline def method = ...`) passes
+      * its receiver to the macro as an ordinary argument (`'value`), so write the shared macro logic to take the
+      * receiver as an `Expr[A]` parameter and call it with `Expr.macroReceiver[A]` on Scala 2. `@MacroAdapters`
+      * generates exactly this.
+      *
+      * Reports an error (and aborts the macro) when the receiver is not an `A`.
+      *
+      * @since 0.4.8
+      */
+    def macroReceiver[A: Type]: Expr[A] = {
+      def unwrap(tree: Tree): Tree = tree match {
+        case Typed(inner, _)                                              => unwrap(inner)
+        case Apply(wrapper, List(receiver)) if isReceiverWrapper(wrapper) => receiver
+        case other                                                        => other
+      }
+      val receiver = unwrap(c.prefix.tree)
+      if (receiver.tpe != null && receiver.tpe <:< Type[A].tpe) c.Expr[A](receiver)
+      else
+        c.abort(
+          c.enclosingPosition,
+          s"Expected the macro to be called on a value of type ${Type.plainPrint[A]}, but it was called on ${plainPrint(c.prefix)}"
+        )
+    }
+    private def isReceiverWrapper(wrapper: Tree): Boolean = {
+      val symbol = wrapper.symbol
+      symbol != null && symbol != NoSymbol && (symbol.isImplicit || symbol.isConstructor)
+    }
+
     override def plainPrint[A](expr: Expr[A]): String = removeMacroSuffix(
       showCodePretty(expr.tree, SyntaxHighlight.plain)
     )
@@ -2034,6 +2069,15 @@ trait ExprsScala2 extends Exprs { this: MacroCommonsScala2 =>
     }
     override def from[A: Type](iterable: Iterable[Expr[A]]): Expr[Seq[A]] =
       c.Expr[Seq[A]](q"_root_.scala.collection.immutable.Seq(..${iterable.map(_.tree).toSeq})")
+    override def toSeqExpr[A: Type](args: VarArgs[A]): Expr[Seq[A]] = {
+      import c.universe.*
+      args match {
+        case Seq(single) if isSplat(single.tree) =>
+          val Typed(sequence, _) = single.tree: @unchecked
+          c.Expr[Seq[A]](sequence)
+        case _ => from(args)
+      }
+    }
   }
 
   import Expr.platformSpecific.*

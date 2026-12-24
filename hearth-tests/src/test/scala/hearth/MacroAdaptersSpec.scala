@@ -78,6 +78,68 @@ final class MacroAdaptersSpec extends MacroSuite {
     }
   }
 
+  group("@MacroAdapters with varargs, explicit calls and the holder's type parameters") {
+    import MacroAdaptersFixtures.*
+
+    test("forwards varargs as VarArgs, written out or passed as a sequence") {
+      sumValues("written", 1, 2, 3) <==> "written: 6 (3 written out)"
+      sumValues("sequence", List(4, 5)*) <==> "sequence: 9 (passed as a sequence)"
+    }
+
+    test("forwards exactly the type parameters and parameters listed in an explicit call") {
+      explicitCall[Int, String](1, "two", 3) <==> "two/1 (java.lang.String, scala.Int)"
+      explicitTypesOnly[AdapterSubject, Long] <==> Data("phantom")
+    }
+
+    test("passes each parenthesized group of an explicit call as a separate parameter list") {
+      explicitLists(1, "two") <==> "1 then two"
+    }
+
+    test("lets overloads with different type parameters forward to one shared method") {
+      factoryResult(() => 1L) <==> "scala.Long from true"
+      factoryResult((s: String) => s.length) <==> "scala.Int from true"
+    }
+
+    test("passes the type parameters of an annotated class before the method's own") {
+      new MacroAdaptersGenericHolder[Short].withOwn[String, Long] <==> Data.list(
+        Data("scala.Short"),
+        Data("java.lang.String"),
+        Data("scala.Long")
+      )
+    }
+  }
+
+  group("@MacroAdapters with implicit classes (Scala 2) and extension methods (Scala 3)") {
+    import MacroAdaptersFixtures.*
+
+    test("passes the receiver as the first parameter, and its type parameters first") {
+      AdapterSubject("a").describeReceiver("subject") <==>
+        "subject: AdapterSubject(a) (hearth.examples.adapters.AdapterSubject)"
+    }
+
+    test("evaluates the receiver once, where the user wrote it") {
+      var evaluated = 0
+      def subject() = { evaluated += 1; AdapterSubject("b") }
+      subject().describeReceiver("once") <==> "once: AdapterSubject(b) (hearth.examples.adapters.AdapterSubject)"
+      Data(evaluated) <==> Data(1)
+    }
+
+    test("passes a receiver whose type is built from the type parameters") {
+      List(1, 2, 3).describeList <==> "1, 2, 3 (scala.Int)"
+    }
+
+    test("lets an explicit call refer to the receiver by its name") {
+      AdapterSubject("c").labelFirst(
+        42L
+      ) <==> "42/AdapterSubject(c) (scala.Long, hearth.examples.adapters.AdapterSubject)"
+    }
+
+    test("supports string interpolators with varargs") {
+      val name = "world"
+      adapt"hello $name, ${1 + 1}" <==> "hello world, 2 (2 arguments)"
+    }
+  }
+
   group("@MacroAdapters with whitebox macros (transparent inline def on Scala 3)") {
 
     test("makes a single entry point whitebox with forward(..., whitebox = true)") {
@@ -101,6 +163,10 @@ final class MacroAdaptersSpec extends MacroSuite {
   }
 
   group("@MacroAdapters on a trait mixed into companion objects") {
+
+    test("works for a trait mixed into the package object of its own package") {
+      hearth.examples.adapterspkg.fromPackageObject <==> Data("no parameters")
+    }
 
     test("generates an implicit derivation in the companion's implicit scope") {
       implicitly[AdapterShow[AdapterDerived]].show(AdapterDerived(1)) <==>

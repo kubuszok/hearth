@@ -142,13 +142,13 @@ final private class MacroAdaptersTreeMap(loggingEnabled: (Option[JFile], Int, In
       val rewritten = stats.map {
         case module: ModuleDef if isHolder(module) =>
           val tpl = module.impl
-          val (body, impls) = rewriteBody(tpl.body, implOwner = None)
-          untpd.cpy.ModuleDef(module)(module.name, cpy.Template(tpl)(body = body ++ impls))
+          val (body, impls) = rewriteBody(tpl.body, implOwner = None, holderTypeParams = Nil)
+          withoutAnnotation(untpd.cpy.ModuleDef(module)(module.name, cpy.Template(tpl)(body = body ++ impls)))
         case cls: TypeDef if isHolder(cls) =>
           val tpl = cls.rhs.asInstanceOf[Template]
-          val (body, impls) = rewriteBody(tpl.body, implOwner = Some(cls.name.toTermName))
+          val (body, impls) = rewriteBody(tpl.body, implOwner = Some(cls.name.toTermName), typeParamsOf(tpl.constr))
           companionImpls(cls.name.toTermName) = impls
-          cpy.TypeDef(cls)(cls.name, cpy.Template(tpl)(body = body))
+          withoutAnnotation(cpy.TypeDef(cls)(cls.name, cpy.Template(tpl)(body = body)))
         case other => other
       }
       val withCompanions = rewritten.map {
@@ -162,12 +162,41 @@ final private class MacroAdaptersTreeMap(loggingEnabled: (Option[JFile], Int, In
       }
     }
 
-  private def rewriteBody(body: List[Tree], implOwner: Option[TermName]): (List[Tree], List[Tree]) = {
-    val forwards = body.collect { case dd @ DefDef(_, _, _, Marker(_, _)) => dd }
-    val overloaded = forwards.groupBy(_.name).collect { case (name, defs) if defs.size > 1 => name }.toSet
+  /** Where an entry point is defined: directly in the annotated holder (whose type parameters, for a class or a trait,
+    * come first), or in an extension, whose type parameters come first and whose single parameter is the receiver.
+    */
+  private case class Enclosing(outerTypeParams: List[TypeDef], receiver: Option[ValDef])
+
+  private def isForward(tree: Tree): Boolean = tree match {
+    case DefDef(_, _, _, Marker(_, _)) => true
+    case _                             => false
+  }
+
+  /** The annotation has done its job once the holder is rewritten. Left in place, the typer would have to resolve it,
+    * which is a cyclic reference when the holder is a trait mixed into its own package's package object (the lookup of
+    * `hearth` in `@hearth.MacroAdapters` goes through the package object's members).
+    */
+  private def withoutAnnotation[T <: MemberDef](holder: T): T =
+    holder.withMods(holder.mods.withAnnotations(holder.mods.annotations.filterNot(isAnnotation))).asInstanceOf[T]
+
+  private def rewriteBody(
+      body: List[Tree],
+      implOwner: Option[TermName],
+      holderTypeParams: List[TypeDef]
+  ): (List[Tree], List[Tree]) = {
+    val forwards: List[(DefDef, Enclosing)] = body.flatMap {
+      case dd: DefDef if isForward(dd)                      => List(dd -> Enclosing(holderTypeParams, None))
+      case ext: ExtMethods if ext.methods.exists(isForward) =>
+        extensionEnclosing(ext).fold(
+          _ => Nil,
+          enclosing => ext.methods.collect { case dd: DefDef if isForward(dd) => dd -> enclosing }
+        )
+      case _ => Nil
+    }
+    val overloaded = forwards.groupBy(_._1.name).collect { case (name, defs) if defs.size > 1 => name }.toSet
     val overloadIndex = scala.collection.mutable.Map.empty[TermName, Int]
     var anonymous = 0
-    val generated = forwards.map { dd =>
+    val generated = forwards.map { case (dd, enclosing) =>
       val baseName =
         if dd.name.isEmpty then {
           anonymous += 1
@@ -179,13 +208,48 @@ final private class MacroAdaptersTreeMap(loggingEnabled: (Option[JFile], Int, In
           overloadIndex(dd.name) = index
           termName(s"$baseName$$macroAdapter$$$index")
         } else termName(s"$baseName$$macroAdapter")
-      dd -> generate(dd, implName, implOwner)
+      dd -> generate(dd, implName, implOwner, enclosing)
     }.toMap
+    def rewritten(dd: DefDef): DefDef = generated.get(dd).fold(dd)(_.fold(identity, _._1))
     val newBody = body.map {
-      case dd: DefDef if generated.contains(dd) => generated(dd).fold(identity, _._1)
-      case other                                => other
+      case dd: DefDef                                       => rewritten(dd)
+      case ext: ExtMethods if ext.methods.exists(isForward) =>
+        untpd.cpy.ExtMethods(ext)(
+          ext.paramss,
+          ext.methods.map {
+            case dd: DefDef => rewritten(dd)
+            case other      => other
+          }
+        )
+      case other => other
     }
-    (newBody, generated.values.toList.flatMap(_.toOption.map(_._2)))
+    (newBody, forwards.flatMap { case (dd, _) => generated(dd).toOption.map(_._2) })
+  }
+
+  /** The receiver and the type parameters of an extension, or an error (reported) if it takes using parameters or more
+    * than one parameter.
+    */
+  private def extensionEnclosing(ext: ExtMethods): Either[Unit, Enclosing] = {
+    val typeParams = ext.paramss.flatMap {
+      case clause @ ((_: TypeDef) :: _) => clause.asInstanceOf[List[TypeDef]]
+      case _                            => Nil
+    }
+    val valueClauses = ext.paramss.collect { case clause @ ((_: ValDef) :: _) => clause.asInstanceOf[List[ValDef]] }
+    valueClauses match {
+      case List(List(receiver)) if !receiver.mods.isOneOf(Flags.GivenOrImplicit) =>
+        Right(Enclosing(typeParams, Some(receiver)))
+      case _ =>
+        val name = ext.methods.collectFirst { case dd: DefDef if isForward(dd) => dd.name.toString }.getOrElse("")
+        ext.methods.foreach {
+          case dd: DefDef if isForward(dd) => alreadyReported += dd
+          case _                           => ()
+        }
+        error(
+          s"the extension of $name has to take exactly one parameter (and no using parameters) to have MacroAdapters.forward entry points",
+          ext
+        )
+        Left(())
+    }
   }
 
   private def scalaQuoted(name: String): Tree =
@@ -237,51 +301,53 @@ final private class MacroAdaptersTreeMap(loggingEnabled: (Option[JFile], Int, In
   /** Returns either the entry point unchanged (after reporting why it cannot be generated) or the rewritten entry point
     * and its implementation.
     */
-  private def generate(dd: DefDef, implName: TermName, implOwner: Option[TermName]): Either[DefDef, (DefDef, DefDef)] =
+  private def generate(
+      dd: DefDef,
+      implName: TermName,
+      implOwner: Option[TermName],
+      enclosing: Enclosing
+  ): Either[DefDef, (DefDef, DefDef)] =
     dd.rhs match {
       case Marker(bundle, methodTree) =>
         val name = if dd.name.isEmpty then "this given" else dd.name.toString
-        val tparams = typeParamsOf(dd)
-        val vparams = valueParamsOf(dd)
+        val tparams = enclosing.outerTypeParams ++ typeParamsOf(dd)
+        val vparams = enclosing.receiver.toList ++ valueParamsOf(dd)
+        val call = methodTree match {
+          case Literal(Constant(text: String)) => MacroAdaptersCall.parse(text)
+          case _ => Left(s"the method name passed to MacroAdapters.forward in $name has to be a string literal")
+        }
         val problems = List(
           Option.when(!dd.mods.is(Flags.Inline))(s"$name has to be an inline def (or inline given) on Scala 3" -> dd),
           Option.when(dd.tpt.isEmpty)(s"$name needs an explicit result type" -> dd),
-          methodTree match {
-            case Literal(Constant(_: String)) => None
-            case _                            =>
-              Some(s"the method name passed to MacroAdapters.forward in $name has to be a string literal" -> methodTree)
-          },
+          call.left.toOption.map(_ -> methodTree),
           whiteboxArgument(dd.rhs).filterNot(isBooleanLiteral).map { tree =>
             s"whitebox passed to MacroAdapters.forward in $name has to be a Boolean literal" -> tree
           }
-        ).flatten ++ vparams.collect {
-          case param if isRepeated(param.tpt) =>
-            s"varargs parameter ${param.name} of $name is not supported, write this adapter by hand" -> param
-        } ++ tparams.collect {
+        ).flatten ++ tparams.collect {
           case tparam if hasContextBounds(tparam) =>
             s"context bounds of $name are not supported, use an explicit using parameter list instead" -> tparam
           case tparam if hasBoundedHoles(tparam) =>
             s"type parameter ${tparam.name} of $name has bounded holes, which are not supported" -> tparam
           case tparam if ctorName(tparam).contains("") =>
             s"the kind of type parameter ${tparam.name} of $name is not supported (only A, F[_], F[_, _], ... and Alg[_[_]])" -> tparam
-        }
-        if problems.nonEmpty then {
-          alreadyReported += dd
-          problems.foreach { case (message, tree) => error(message, tree) }
-          Left(dd)
-        } else {
-          val method = methodTree match {
-            case Literal(Constant(method: String)) => method
-            case _                                 => ""
-          }
-          val result = build(dd, bundle, termName(method), implName, implOwner, tparams, vparams)
-          log(
-            s"""MacroAdapters expansion:
-               |${result._1.show}
-               |${result._2.show}""".stripMargin,
-            dd.sourcePos
-          )
-          Right(result)
+        } ++ call.toOption
+          .map(_.unknownNames(name, tparams.map(_.name.toString), vparams.map(_.name.toString)))
+          .filter(_.nonEmpty)
+          .map(_.mkString("\n") -> methodTree)
+        (call, problems) match {
+          case (Right(call), Nil) =>
+            val result = build(dd, bundle, call, implName, implOwner, tparams, vparams)
+            log(
+              s"""MacroAdapters expansion:
+                 |${result._1.show}
+                 |${result._2.show}""".stripMargin,
+              dd.sourcePos
+            )
+            Right(result)
+          case _ =>
+            alreadyReported += dd
+            problems.foreach { case (message, tree) => error(message, tree) }
+            Left(dd)
         }
       case _ => Left(dd)
     }
@@ -289,7 +355,7 @@ final private class MacroAdaptersTreeMap(loggingEnabled: (Option[JFile], Int, In
   private def build(
       dd: DefDef,
       bundle: Tree,
-      method: TermName,
+      call: MacroAdaptersCall,
       implName: TermName,
       implOwner: Option[TermName],
       tparams: List[TypeDef],
@@ -302,9 +368,27 @@ final private class MacroAdaptersTreeMap(loggingEnabled: (Option[JFile], Int, In
     val implTypeParams = tparams.map { tparam =>
       TypeDef(tparam.name, copy(tparam.rhs)).withFlags(Flags.Param)
     }
-    val implValueParams = vparams.map { param =>
-      ValDef(param.name, AppliedTypeTree(scalaQuoted("Expr"), List(copy(withoutByName(param.tpt)))), EmptyTree)
-        .withFlags(Flags.Param)
+    // An explicit call may leave out parameters: like a hand-written adapter, the implementation does not take them.
+    val passedParams = call.explicit.fold(vparams) { explicit =>
+      val referenced = explicit.argLists.flatten.toSet
+      vparams.filter(param => referenced(param.name.toString))
+    }
+    val implValueParams = passedParams.map { param =>
+      val tpe = param.tpt match {
+        case PostfixOp(elem, _) if isRepeated(param.tpt) =>
+          AppliedTypeTree(
+            Select(
+              Select(
+                Select(Select(Ident(nme.ROOTPKG), termName("scala")), termName("collection")),
+                termName("immutable")
+              ),
+              typeName("Seq")
+            ),
+            List(copy(elem))
+          )
+        case other => copy(withoutByName(other))
+      }
+      ValDef(param.name, AppliedTypeTree(scalaQuoted("Expr"), List(tpe)), EmptyTree).withFlags(Flags.Param)
     }
     val usingParams = tparams.map { tparam =>
       ValDef(
@@ -340,14 +424,24 @@ final private class MacroAdaptersTreeMap(loggingEnabled: (Option[JFile], Int, In
         ValDef(termName(s"${tparam.name}$$macroAdapterCtor"), ctorType, rhs).withFlags(Flags.Implicit)
       }
     }
-    val call = {
-      val select = Select(Ident(bundleName), method)
-      val withTypes = if tparams.isEmpty then select else TypeApply(select, tparams.map(t => Ident(t.name)))
-      if vparams.isEmpty then withTypes else Apply(withTypes, vparams.map(p => Ident(p.name)))
+    val (targs, argLists) = call.explicit match {
+      case None                                              => (tparams.map(_.name), List(vparams.map(_.name)))
+      case Some(MacroAdaptersCall.Explicit(types, lists, _)) =>
+        (
+          types.getOrElse(Nil).map(name => tparams.find(_.name.toString == name).get.name),
+          lists.map(_.map(name => vparams.find(_.name.toString == name).get.name))
+        )
+    }
+    val callTree = {
+      val select = Select(Ident(bundleName), termName(call.method))
+      val withTypes = if targs.isEmpty then select else TypeApply(select, targs.map(Ident(_)))
+      argLists
+        .filter(_.nonEmpty || call.explicit.isDefined)
+        .foldLeft(withTypes: Tree)((fun, args) => Apply(fun, args.map(Ident(_))))
     }
     val body = Block(
       ValDef(bundleName, TypeTree(), New(copy(bundle), List(List(Ident(quotesName))))) :: ctors,
-      call
+      callTree
     )
     val impl = DefDef(
       implName,
@@ -367,7 +461,7 @@ final private class MacroAdaptersTreeMap(loggingEnabled: (Option[JFile], Int, In
     }
     val splice = Splice {
       val withTypes = if tparams.isEmpty then implRef else TypeApply(implRef, tparams.map(t => Ident(t.name)))
-      if vparams.isEmpty then withTypes else Apply(withTypes, vparams.map(p => Quote(Ident(p.name), Nil)))
+      if passedParams.isEmpty then withTypes else Apply(withTypes, passedParams.map(p => Quote(Ident(p.name), Nil)))
     }
     (
       cpy.DefDef(dd)(rhs = positioned(splice, span)),
@@ -400,7 +494,7 @@ final private class MacroAdaptersTreeMap(loggingEnabled: (Option[JFile], Int, In
       case dd: DefDef if alreadyReported.contains(dd) => ()
       case Marker(_, _)                               =>
         error(
-          "MacroAdapters.forward[Bundle](\"method\") can only be the body of an inline def in an object, a class or a trait annotated with @MacroAdapters (extension methods are not supported)",
+          "MacroAdapters.forward[Bundle](\"method\") can only be the body of an inline def in an object, a class or a trait annotated with @MacroAdapters, or in an extension in one",
           tree
         )
       case _ => traverseChildren(tree)

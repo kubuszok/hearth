@@ -3,6 +3,7 @@ package hearth
 import hearth.data.Data
 import hearth.examples.adapters.{AdapterConfig, AdapterShow}
 
+import scala.annotation.unused
 import scala.language.experimental.macros
 import scala.reflect.macros.{blackbox, whitebox}
 
@@ -48,6 +49,45 @@ object MacroAdaptersFixtures {
   def whiteboxEntryPoint: Any = MacroAdapters.forward[MacroAdaptersWhiteboxFixtures]("noParameters", whitebox = true)
 
   def notGenerated: String = "methods without MacroAdapters.forward are left alone"
+
+  def sumValues(label: String, values: Int*): String = MacroAdapters.forward[MacroAdaptersFixtures]("sumValues")
+
+  def explicitCall[A, B](a: A, b: B, @unused ignored: Int): String =
+    MacroAdapters.forward[MacroAdaptersFixtures]("swapped[B, A](b, a)")
+
+  def explicitLists(a: Int, b: String): String = MacroAdapters.forward[MacroAdaptersFixtures]("curried(a)(b)")
+
+  def explicitTypesOnly[A, B]: Data = MacroAdapters.forward[MacroAdaptersFixtures]("phantomTypeParameter[B]")
+
+  def factoryResult[R](factory: () => R): String =
+    MacroAdapters.forward[MacroAdaptersFixtures]("factoryResult[R](factory)")
+
+  def factoryResult[A, R](factory: A => R): String =
+    MacroAdapters.forward[MacroAdaptersFixtures]("factoryResult[R](factory)")
+
+  implicit class AdapterReceiverOps[A](private val value: A) {
+
+    def describeReceiver(label: String): String = MacroAdapters.forward[MacroAdaptersFixtures]("describeReceiver")
+
+    def labelFirst[L](label: L): String = MacroAdapters.forward[MacroAdaptersFixtures]("swapped[L, A](label, value)")
+  }
+
+  implicit class AdapterListOps[A](private val list: List[A]) extends AnyVal {
+
+    def describeList: String = MacroAdapters.forward[MacroAdaptersFixtures]("describeList")
+  }
+
+  implicit class AdapterInterpolator(private val context: StringContext) {
+
+    def adapt(args: Any*): String = MacroAdapters.forward[MacroAdaptersFixtures]("interpolate")
+  }
+}
+
+// Variant, to check that the class's type parameters can become the implementation's.
+@MacroAdapters
+final class MacroAdaptersGenericHolder[+A] {
+
+  def withOwn[B, C]: Data = MacroAdapters.forward[MacroAdaptersFixtures]("typeParameters")
 }
 
 // A bundle that can only be created with a whitebox context.
