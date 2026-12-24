@@ -156,6 +156,33 @@ final class DestructuredExprsScala3Spec extends MacroSuite {
           )
         )
     }
+
+    test("the proxy of an inline method's this is an external inline proxy binding") {
+      new DestructuredExprsScala3Spec.StreetBuilder(examples.parsed_exprs.Address("Main", "City")).streetBindings <==>
+        Data.list(
+          Data.map(
+            "name" -> Data("StreetBuilder_this"),
+            "type" -> Data("hearth.typed.DestructuredExprsScala3Spec.StreetBuilder"),
+            "flags" -> Data.list(Data("external"), Data("inlineProxy")),
+            "hasPosition" -> Data(true)
+          )
+        )
+    }
+
+    test("a local val of the enclosing method is not an inline proxy") {
+      def enclosing(): Data = {
+        val address = examples.parsed_exprs.Address("Main", "City")
+        DestructuredExprsFixtures.testLocalBindings(address.street)
+      }
+      enclosing() <==> Data.list(
+        Data.map(
+          "name" -> Data("address"),
+          "type" -> Data("hearth.examples.parsed_exprs.Address"),
+          "flags" -> Data.list(Data("external")),
+          "hasPosition" -> Data(true)
+        )
+      )
+    }
   }
 
   group("typed.DestructuredExpr (Scala 3 tuples)") {
@@ -212,5 +239,6 @@ object DestructuredExprsScala3Spec {
 
   final class StreetBuilder(val address: examples.parsed_exprs.Address) {
     inline def streetRhs: Data = DestructuredExprsFixtures.testBindingRhs(this.address.street)
+    inline def streetBindings: Data = DestructuredExprsFixtures.testLocalBindings(this.address.street)
   }
 }
