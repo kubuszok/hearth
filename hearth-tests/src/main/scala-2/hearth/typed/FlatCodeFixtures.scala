@@ -8,34 +8,43 @@ import scala.reflect.macros.blackbox
 
 final private class FlatCodeFixtures(val c: blackbox.Context) extends MacroCommonsScala2 with FlatCodeFixturesImpl {
 
-  def testMatchOnStringImpl(name: c.Expr[String], dynamic: c.Expr[String], chunkSize: c.Expr[Int]): c.Expr[Data] =
-    testMatchOnString(name, dynamic, chunkSize)
+  def testMatchOnValuesImpl(name: c.Expr[String], dynamic: c.Expr[String]): c.Expr[Data] =
+    testMatchOnValues(name, dynamic)
 
-  def testMatchOnStringOfManyImpl(name: c.Expr[String], count: c.Expr[Int]): c.Expr[Data] =
-    testMatchOnStringOfMany(name, count)
+  def testMatchOnValuesInChunksImpl(name: c.Expr[String], dynamic: c.Expr[String]): c.Expr[Data] =
+    testMatchOnValuesInChunks(name, dynamic)
 
-  def testFoldRightChunkedImpl(
-      isTarget: c.Expr[Int => Boolean],
-      count: c.Expr[Int],
-      chunkSize: c.Expr[Int]
-  ): c.Expr[Data] = testFoldRightChunked(isTarget, count, chunkSize)
+  def testMatchOnValuesOfManyImpl(name: c.Expr[String], count: c.Expr[Int]): c.Expr[Data] =
+    testMatchOnValuesOfMany(name, count)
+
+  def testMatchOnIntValuesImpl(key: c.Expr[Int], count: c.Expr[Int]): c.Expr[Data] = testMatchOnIntValues(key, count)
+
+  def testMatchOnCharValuesImpl(key: c.Expr[Char]): c.Expr[Data] = testMatchOnCharValues(key)
+
+  def testFoldRightChunkedImpl(isTarget: c.Expr[Int => Boolean], count: c.Expr[Int]): c.Expr[Data] =
+    testFoldRightChunked(isTarget, count)
 
   def testConcatListsImpl(count: c.Expr[Int]): c.Expr[List[Int]] = testConcatLists(count)
 
-  def testListOfImpl(count: c.Expr[Int]): c.Expr[List[Int]] = testListOf(count)
+  def testListOfVarArgsImpl(count: c.Expr[Int]): c.Expr[List[Int]] = testListOfVarArgs(count)
 }
 
 object FlatCodeFixtures {
 
-  def testMatchOnString(name: String, dynamic: String, chunkSize: Int): Data =
-    macro FlatCodeFixtures.testMatchOnStringImpl
+  def testMatchOnValues(name: String, dynamic: String): Data = macro FlatCodeFixtures.testMatchOnValuesImpl
 
-  def testMatchOnStringOfMany(name: String, count: Int): Data = macro FlatCodeFixtures.testMatchOnStringOfManyImpl
+  def testMatchOnValuesInChunks(name: String, dynamic: String): Data =
+    macro FlatCodeFixtures.testMatchOnValuesInChunksImpl
 
-  def testFoldRightChunked(isTarget: Int => Boolean, count: Int, chunkSize: Int): Data =
-    macro FlatCodeFixtures.testFoldRightChunkedImpl
+  def testMatchOnValuesOfMany(name: String, count: Int): Data = macro FlatCodeFixtures.testMatchOnValuesOfManyImpl
+
+  def testMatchOnIntValues(key: Int, count: Int): Data = macro FlatCodeFixtures.testMatchOnIntValuesImpl
+
+  def testMatchOnCharValues(key: Char): Data = macro FlatCodeFixtures.testMatchOnCharValuesImpl
+
+  def testFoldRightChunked(isTarget: Int => Boolean, count: Int): Data = macro FlatCodeFixtures.testFoldRightChunkedImpl
 
   def testConcatLists(count: Int): List[Int] = macro FlatCodeFixtures.testConcatListsImpl
 
-  def testListOf(count: Int): List[Int] = macro FlatCodeFixtures.testListOfImpl
+  def testListOfVarArgs(count: Int): List[Int] = macro FlatCodeFixtures.testListOfVarArgsImpl
 }

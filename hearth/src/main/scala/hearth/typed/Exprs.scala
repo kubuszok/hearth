@@ -686,23 +686,6 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
     def LanguageVersionExprCodec: ExprCodec[LanguageVersion]
     def PlatformExprCodec: ExprCodec[Platform]
 
-    /** `List(item1, item2, ..., itemN)` built as flat code: the items are evaluated in order.
-      *
-      * Unlike a `foldRight` with `::`, it does not nest the tree once per item (`x :: rest` is
-      * `{ val elem = x; rest.::(elem) }`), so it works for any number of items: deep trees overflow the compiler's
-      * stack, and Scala 3.10 rejects them (`-Xmax-fuel`).
-      *
-      * @since 0.4.8
-      *
-      * @param items
-      *   the elements, in order
-      * @return
-      *   an expression building the list
-      */
-    final def listOf[A: Type](items: List[Expr[A]]): Expr[List[A]] =
-      if (items.isEmpty) Expr.quote(List.empty[A])
-      else Expr.quote(List[A](Expr.splice(VarArgs.from[A](items))*))
-
     /** The concatenation of the lists, as a balanced tree of `:::` (as deep as `log2(n)`), instead of the chain
       * `a ::: (b ::: (c ::: ...))` that a `foldRight` builds (as deep as `n`). The parts are evaluated in order.
       *
@@ -727,12 +710,12 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
     }
 
     /** `items.foldRight(last)(link)` - for a chain of `if (...) ... else <rest>` built one item at a time - with the
-      * chain cut into local `def`s of `chunkSize` items, each one ending with a call of the next one.
+      * chain cut into local `def`s of 16 items, each one ending with a call of the next one.
       *
       * A plain `foldRight` nests the tree once per item: hundreds of items overflow the compiler's stack, Scala 3.10
       * rejects such trees (`-Xmax-fuel`), and the method is too large for the JIT to compile it (8000 bytes). Here the
-      * tree is `chunkSize + n / chunkSize` levels deep. Use it where the cases cannot be a `match` on literals (see
-      * [[MatchCaseModule.matchOnString]] for that).
+      * tree is `16 + n / 16` levels deep. Use it where the cases cannot be a `match` on literals (see
+      * [[MatchCaseModule.matchOnValues]] for that).
       *
       * The items are tested in order and only as far as needed, as in the plain chain. The `def`s are local to the
       * returned expression (a block), and `link` must use its `Expr[A]` argument (the rest of the chain) at most once.
@@ -749,16 +732,13 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
       *   the items to fold, in the order in which their cases are tested
       * @param last
       *   the end of the chain (e.g. an error)
-      * @param chunkSize
-      *   how many items one local `def` holds
       * @param link
       *   builds the case of one item, given the rest of the chain
       */
-    final def foldRightChunked[X, A: Type](items: List[X], last: Expr[A], chunkSize: Int = 16)(
-        link: (X, Expr[A]) => Expr[A]
-    ): Expr[A] =
-      if (chunkSize < 1) hearthRequirementFailed(s"chunkSize has to be positive, got $chunkSize")
-      else if (items.sizeIs <= chunkSize) items.foldRight(last)(link)
+    final def foldRightChunked[X, A: Type](items: List[X], last: Expr[A])(link: (X, Expr[A]) => Expr[A]): Expr[A] = {
+      // Deep enough to keep most chains in one method, shallow enough for the JIT to compile each local `def`.
+      val chunkSize = 16
+      if (items.sizeIs <= chunkSize) items.foldRight(last)(link)
       else {
         var cache = ValDefsCache.empty
         var next = last
@@ -770,6 +750,7 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
         }
         cache.toValDefs.use(_ => next)
       }
+    }
   }
 
   implicit final class ExprMethods[A](private val expr: Expr[A]) {
@@ -1363,20 +1344,20 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
 
     def matchOn[A: Type, B: Type](toMatch: Expr[A])(cases: NonEmptyVector[MatchCase[Expr[B]]]): Expr[B]
 
-    /** `scrutinee match { case <name1> => <result1>; case <name2> => <result2>; ...; case _ => default }` - a dispatch
-      * on a `String` (the name of a subtype, an enum value, a field...) as flat code.
+    /** `scrutinee match { case <key1> => <result1>; case <key2> => <result2>; ...; case _ => default }` - a dispatch on
+      * a value (the name of a subtype, an enum value, a field, a numeric tag...) as flat code.
       *
-      * A string literal name becomes a literal pattern, so both compilers emit a `hashCode` switch instead of a chain
-      * of `equals`, and a `match` is as deep as its widest case, however many cases it has. A name that is not a
-      * literal is compared with `==` in the guard of its own case. The first case wins: a literal name repeated by a
-      * later case is dropped (that case would be unreachable).
+      * A key that is a literal (as `ExprCodec[K]` reads it: `String`, `Int`, `Long`, `Char`, ...) becomes a literal
+      * pattern, so both compilers emit a switch (a `hashCode` switch for `String`s) instead of a chain of `equals`, and
+      * a `match` is as deep as its widest case, however many cases it has. A key that is not a literal is compared with
+      * `==` in the guard of its own case. The first case wins: a literal key repeated by a later case is dropped (that
+      * case would be unreachable).
       *
-      * More than `chunkSize` cases are cut into `match`es of `chunkSize` cases, each one a local `def` whose `case _`
-      * calls the next one: a single `match` with hundreds of cases is a method too large for the JIT to compile (8000
-      * bytes).
+      * More than 32 cases are cut into `match`es of 32 cases, each one a local `def` whose `case _` calls the next one:
+      * a single `match` with hundreds of cases is a method too large for the JIT to compile (8000 bytes).
       *
       * {{{
-      * MatchCase.matchOnString(nameExpr, subtypes.map(s => Expr(s.name) -> decode(s)), Expr.quote(fail(name)))
+      * MatchCase.matchOnValues(nameExpr, subtypes.map(s => Expr(s.name) -> decode(s)), Expr.quote(fail(name)))
       * }}}
       *
       * @since 0.4.8
@@ -1384,58 +1365,52 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
       * @param scrutinee
       *   the value to dispatch on (evaluated once)
       * @param cases
-      *   the names and their results, in order
+      *   the keys and their results, in order
       * @param default
-      *   the result when no name matches
-      * @param chunkSize
-      *   how many cases one `match` holds
+      *   the result when no key matches
       */
-    final def matchOnString[A: Type](
-        scrutinee: Expr[String],
-        cases: List[(Expr[String], Expr[A])],
-        default: Expr[A],
-        chunkSize: Int = 32
-    ): Expr[A] =
-      if (chunkSize < 1) hearthRequirementFailed(s"chunkSize has to be positive, got $chunkSize")
-      else {
-        implicit val StringType: Type[String] = Type.of[String]
-        val seen = scala.collection.mutable.Set.empty[String]
-        val unique = cases.filter { case (name, _) =>
-          Expr.StringExprCodec.fromExpr(name) match {
-            case Some(literal) => seen.add(literal)
-            case None          => true
-          }
-        }
-        // Bound to a `String` val also when it is a literal: Scala 2 reports the other cases of a match on a literal as
-        // unreachable code.
-        ValDefs.createVal[String](scrutinee, FreshName.FromPrefix("name")).use { name =>
-          if (unique.sizeIs <= chunkSize) matchOnStringOnce[A](name, unique, default)
-          else {
-            var cache = ValDefsCache.empty
-            var next = default
-            unique.grouped(chunkSize).toList.zipWithIndex.reverse.foreach { case (chunk, index) =>
-              val body = matchOnStringOnce[A](name, chunk, next)
-              val key = s"names$index"
-              cache = ValDefBuilder.ofDef0[A](FreshName.FromPrefix("names")).buildCachedWith(cache, key)(_ => body)
-              next = cache.get0Ary[A](key).get
-            }
-            cache.toValDefs.use(_ => next)
-          }
-        }
-      }
-
-    private def matchOnStringOnce[A: Type](
-        scrutinee: Expr[String],
-        cases: List[(Expr[String], Expr[A])],
+    final def matchOnValues[K: Type: ExprCodec, A: Type](
+        scrutinee: Expr[K],
+        cases: List[(Expr[K], Expr[A])],
         default: Expr[A]
     ): Expr[A] = {
-      implicit val StringType: Type[String] = Type.of[String]
-      val nameCases = cases.map { case (name, result) =>
-        eqValue[String](name, FreshName.FromPrefix("name")).map(_ => result)
+      val chunkSize = 32
+      val seen = scala.collection.mutable.Set.empty[K]
+      val unique = cases.filter { case (key, _) =>
+        ExprCodec[K].fromExpr(key) match {
+          case Some(literal) => seen.add(literal)
+          case None          => true
+        }
       }
-      val defaultCase = typeMatch[String](FreshName.FromPrefix("other")).map(_ => default)
-      matchOn[String, A](scrutinee)(
-        NonEmptyVector.fromVector((nameCases :+ defaultCase).toVector).getOrElse(NonEmptyVector(defaultCase))
+      // Bound to a val also when it is a literal: Scala 2 reports the other cases of a match on a literal as
+      // unreachable code.
+      ValDefs.createVal[K](scrutinee, FreshName.FromPrefix("value")).use { value =>
+        if (unique.sizeIs <= chunkSize) matchOnValuesOnce[K, A](value, unique, default)
+        else {
+          var cache = ValDefsCache.empty
+          var next = default
+          unique.grouped(chunkSize).toList.zipWithIndex.reverse.foreach { case (chunk, index) =>
+            val body = matchOnValuesOnce[K, A](value, chunk, next)
+            val key = s"values$index"
+            cache = ValDefBuilder.ofDef0[A](FreshName.FromPrefix("values")).buildCachedWith(cache, key)(_ => body)
+            next = cache.get0Ary[A](key).get
+          }
+          cache.toValDefs.use(_ => next)
+        }
+      }
+    }
+
+    private def matchOnValuesOnce[K: Type, A: Type](
+        scrutinee: Expr[K],
+        cases: List[(Expr[K], Expr[A])],
+        default: Expr[A]
+    ): Expr[A] = {
+      val keyCases = cases.map { case (key, result) =>
+        eqValue[K](key, FreshName.FromPrefix("value")).map(_ => result)
+      }
+      val defaultCase = typeMatch[K](FreshName.FromPrefix("other")).map(_ => default)
+      matchOn[K, A](scrutinee)(
+        NonEmptyVector.fromVector((keyCases :+ defaultCase).toVector).getOrElse(NonEmptyVector(defaultCase))
       )
     }
 
