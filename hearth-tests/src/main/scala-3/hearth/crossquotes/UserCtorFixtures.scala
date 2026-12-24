@@ -25,6 +25,10 @@ object UserCtorFixtures {
   private def testUserCtorsMisusedImpl(using q: Quotes): Expr[Data] =
     new UserCtorFixtures(q).testUserCtorsMisused
 
+  inline def testUserCtorOnType[A, Sub]: Data = ${ testUserCtorOnTypeImpl[A, Sub] }
+  private def testUserCtorOnTypeImpl[A: Type, Sub: Type](using q: Quotes): Expr[Data] =
+    new UserCtorFixtures(q).testUserCtorOnType[A, Sub]
+
   inline def testUserCtorsBounds: Data = ${ testUserCtorsBoundsImpl }
   private def testUserCtorsBoundsImpl(using q: Quotes): Expr[Data] =
     new UserCtorFixtures(q).testUserCtorsBounds
