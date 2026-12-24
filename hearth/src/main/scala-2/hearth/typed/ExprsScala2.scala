@@ -378,6 +378,48 @@ trait ExprsScala2 extends Exprs { this: MacroCommonsScala2 =>
 
     override def suppressUnused[A: Type](expr: Expr[A]): Expr[Unit] = c.Expr[Unit](q"val _ = $expr; ()")
 
+    override private[hearth] def collectedCalls(
+        tree: UntypedExpr,
+        methods: List[UntypedMethod]
+    ): List[CollectedCall] = {
+      val bySymbol: Map[Symbol, UntypedMethod] = methods.iterator.map(method => (method.symbol: Symbol) -> method).toMap
+      val found = List.newBuilder[CollectedCall]
+      // `f[T](a)(b)` is `Apply(Apply(TypeApply(f, T), a), b)`: only the outermost node is the call, the inner ones are
+      // its partial applications.
+      @scala.annotation.tailrec
+      def peel(tree: Tree, typeArgs: List[Tree], argss: List[List[Tree]]): (Tree, List[Tree], List[List[Tree]]) =
+        tree match {
+          case Apply(function, args)      => peel(function, typeArgs, args :: argss)
+          case TypeApply(function, targs) => peel(function, targs, argss)
+          case other                      => (other, typeArgs, argss)
+        }
+      def isCall(tree: Tree): Boolean = tree match {
+        case _: Apply | _: TypeApply | _: Ident | _: Select =>
+          tree.symbol != null && tree.symbol != NoSymbol && bySymbol.contains(tree.symbol)
+        case _ => false
+      }
+      object traverser extends Traverser {
+        override def traverse(tree: Tree): Unit =
+          if (isCall(tree) && tree.tpe != null) {
+            val (core, typeArgs, argss) = peel(tree, Nil, Nil)
+            found += new CollectedCall(
+              bySymbol(tree.symbol),
+              typeArgs.map(arg => UntypedType.as_??(arg.tpe)),
+              argss.map(_.map(arg => UntypedExpr.as_??(arg))),
+              UntypedType.as_??(tree.tpe.widen),
+              UntypedExpr.as_??(tree)
+            )
+            core match {
+              case Select(qualifier, _) => traverse(qualifier)
+              case _                    => ()
+            }
+            argss.foreach(_.foreach(traverse))
+          } else super.traverse(tree)
+      }
+      traverser.traverse(tree)
+      found.result()
+    }
+
     override private[hearth] def destructuredReferences(
         tree: UntypedExpr,
         bindingsBySymbol: Map[Any, DestructuredExpr.Binding]

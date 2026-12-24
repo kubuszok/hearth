@@ -227,6 +227,26 @@ trait DestructuredExprsFixturesImpl { this: MacroCommons =>
   /** Reports, for a lambda: its unused parameters and how many references each parameter and each block-local val has
     * anywhere in the body - including inside sub-trees that are `NonDestructurable` (pattern matches, etc.).
     */
+  def testCollectCalls[A: Type](expr: Expr[A]): Expr[Data] = {
+    val dsl = UntypedType.fromTyped(using Type.of[examples.calls.CallsDsl.type])
+    val methods = dsl.unsortedMethods.filter { method =>
+      method.name == "mark" || method.name == "ordered"
+    }
+    implicit val StringType: Type[String] = Type.of[String]
+    def argument(arg: Expr_??): Data =
+      if (arg.Underlying <:< Type[String])
+        Expr.StringExprCodec.fromExpr(arg.value.asInstanceOf[Expr[String]]).fold(Data("<not a literal>"))(Data(_))
+      else Data("<not a String>")
+    Expr(Data(Expr.collectCalls(expr, methods).map { call =>
+      Data.map(
+        "method" -> Data(call.method.name),
+        "typeArguments" -> Data(call.typeArguments.map(t => Data(t.plainPrint))),
+        "arguments" -> Data(call.arguments.map(args => Data(args.map(argument)))),
+        "type" -> Data(call.tpe.plainPrint)
+      )
+    }))
+  }
+
   def testFindReferences[A: Type](expr: Expr[A]): Expr[Data] =
     DestructuredExpr.parse(expr) match {
       case lam: DestructuredExpr.Lambda =>
