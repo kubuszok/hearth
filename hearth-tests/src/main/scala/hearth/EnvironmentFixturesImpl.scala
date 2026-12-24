@@ -38,7 +38,7 @@ trait EnvironmentFixturesImpl { this: MacroCommons =>
         "XMacroSettings" -> Data(
           Environment.XMacroSettings.filter(_.startsWith("hearth-tests.")).map(Data(_))
         ),
-        "typedSettings" -> Environment.typedSettings.fold(Data(_), _.updateAsMap(_.removed("hearth")))
+        "typedSettingsFor(hearth-tests)" -> Environment.typedSettingsFor("hearth-tests").fold(Data(_), identity)
       )
     )
 
@@ -165,10 +165,7 @@ trait EnvironmentFixturesImpl { this: MacroCommons =>
   }
 
   def testTypedSettingsAccessors: Expr[Data] = {
-    val primitives = Environment.typedSettings.toOption
-      .flatMap(_.get("hearth-tests"))
-      .flatMap(_.get("primitives"))
-      .getOrElse(Data())
+    val primitives = Environment.typedSettingsFor("hearth-tests.primitives").getOrElse(Data())
     Expr(
       Data.map(
         "intAsInt" -> Data(primitives.get("int").flatMap(_.asInt).isDefined),
@@ -182,6 +179,43 @@ trait EnvironmentFixturesImpl { this: MacroCommons =>
       )
     )
   }
+
+  def testTypedSettingsFor: Expr[Data] = {
+    def render(result: Either[String, Data]): Data = result.fold(error => Data(s"Left: $error"), identity)
+    Expr(
+      Data.map(
+        "typedSettings fails because of another library" -> Data(Environment.typedSettings.isLeft),
+        "typedSettingsFor(hearth-tests.primitives).int" -> Environment
+          .typedSettingsFor("hearth-tests.primitives")
+          .toOption
+          .flatMap(_.get("int"))
+          .getOrElse(Data("<missing>")),
+        "typedSettingsFor(hearth).mioBenchmarkScopes" -> Environment
+          .typedSettingsFor("hearth")
+          .toOption
+          .flatMap(_.get("mioBenchmarkScopes"))
+          .getOrElse(Data("<missing>")),
+        "typedSettingsFor(hearth-tests-malformed)" -> render(Environment.typedSettingsFor("hearth-tests-malformed")),
+        "typedSettingsFor(not-configured)" -> render(Environment.typedSettingsFor("not-configured"))
+      )
+    )
+  }
+
+  def nestingProbe[A: Type]: Expr[examples.nesting.NestingProbe[A]] = {
+    implicit val StringType: Type[String] = Type.of[String]
+    val names: Expr[List[String]] = Expr(Environment.enclosingMacroExpansions.map(_.macroFullName))
+    Expr.quote(examples.nesting.NestingProbe[A](Expr.splice(names)))
+  }
+
+  def testSummonedNestingProbe[A: Type]: Expr[List[String]] = {
+    implicit val ProbeType: Type[examples.nesting.NestingProbe[A]] = Type.of[examples.nesting.NestingProbe[A]]
+    Expr.summonImplicit[examples.nesting.NestingProbe[A]].toOption match {
+      case Some(probe) => Expr.quote(Expr.splice(probe).enclosingMacros)
+      case None        => Environment.reportErrorAndAbort("NestingProbe was not found")
+    }
+  }
+
+  def testIsNestedInMacroExpansion: Expr[Boolean] = Expr(Environment.isNestedInMacroExpansion)
 
   def testMioBenchmarkFlameGraphDir: Expr[Data] =
     Expr(Data(Environment.mioBenchmarkFlameGraphDir.exists(_.endsWith("flame-graphs"))))

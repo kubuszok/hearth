@@ -123,9 +123,89 @@ trait Environments extends EnvironmentCrossQuotesSupport { env: MacroCommons =>
 
     /** Parses [[XMacroSettings]] into structured [[data.Data]] (or a [[scala.util.Left]] error message).
       *
+      * All the settings are parsed together, so one malformed entry (e.g. two values for the same key, or a key that
+      * has both a value and nested keys) makes the whole result a `Left`, also when it belongs to another library. A
+      * library reading only its own settings should use [[typedSettingsFor]].
+      *
       * @since 0.1.0
       */
     final def typedSettings: Either[String, data.Data] = data.Data.parseList(XMacroSettings)
+
+    /** Parses only the [[XMacroSettings]] under `namespace` (`namespace=...` and `namespace.key=...`), and returns what
+      * is under `namespace`: for `-Xmacro-settings:mylib.timeout=30s` and `-Xmacro-settings:mylib.debug=true`,
+      * `typedSettingsFor("mylib")` is `Right(Data.map("timeout" -> Data("30s"), "debug" -> Data(true)))`.
+      *
+      * Entries of other namespaces are not parsed, so a malformed setting of another library does not make the result a
+      * `Left` (unlike [[typedSettings]]). `namespace` can have several segments (`"mylib.codecs"`). Without any setting
+      * under `namespace` the result is an empty map, `Right(Data.map())`.
+      *
+      * @since 0.4.8
+      *
+      * @param namespace
+      *   the prefix of the settings to parse, without the trailing `.`
+      * @return
+      *   the parsed settings under `namespace`, or a [[scala.util.Left]] with the errors of the malformed ones
+      */
+    final def typedSettingsFor(namespace: String): Either[String, data.Data] = {
+      val path = namespace.split('.').toList.filter(_.nonEmpty)
+      val prefix = path.mkString(".")
+      val ownSettings = XMacroSettings.filter { setting =>
+        val key = setting.takeWhile(_ != '=')
+        key == prefix || key.startsWith(prefix + ".")
+      }
+      data.Data.parseList(ownSettings).map { parsed =>
+        path.foldLeft(Option(parsed))((current, segment) => current.flatMap(_.get(segment))).getOrElse(data.Data.map())
+      }
+    }
+
+    /** The expansions of other macros that are in progress and that the current expansion is nested in, innermost
+      * first: the current one belongs to the code they generate, e.g. a macro-provided implicit that another macro
+      * summons, or a macro call in the code that another macro type checks.
+      *
+      * A macro expanded only because another one needs its result type is not nested: e.g. on Scala 2, typing the
+      * right-hand side of a `val` without a type ascription, defined elsewhere, whose type the other macro reads. Plain
+      * (non-macro) `inline` methods are not listed. The current expansion is not listed either.
+      *
+      * Libraries use it to tell a derivation started by the user from one nested in their own derivation:
+      * {{{
+      * if (Environment.enclosingMacroExpansions.exists(_.macroFullName.startsWith("com.example.mylib.")))
+      *   Environment.reportErrorAndAbort("derived by the enclosing derivation instead")
+      * }}}
+      *
+      * @since 0.4.8
+      */
+    def enclosingMacroExpansions: List[MacroExpansion]
+
+    /** Whether the current expansion is nested in another macro's expansion - see [[enclosingMacroExpansions]].
+      *
+      * @since 0.4.8
+      */
+    final def isNestedInMacroExpansion: Boolean = enclosingMacroExpansions.nonEmpty
+
+    /** An expansion of a macro that is in progress, see [[enclosingMacroExpansions]].
+      *
+      * @param macroFullName
+      *   the full name of the macro method (`def ... = macro ...` on Scala 2, `inline def`/`inline given` on Scala 3),
+      *   in the form it is written in sources, the same on both Scala versions, e.g. `com.example.Codec.derived`
+      * @param position
+      *   the position of the macro call
+      *
+      * @since 0.4.8
+      */
+    final class MacroExpansion private[hearth] (val macroFullName: String, val position: Position) {
+      override def toString: String = s"MacroExpansion($macroFullName, ${position.prettyPrint})"
+    }
+
+    /** `Symbol.fullName` of a macro method on either compiler, without the `$` of objects and without package objects
+      * (the Scala 3 ones holding top-level definitions too).
+      */
+    protected def normalizedMacroFullName(symbolFullName: String): String =
+      symbolFullName
+        .split('.')
+        .toList
+        .map(segment => if (segment.length > 1 && segment.endsWith("$")) segment.dropRight(1) else segment)
+        .filterNot(segment => segment == "package" || segment.endsWith("$package"))
+        .mkString(".")
 
     /** Reports an info message at the macro expansion point.
       *
@@ -252,8 +332,7 @@ trait Environments extends EnvironmentCrossQuotesSupport { env: MacroCommons =>
     catch {
       case e: fp.effect.MIO.MioTerminationException =>
         val shouldUseReportError = for {
-          data <- typedSettings.toOption
-          hearth <- data.get("hearth")
+          hearth <- typedSettingsFor("hearth").toOption
           mioTerminationShouldUseReportError <- hearth.get("mioTerminationShouldUseReportError")
           value <- mioTerminationShouldUseReportError.asBoolean
         } yield value
@@ -365,8 +444,7 @@ trait Environments extends EnvironmentCrossQuotesSupport { env: MacroCommons =>
       */
     final def configureMioBenchmarking(): Unit = {
       val shouldBenchmark = for {
-        data <- typedSettings.toOption
-        hearth <- data.get("hearth")
+        hearth <- typedSettingsFor("hearth").toOption
         setting <- hearth.get("mioBenchmarkScopes")
         value <- setting.asBoolean
       } yield value
@@ -383,8 +461,7 @@ trait Environments extends EnvironmentCrossQuotesSupport { env: MacroCommons =>
       * @since 0.3.0
       */
     final def mioBenchmarkFlameGraphDir: Option[String] = for {
-      data <- typedSettings.toOption
-      hearth <- data.get("hearth")
+      hearth <- typedSettingsFor("hearth").toOption
       setting <- hearth.get("mioBenchmarkFlameGraphDir")
       value <- setting.asString
     } yield value

@@ -90,6 +90,20 @@ object EnvironmentFixtures {
     q
   ).testCompileTimeVersions
 
+  inline def testTypedSettingsFor: Data = ${ testTypedSettingsForImpl }
+  private def testTypedSettingsForImpl(using q: Quotes): Expr[Data] = new EnvironmentFixtures(q).testTypedSettingsFor
+
+  def nestingProbeImpl[A: Type](using q: Quotes): Expr[examples.nesting.NestingProbe[A]] =
+    new EnvironmentFixtures(q).nestingProbe[A]
+
+  inline def testSummonedNestingProbe[A]: List[String] = ${ testSummonedNestingProbeImpl[A] }
+  private def testSummonedNestingProbeImpl[A: Type](using q: Quotes): Expr[List[String]] =
+    new EnvironmentFixtures(q).testSummonedNestingProbe[A]
+
+  inline def testIsNestedInMacroExpansion: Boolean = ${ testIsNestedInMacroExpansionImpl }
+  private def testIsNestedInMacroExpansionImpl(using q: Quotes): Expr[Boolean] =
+    new EnvironmentFixtures(q).testIsNestedInMacroExpansion
+
   inline def testTypedSettingsAccessors: Data = ${ testTypedSettingsAccessorsImpl }
   private def testTypedSettingsAccessorsImpl(using q: Quotes): Expr[Data] = new EnvironmentFixtures(
     q

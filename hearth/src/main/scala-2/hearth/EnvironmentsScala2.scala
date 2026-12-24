@@ -321,6 +321,26 @@ trait EnvironmentsScala2 extends Environments { this: MacroCommonsScala2 =>
 
     override lazy val XMacroSettings: List[String] = c.settings
 
+    override def enclosingMacroExpansions: List[MacroExpansion] = {
+      // An expansion nested in another one is typed in the other one's owner or in definitions within it. A macro that
+      // the compiler expands to infer a type the other one needs (a `val` without a type ascription defined elsewhere)
+      // is typed in its own definition, outside of the other one's owner.
+      val owners: Set[Any] = {
+        def chain(symbol: c.universe.Symbol): List[c.universe.Symbol] =
+          if (symbol == null || symbol == c.universe.NoSymbol) Nil else symbol :: chain(symbol.owner)
+        chain(c.internal.enclosingOwner).toSet
+      }
+      c.openMacros.collect {
+        case open
+            if (open.macroApplication ne c.macroApplication) && open.macroApplication.symbol != null &&
+              open.macroApplication.symbol != open.universe.NoSymbol && owners(open.internal.enclosingOwner) =>
+          new MacroExpansion(
+            normalizedMacroFullName(open.macroApplication.symbol.fullName),
+            open.enclosingPosition.asInstanceOf[Position]
+          )
+      }
+    }
+
     override def reportInfo(msg: String): Unit = c.echo(c.enclosingPosition, msg)
     override def reportInfo(msg: String, position: Position): Unit = c.echo(position, msg)
     override def reportWarn(msg: String): Unit = c.warning(c.enclosingPosition, msg)

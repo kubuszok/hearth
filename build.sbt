@@ -386,6 +386,9 @@ val mimaSettings = Seq(
     // trait `Environments#EnvironmentModule`, `private[hearth]` and implemented ONLY by Hearth's own `Environment` object
     // (in EnvironmentsScala2/EnvironmentsScala3), same reasoning as `annotated` above.
     exclude[ReversedMissingMethodProblem]("hearth.Environments#EnvironmentModule.uninferredMembersOf"),
+    // `enclosingMacroExpansions` added to the NESTED trait `Environments#EnvironmentModule`, implemented ONLY by Hearth's
+    // own `Environment` object (in EnvironmentsScala2/EnvironmentsScala3), same reasoning as `annotated` above.
+    exclude[ReversedMissingMethodProblem]("hearth.Environments#EnvironmentModule.enclosingMacroExpansions"),
     // `byNameUnderlying` - the platform hook behind `Parameter.byNameUnderlying` - added to the NESTED trait
     // `UntypedTypes#UntypedTypeModule`, `private[hearth]` and implemented ONLY by Hearth's own `UntypedType` object (in
     // UntypedTypesScala2/UntypedTypesScala3), same reasoning as `annotated` above.
@@ -837,6 +840,9 @@ lazy val hearthTests = projectMatrix
       "-Xmacro-settings:hearth-tests.primitives.boolean=true",
       "-Xmacro-settings:hearth-tests.primitives.explicit-string=\"hello\"",
       "-Xmacro-settings:hearth-tests.primitives.implicit-string=hello",
+      // Another library's malformed setting (2 values of one key), which must not affect the settings of the others.
+      "-Xmacro-settings:hearth-tests-malformed.value=1",
+      "-Xmacro-settings:hearth-tests-malformed.value=2",
       "-Xmacro-settings:hearth.mioBenchmarkScopes=true",
       s"-Xmacro-settings:hearth.mioBenchmarkFlameGraphDir=${crossTarget.value / "flame-graphs"}"
     )

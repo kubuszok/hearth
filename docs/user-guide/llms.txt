@@ -66,6 +66,7 @@ In order of importance:
 - Calling arbitrary methods/constructors with correct type arguments: `Method`.
 - Reading annotation arguments (e.g. `@fieldName("x")` on a field): `Annotations.parse(ann)` (since 0.4.7) gives the exact annotation type and an argument for every constructor parameter, written or left to its default: `parsed.argument[String]("name").flatMap(_.valueOrDefault)`. Don't match the positions of `Annotations.constructorArguments`: they change with named arguments and defaults.
 - Error reporting, logging, previewing generated code: `MIO`, `Log`, Debug Utilities, Better Printers.
+- Configuration from `-Xmacro-settings`: `Environment.typedSettingsFor("mylib")` (since 0.4.8) parses only your library's settings, so another library's malformed setting does not break yours (`typedSettings` parses all of them together). Telling a nested expansion (e.g. your macro-provided implicit summoned by your own derivation) from one started by the user: `Environment.enclosingMacroExpansions` (since 0.4.8; `macroFullName`, `position`).
 
 ## Docs
 

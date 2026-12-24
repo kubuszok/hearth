@@ -5263,6 +5263,25 @@ It has utilities:
 | `Environment.isJs`                   | `Boolean`         | whether running on Scala.js      |
 | `Environment.isNative`               | `Boolean`         | whether running on Scala Native  |
 
+#### Expansions nested in other macros' expansions
+
+`Environment.enclosingMacroExpansions` (since 0.4.8) lists the expansions of other macros that are in progress and that
+the current expansion is nested in, innermost first: the current one belongs to the code they generate, e.g. it is a
+macro-provided implicit that another macro summons. Each `MacroExpansion` has the `macroFullName` of the macro method
+(`com.example.Codec.derived`, the same on both Scala versions) and the `position` of its call.
+`Environment.isNestedInMacroExpansion` tells whether there are any.
+
+!!! example "Refusing to expand inside one's own derivation"
+
+    ```scala
+    if (Environment.enclosingMacroExpansions.exists(_.macroFullName.startsWith("com.example.mylib.")))
+      Environment.reportErrorAndAbort("Not expanded inside another derivation of mylib, which derives the instance itself")
+    ```
+
+A macro the compiler expands only because another one needs its result type (on Scala 2: a `val` without a type
+ascription defined elsewhere, whose type the other macro reads) is not nested, so it expands as usual. Plain
+(non-macro) `inline` methods and the current expansion are not listed.
+
 ### Enclosing scope
 
 Some macros need to know where they are expanded - not only the file and line, but also the definitions around the
@@ -5498,9 +5517,16 @@ Pass settings to macros via `-Xmacro-settings:key=value`:
 
     // Either[String, hearth.data.Data]
     // parsed as JSON-like structure
-    Environment.typedSettings
-    Environment.typedSettings.toOption.flatMap(_.get("myMacro")).flatMap(_.get("debug"))
+    Environment.typedSettingsFor("myMacro")                                  // Right({debug: true, threshold: 42})
+    Environment.typedSettingsFor("myMacro").toOption.flatMap(_.get("debug")) // Some(Data(true))
+    Environment.typedSettings // all settings of all libraries
     ```
+
+`typedSettingsFor(namespace)` (since 0.4.8) parses only the settings under `namespace` (it can have several segments,
+`"myMacro.codecs"`) and returns what is under it - an empty map when there is none. `typedSettings` parses the settings
+of all the libraries together, so one malformed setting (e.g. 2 values for the same key, or a key with both a value and
+nested keys) makes it a `Left` for everyone; read your own settings with `typedSettingsFor`. Hearth reads its own
+settings (`hearth.*`) this way since 0.4.8.
 
 Values are parsed like Scala literals: `42` is an `Int` (one too large for `Int` is an error), `42L` a `Long`, `1.5` and
 `1.5d` a `Double`, `1.5f` a `Float`, `true`/`false` a `Boolean` and `"text"` a `String` - anything else is kept as a
