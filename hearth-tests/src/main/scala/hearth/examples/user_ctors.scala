@@ -24,3 +24,6 @@ object Aliases {
 
 /** Another constructor of the kind of [[Alg]], to tell apart which evidence was used. */
 trait OtherAlg[F[_], A]
+
+/** A static label of the kind of [[Alg]], for a constructor known only while the macro runs. */
+sealed trait AnyAlgLabel[F[_], A]

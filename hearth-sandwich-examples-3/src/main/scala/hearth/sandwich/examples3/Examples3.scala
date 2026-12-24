@@ -64,4 +64,8 @@ object Examples3 {
     def scaledAdd(delta: Int = 1, extra: Int = 0): Int =
       (base + delta + extra) * scale
   }
+
+  // A kind that Hearth has no built-in type constructor for (F[_[_], _]), for user-defined ones.
+  trait SandwichAlg[F[_], A]
+  class SandwichAlgOfOptionInt extends SandwichAlg[Option, Int]
 }
