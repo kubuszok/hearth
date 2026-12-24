@@ -9,9 +9,11 @@ trait UntypedMethodsScala3 extends UntypedMethods { this: MacroCommonsScala3 =>
   import quotes.*, quotes.reflect.*
 
   import UntypedType.platformSpecific.{
+    annotationType,
     dealiasRecursive,
     positionOf,
     repositionAnnotation,
+    sourceAnnotations,
     symbolAvailable,
     typeReprBaseClasses,
     unfoldRecursiveAlias
@@ -60,8 +62,39 @@ trait UntypedMethodsScala3 extends UntypedMethods { this: MacroCommonsScala3 =>
     override def name: String = symbol.name
     override def position: Option[Position] = positionOf(symbol)
 
-    override def annotations: List[UntypedExpr] = symbol.annotations.map(repositionAnnotation)
-    override def annotationTypes: List[UntypedType] = symbol.annotations.map(_.tpe)
+    // The field and the accessor of a constructor parameter that is a `val` (e.g. a case class field).
+    private lazy val fieldAndAccessor: List[Symbol] =
+      if !method.symbol.isClassConstructor then Nil
+      else {
+        val cls = method.symbol.owner
+        (cls.fieldMember(symbol.name) :: cls.methodMember(symbol.name).filter(_.flags.is(Flags.ParamAccessor)))
+          .filterNot(_.isNoSymbol)
+      }
+
+    // An annotation whose meta-annotations target the field or the accessor (`@transient`, `@(A @field)`) is moved off
+    // the parameter, and one targeting several of them is copied to each. (Annotation trees have no positions to tell
+    // the copies apart by, and asking for one is an error.)
+    private lazy val ownAnnotations: List[Term] = {
+      val onParameter = sourceAnnotations(symbol)
+      onParameter ++ fieldAndAccessor.flatMap(sourceAnnotations).filterNot { moved =>
+        onParameter.exists(written => (written eq moved) || written.show == moved.show)
+      }
+    }
+    override def annotations: List[UntypedExpr] = ownAnnotations.map(repositionAnnotation)
+    override def annotationTypes: List[UntypedType] = ownAnnotations.map(annotationType)
+
+    // The parameter at the same position of each method this one overrides; for a constructor parameter, the members
+    // that its field or accessor overrides.
+    private lazy val inheritedFrom: List[Symbol] =
+      if method.symbol.isClassConstructor then fieldAndAccessor.flatMap(_.allOverriddenSymbols.toList).distinct
+      else
+        method.symbol.allOverriddenSymbols.toList.flatMap { overridden =>
+          overridden.paramSymss.filterNot(_.exists(_.isType)).flatten.lift(index)
+        }
+    override def inheritedAnnotations: List[UntypedExpr] =
+      inheritedFrom.flatMap(sourceAnnotations).map(repositionAnnotation)
+    override def inheritedAnnotationTypes: List[UntypedType] =
+      inheritedFrom.flatMap(sourceAnnotations).map(annotationType)
 
     // By-name-ness is not visible on the parameter symbol itself (its termRef widens the ByNameType away),
     // so we look the parameter up in the owning method's signature, where it appears as `ByNameType`.
@@ -470,8 +503,13 @@ trait UntypedMethodsScala3 extends UntypedMethods { this: MacroCommonsScala3 =>
     override lazy val name: String = symbol.name
     override def position: Option[Position] = positionOf(symbol)
 
-    override def annotations: List[UntypedExpr] = symbol.annotations.map(repositionAnnotation)
-    override def annotationTypes: List[UntypedType] = symbol.annotations.map(_.tpe)
+    override def annotations: List[UntypedExpr] = sourceAnnotations(symbol).map(repositionAnnotation)
+    override def annotationTypes: List[UntypedType] = sourceAnnotations(symbol).map(annotationType)
+
+    override def inheritedAnnotations: List[UntypedExpr] =
+      symbol.allOverriddenSymbols.toList.flatMap(sourceAnnotations).map(repositionAnnotation)
+    override def inheritedAnnotationTypes: List[UntypedType] =
+      symbol.allOverriddenSymbols.toList.flatMap(sourceAnnotations).map(annotationType)
 
     override def isConstructor: Boolean = symbol.isClassConstructor
 

@@ -83,6 +83,24 @@ trait Methods { this: MacroCommons =>
       UntypedExpr.as_??(expr, tpe)
     }
 
+    /** The annotations of the parameters this one overrides, nearest first: the parameter at the same position of every
+      * method that this parameter's method overrides, or - for a constructor parameter - the members that its field
+      * overrides. E.g. for
+      * {{{
+      * trait Animal { @description("The name") def name: String }
+      * final case class Dog(name: String) extends Animal
+      * }}}
+      * the `name` parameter of `Dog`'s constructor has no [[annotations]] and `@description("The name")` among its
+      * `inheritedAnnotations`. Not included in [[annotations]], so that a library decides whether such annotations
+      * apply.
+      *
+      * @since 0.4.8
+      */
+    lazy val inheritedAnnotations: List[Expr_??] =
+      asUntyped.inheritedAnnotations.zip(asUntyped.inheritedAnnotationTypes).map { case (expr, tpe) =>
+        UntypedExpr.as_??(expr, tpe)
+      }
+
     /** Annotations on this parameter whose type is a subtype of `Ann`, with each expression typed as `Expr[Ann]`.
       *
       * Subtype (`<:<`) matching is used (rather than `=:=`) so that a whole annotation hierarchy can be matched by its
@@ -284,6 +302,17 @@ trait Methods { this: MacroCommons =>
 
     final lazy val annotations: List[Expr_??] =
       asUntyped.annotations.zip(asUntyped.annotationTypes).map { case (expr, tpe) =>
+        UntypedExpr.as_??(expr, tpe)
+      }
+
+    /** The annotations of the methods this one overrides (or implements), nearest first, e.g. `@description` on an
+      * abstract `def name` of a trait for the implementing `def name` (or `val name` of a case class). Not included in
+      * [[annotations]], so that a library decides whether such annotations apply.
+      *
+      * @since 0.4.8
+      */
+    final lazy val inheritedAnnotations: List[Expr_??] =
+      asUntyped.inheritedAnnotations.zip(asUntyped.inheritedAnnotationTypes).map { case (expr, tpe) =>
         UntypedExpr.as_??(expr, tpe)
       }
 
