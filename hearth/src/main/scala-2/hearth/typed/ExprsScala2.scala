@@ -238,15 +238,24 @@ trait ExprsScala2 extends Exprs { this: MacroCommonsScala2 =>
     }
 
     override def summonImplicitIgnoring[A: Type](excluded: UntypedMethod*): SummoningResult[A] =
+      summonIgnoring[A]("summonImplicitIgnoring", excluded, ExcludedImplicitsHiding.namesToHide(excluded))
+
+    override def summonImplicitIgnoringOnlyCandidates[A: Type](excluded: UntypedMethod*): SummoningResult[A] =
+      summonIgnoring[A]("summonImplicitIgnoringOnlyCandidates", excluded, hiddenNames = Nil)
+
+    private def summonIgnoring[A: Type](
+        apiName: String,
+        excluded: Seq[UntypedMethod],
+        hiddenNames: List[TermName]
+    ): SummoningResult[A] =
       inferImplicitValueIgnoringOption.fold[SummoningResult[A]] {
         // $COVERAGE-OFF$
         hearthRequirementFailed(
-          """Expr.summonImplicitIgnoring on Scala 2 relies on c.inferImplicitValueIgnoring method, which is available since Scala 2.13.17.
-            |Use Environment.currentScalaVersion to check if this method is available, or raise the minimum required Scala version for the library.""".stripMargin
+          s"""Expr.$apiName on Scala 2 relies on c.inferImplicitValueIgnoring method, which is available since Scala 2.13.17.
+             |Use Environment.currentScalaVersion to check if this method is available, or raise the minimum required Scala version for the library.""".stripMargin
         )
         // $COVERAGE-ON$
       } { inferImplicitValueIgnoring =>
-        val hiddenNames = ExcludedImplicitsHiding.namesToHide(excluded)
         def search(silent: Boolean): c.Tree =
           if (hiddenNames.isEmpty)
             inferImplicitValueIgnoring

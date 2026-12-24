@@ -1294,6 +1294,7 @@ might be necessary).
 |--------------------------------------------------------------------------------------|----------------------------------------------------------------------------------|-------------------------------------|-----------------------------------------------------------------|
 | `Expr.summonImplicit[Ordering[String]]`                                              | `Type[Ordering[String]].summonExpr`                                              | `SummoningResult[Ordering[String]]` | summon implicit value as expression, on failure give reason why |
 | `Expr.summonImplicitIgnoring[Ordering[String]](untypedMethod1, untypedMethod2, ...)` | `Type[Ordering[String]].summonExprIgnoring(untypedMethod1, untypedMethod2, ...)` | `SummoningResult[Ordering[String]]` | same as above, but ignores the symbols of provided methods      |
+| `Expr.summonImplicitIgnoringOnlyCandidates[Ordering[String]](untypedMethod1, ...)` | `Type[Ordering[String]].summonExprIgnoringOnlyCandidates(untypedMethod1, ...)` | `SummoningResult[Ordering[String]]` | ignores them only as the candidate for the searched type (since 0.4.8) |
 
 On Scala 2 a diverging implicit search is reported as `SummoningResult.NotFound`, not as
 `SummoningResult.Diverging`: the compiler's silent implicit search returns the same empty result for "not found" and
@@ -1315,6 +1316,13 @@ searching `Encoder[Page[Item]]` does not stop `Page.enc[A](implicit a: Encoder[A
  - on Scala 3 an excluded implicit is still a candidate of the nested searches (a macro cannot change the scope of
    `Implicits.search`). A self-excluding auto-derivation imported by the user can then be expanded again for a
    dependency (in the cases we tested that nesting ended, as the nested expansion's own search failed)
+
+`summonImplicitIgnoringOnlyCandidates`/`summonExprIgnoringOnlyCandidates` (since 0.4.8) keep the compilers' own
+semantics on both versions: the excluded implicits are not used as the candidate for the searched type, but the searches
+for a candidate's implicit parameters can use them, also when they are imported at the expansion site (on Scala 2
+`summonImplicitIgnoring` hides those). Use it when your macro takes part in those nested searches on purpose - e.g. an
+imported auto-derivation that only records what a user's generic instance needs, so that the user's instance is still
+found and used.
 
 **An implicit that only the macro uses is unused to `-Wunused`**: when a macro summons an implicit only to decide
 something - e.g. a marker allowing it to derive a type - and the found expression is not in the generated code,

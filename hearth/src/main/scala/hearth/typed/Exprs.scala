@@ -178,6 +178,26 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
       *   a [[SummoningResult]] as in [[summonImplicit]]
       */
     def summonImplicitIgnoring[A: Type](excluded: UntypedMethod*): SummoningResult[A]
+
+    /** Like [[summonImplicitIgnoring]], but excludes the given implicits only as the candidate for `A` itself - the
+      * semantics of the compilers' own ignoring search: the searches for the implicit parameters of a candidate can
+      * still use them, also when they are imported or defined locally at the expansion site.
+      *
+      * The difference is on Scala 2 only, where [[summonImplicitIgnoring]] hides such implicits from those searches
+      * too. Use this one when your macro takes part in the nested searches on purpose - e.g. an imported
+      * auto-derivation that only records what a user's generic instance (`implicit def enc[A](implicit a: Encoder[A]):
+      * Encoder[Box[A]]`) needs, so that the user's instance is still found and used.
+      *
+      * Needs Scala 2.13.17+ / 3.7.0+ where the macro expands, as [[summonImplicitIgnoring]] does.
+      *
+      * @since 0.4.8
+      *
+      * @param excluded
+      *   implicit definitions (as [[UntypedMethod]]s) not to use as the candidate for `A`
+      * @return
+      *   a [[SummoningResult]] as in [[summonImplicit]]
+      */
+    def summonImplicitIgnoringOnlyCandidates[A: Type](excluded: UntypedMethod*): SummoningResult[A]
     def summonImplicitByType(tpe: UntypedType): Option[UntypedExpr]
 
     /** Summons an implicit / given of type `A` as if implicit values of the types `givens` were defined locally - e.g.

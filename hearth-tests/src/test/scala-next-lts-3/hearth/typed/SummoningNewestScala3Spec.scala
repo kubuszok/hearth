@@ -10,6 +10,14 @@ final class SummoningNewestScala3Spec extends MacroSuite {
   group("Excluded implicits imported at the expansion site (Scala 3)") {
     import SummoningFixtures.*
 
+    test("Expr.summonImplicitIgnoringOnlyCandidates uses one for a dependency of a candidate, as the compiler does") {
+      import DescribeConstantAuto.derived
+      val _ = derived[Item]
+      testSummonImplicitIgnoringOnlyCandidates[Describe[Page[Item]], DescribeConstantAuto.type]("derived") <==> Data.map(
+        "found" -> Data(true)
+      )
+    }
+
     test("Expr.summonImplicitIgnoring still uses one for a dependency of a candidate") {
       import DescribeConstantAuto.derived
       val _ = derived[Item]
