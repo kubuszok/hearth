@@ -95,9 +95,11 @@ trait EnvironmentCrossQuotesSupport { this: Environments =>
       given q: scala.quoted.Quotes = currentCtx
       import q.reflect.*
       arg.asInstanceOf[TypeRepr].dealias match {
-        case _: TypeBounds                   => 0
-        case tpe if tpe <:< TypeRepr.of[Any] => 0
-        case tpe                             => typeConstructorArity(tpe)
+        case _: TypeBounds => 0
+        // An unapplied class (what `UntypedType.typeConstructor` returns) conforms to `Any` like a proper type.
+        case tpe: TypeRef if tpe.typeSymbol.isClassDef => typeConstructorArity(tpe)
+        case tpe if tpe <:< TypeRepr.of[Any]           => 0
+        case tpe                                       => typeConstructorArity(tpe)
       }
     }
 

@@ -12,7 +12,8 @@ abstract class UserCtorBehaviourSpec(form: String)(
     aliasesAndVariance: => Data,
     composed: => Data,
     misused: => Data,
-    bounds: => Data
+    bounds: => Data,
+    decomposed: => Data
 ) extends MacroSuite {
 
   private val Alg = "hearth.examples.userctors.Alg"
@@ -64,6 +65,19 @@ abstract class UserCtorBehaviourSpec(form: String)(
       composed <==> Data(s"hearth.examples.userctors.BiAlg[$List, scala.Option]")
     }
 
+    test("constructors returned by decompose1, decompose2 and UntypedType.typeConstructor are arguments of them") {
+      decomposed <==> Data.map(
+        "decompose1 as an argument" -> Data(s"$Alg[scala.collection.immutable.Vector, scala.Long]"),
+        "decompose1 in applyArguments" -> Data(
+          "hearth.examples.userctors.Res[scala.Char, scala.collection.immutable.Vector]"
+        ),
+        "decompose2 as an argument" -> Data("hearth.examples.userctors.OverBinary[scala.util.Either]"),
+        "higher-kinded type constructor as an argument" -> Data(
+          "hearth.examples.userctors.OverK1[hearth.examples.kinds.HigherKinded1]"
+        )
+      )
+    }
+
     test("misused: a wrong number or kind of arguments fails the expansion with an explanation") {
       misused <==> Data.map(
         "wrong number of arguments" -> Data(
@@ -94,7 +108,8 @@ final class UserCtorSpec
       UserCtorFixtures.testUserCtorsOfAliasesAndVariance,
       UserCtorFixtures.testUserCtorsComposed,
       UserCtorFixtures.testUserCtorsMisused,
-      UserCtorFixtures.testUserCtorsBounds
+      UserCtorFixtures.testUserCtorsBounds,
+      UserCtorFixtures.testUserCtorsOnDecomposedConstructors
     )
 
 final class GeneratedCtorSpec
@@ -103,5 +118,6 @@ final class GeneratedCtorSpec
       GeneratedCtorFixtures.testUserCtorsOfAliasesAndVariance,
       GeneratedCtorFixtures.testUserCtorsComposed,
       GeneratedCtorFixtures.testUserCtorsMisused,
-      GeneratedCtorFixtures.testUserCtorsBounds
+      GeneratedCtorFixtures.testUserCtorsBounds,
+      GeneratedCtorFixtures.testUserCtorsOnDecomposedConstructors
     )
