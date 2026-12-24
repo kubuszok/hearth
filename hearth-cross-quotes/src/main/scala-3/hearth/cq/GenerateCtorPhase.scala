@@ -57,8 +57,8 @@ final class GenerateCtorPhase(loggingEnabled: (Option[JFile], Int, Int) => Boole
   override def run(using Context): Unit = {
     val unit = ctx.compilationUnit
     // Most files never mention the annotation, and checking the text is much cheaper than traversing the tree.
-    if new String(unit.source.content).contains(GenerateCtorTreeMap.annotationName) then
-      unit.untpdTree = new GenerateCtorTreeMap(loggingEnabled).transform(unit.untpdTree)
+    if new String(unit.source.content).contains(GenerateCtorTreeMap.annotationName) then unit.untpdTree =
+      new GenerateCtorTreeMap(loggingEnabled).transform(unit.untpdTree)
     super.run
   }
 }
@@ -145,9 +145,11 @@ final private class GenerateCtorTreeMap(loggingEnabled: (Option[JFile], Int, Int
     }
 
   private def withoutAnnotation(tree: Tree): Tree = tree match {
-    case td: TypeDef       => cpy.TypeDef(td)(td.name, td.rhs).withMods(td.mods.withAnnotations(td.mods.annotations.filterNot(isAnnotation)))
+    case td: TypeDef =>
+      cpy.TypeDef(td)(td.name, td.rhs).withMods(td.mods.withAnnotations(td.mods.annotations.filterNot(isAnnotation)))
     case module: ModuleDef =>
-      untpd.cpy.ModuleDef(module)(module.name, module.impl)
+      untpd.cpy
+        .ModuleDef(module)(module.name, module.impl)
         .withMods(module.mods.withAnnotations(module.mods.annotations.filterNot(isAnnotation)))
     case other => other
   }
@@ -162,8 +164,8 @@ final private class GenerateCtorTreeMap(loggingEnabled: (Option[JFile], Int, Int
     case clause @ ((_: TypeDef) :: _) => clause.asInstanceOf[List[TypeDef]]
     case _                            => Nil
   }
-  private def valueClausesOf(dd: DefDef): List[List[ValDef]] = dd.paramss.collect {
-    case clause @ ((_: ValDef) :: _) => clause.asInstanceOf[List[ValDef]]
+  private def valueClausesOf(dd: DefDef): List[List[ValDef]] = dd.paramss.collect { case clause @ ((_: ValDef) :: _) =>
+    clause.asInstanceOf[List[ValDef]]
   }
 
   private def typeSelect(path: String*)(name: String): Tree =
@@ -183,17 +185,22 @@ final private class GenerateCtorTreeMap(loggingEnabled: (Option[JFile], Int, Int
     val name = s"apply of $owner"
     val tparams = typeParamsOf(dd)
     val holes = holesOf(hkt)
-    if tparams.size != holes.size then
-      fail(s"$name has to take one type parameter per parameter of ${hkt.name} (${holes.size}), but takes ${tparams.size}", dd)
+    if tparams.size != holes.size then fail(
+      s"$name has to take one type parameter per parameter of ${hkt.name} (${holes.size}), but takes ${tparams.size}",
+      dd
+    )
     tparams.zip(holes).zipWithIndex.foreach { case ((tparam, hole), index) =>
-      if kindShape(tparam) != kindShape(hole) then
-        fail(s"type parameter ${tparam.name} of $name does not have the kind of the parameter ${index + 1} of ${hkt.name}", tparam)
+      if kindShape(tparam) != kindShape(hole) then fail(
+        s"type parameter ${tparam.name} of $name does not have the kind of the parameter ${index + 1} of ${hkt.name}",
+        tparam
+      )
     }
-    def wrongEvidences = fail(s"$name has to take exactly one implicit evidence per type parameter, in one parameter list", dd)
+    def wrongEvidences =
+      fail(s"$name has to take exactly one implicit evidence per type parameter, in one parameter list", dd)
     val evidences = valueClausesOf(dd) match {
       case List(params) if params.forall(_.mods.isOneOf(Flags.GivenOrImplicit)) => params
-      case Nil if tparams.isEmpty                                                => Nil
-      case _                                                                     => wrongEvidences
+      case Nil if tparams.isEmpty                                               => Nil
+      case _                                                                    => wrongEvidences
     }
     if evidences.size != tparams.size then wrongEvidences
     val arguments = evidences.zip(tparams).map { case (evidence, tparam) =>
@@ -201,16 +208,22 @@ final private class GenerateCtorTreeMap(loggingEnabled: (Option[JFile], Int, Int
         case AppliedTypeTree(_, args) => args.lastOption
         case _                        => None
       }
-      if !evidenceOf.exists { case Ident(n) => n == tparam.name; case _ => false } then
-        fail(s"the evidence ${evidence.name} of $name has to be the evidence of its type parameter ${tparam.name} (its last type argument)", evidence)
+      if !evidenceOf.exists { case Ident(n) => n == tparam.name; case _ => false } then fail(
+        s"the evidence ${evidence.name} of $name has to be the evidence of its type parameter ${tparam.name} (its last type argument)",
+        evidence
+      )
       val isType = evidence.tpt match {
         case AppliedTypeTree(fun, _) => lastName(fun).contains("Type")
         case _                       => false
       }
-      if holesOf(tparam).isEmpty && !isType then
-        fail(s"the evidence ${evidence.name} of $name has to be a Type[${tparam.name}]", evidence)
-      if holesOf(tparam).nonEmpty && isType then
-        fail(s"the evidence ${evidence.name} of $name has to be a type constructor evidence (e.g. Type.Ctor1[${tparam.name}])", evidence)
+      if holesOf(tparam).isEmpty && !isType then fail(
+        s"the evidence ${evidence.name} of $name has to be a Type[${tparam.name}]",
+        evidence
+      )
+      if holesOf(tparam).nonEmpty && isType then fail(
+        s"the evidence ${evidence.name} of $name has to be a type constructor evidence (e.g. Type.Ctor1[${tparam.name}])",
+        evidence
+      )
       if isType then TypeApply(termSelect("UntypedType", "fromTyped"), List(Ident(tparam.name)))
       else Select(Ident(evidence.name), termName("asUntyped"))
     }
@@ -219,7 +232,10 @@ final private class GenerateCtorTreeMap(loggingEnabled: (Option[JFile], Int, Int
       case _ => fail(s"$name has to return Type[${hkt.name}[...]]", dd)
     }
     val rhs = Apply(
-      Apply(TypeApply(termSelect("Type", "Ctor", "applyArguments"), List(copy(result))), List(This(Ident(tpnme.EMPTY)))),
+      Apply(
+        TypeApply(termSelect("Type", "Ctor", "applyArguments"), List(copy(result))),
+        List(This(Ident(tpnme.EMPTY)))
+      ),
       arguments
     )
     cpy.DefDef(dd)(rhs = positioned(rhs, dd.span))
@@ -230,27 +246,32 @@ final private class GenerateCtorTreeMap(loggingEnabled: (Option[JFile], Int, Int
     def wrongSignature = fail(s"$name has to have the signature unapply[X](X: Type[X]): Option[...]", dd)
     val param = valueClausesOf(dd) match {
       case List(List(param)) if typeParamsOf(dd).size == 1 => param
-      case _                                                 => wrongSignature
+      case _                                               => wrongSignature
     }
     val holes = holesOf(hkt)
     val elements = dd.tpt match {
       case AppliedTypeTree(fun, List(inner)) if lastName(fun).contains("Option") =>
         inner match {
-          case Tuple(elements)  => elements
-          case Parens(single)   => List(single)
-          case single           => List(single)
+          case Tuple(elements) => elements
+          case Parens(single)  => List(single)
+          case single          => List(single)
         }
       case _ => fail(s"$name has to return Option[...] of one value per parameter of ${hkt.name}", dd)
     }
-    if elements.size != holes.size then
-      fail(s"$name has to return one value per parameter of ${hkt.name} (${holes.size}), but returns ${elements.size}", dd)
+    if elements.size != holes.size then fail(
+      s"$name has to return one value per parameter of ${hkt.name} (${holes.size}), but returns ${elements.size}",
+      dd
+    )
     val args = termName("args")
     val converted = elements.zipWithIndex.map { case (element, index) =>
       val arg = Apply(Ident(args), List(Literal(Constant(index))))
       element match {
         case Ident(n) if n.toString == "??" =>
-          Select(Apply(TypeApply(termSelect("UntypedType", "toTyped"), List(rootScala("Any"))), List(arg)), termName("as_??"))
-        case Ident(n) if n.toString == "UntypedType" => arg
+          Select(
+            Apply(TypeApply(termSelect("UntypedType", "toTyped"), List(rootScala("Any"))), List(arg)),
+            termName("as_??")
+          )
+        case Ident(n) if n.toString == "UntypedType"                         => arg
         case AppliedTypeTree(fun, List(label)) if companionOf(fun).isDefined =>
           Apply(TypeApply(Select(companionOf(fun).get, termName("fromUntyped")), List(copy(label))), List(arg))
         case other =>
@@ -269,7 +290,10 @@ final private class GenerateCtorTreeMap(loggingEnabled: (Option[JFile], Int, Int
       tuple
     )
     val rhs = Apply(
-      Select(Apply(termSelect("Type", "Ctor", "unapplyArguments"), List(This(Ident(tpnme.EMPTY)), Ident(param.name))), termName("map")),
+      Select(
+        Apply(termSelect("Type", "Ctor", "unapplyArguments"), List(This(Ident(tpnme.EMPTY)), Ident(param.name))),
+        termName("map")
+      ),
       List(lambda)
     )
     cpy.DefDef(dd)(rhs = positioned(rhs, dd.span))
@@ -283,7 +307,10 @@ final private class GenerateCtorTreeMap(loggingEnabled: (Option[JFile], Int, Int
     val hkt = tparams.lastOption.getOrElse(
       fail(s"$owner has to take the type constructor as its last type parameter (e.g. trait $owner[HKT[_[_], _]])", td)
     )
-    if holesOf(hkt).isEmpty then fail(s"the last type parameter of $owner (${hkt.name}) has to be a type constructor", hkt)
+    if holesOf(hkt).isEmpty then fail(
+      s"the last type parameter of $owner (${hkt.name}) has to be a type constructor",
+      hkt
+    )
     if !tpl.parents.exists(parent => lastName(parent).contains("Ctor")) then fail(s"$owner has to extend Type.Ctor", td)
     val body = tpl.body.map {
       case dd: DefDef if dd.name.toString == "apply" && dd.rhs.isEmpty   => generateApply(owner, hkt, dd)
@@ -294,15 +321,19 @@ final private class GenerateCtorTreeMap(loggingEnabled: (Option[JFile], Int, Int
       case dd: DefDef if dd.rhs.isEmpty && dd.name.toString != "asUntyped" => dd.name.toString
       case vd: ValDef if vd.rhs.isEmpty && vd.name.toString != "asUntyped" => vd.name.toString
     }
-    if abstractMembers.nonEmpty then
-      fail(s"$owner has abstract members that cannot be generated: ${abstractMembers.mkString(", ")}", td)
+    if abstractMembers.nonEmpty then fail(
+      s"$owner has abstract members that cannot be generated: ${abstractMembers.mkString(", ")}",
+      td
+    )
 
     val companion = stats.collectFirst { case module: ModuleDef if module.name == td.name.toTermName => module }
-    companion.flatMap(_.impl.body.collectFirst {
-      case dd: DefDef if dd.name.toString == "of" || dd.name.toString == "fromUntyped" => dd
-    }).foreach { conflict =>
-      fail(s"the companion of $owner already defines ${conflict.name}, which @GenerateCtor generates", conflict)
-    }
+    companion
+      .flatMap(_.impl.body.collectFirst {
+        case dd: DefDef if dd.name.toString == "of" || dd.name.toString == "fromUntyped" => dd
+      })
+      .foreach { conflict =>
+        fail(s"the companion of $owner already defines ${conflict.name}, which @GenerateCtor generates", conflict)
+      }
 
     // Variance of the trait's own parameters is not allowed on a method's type parameters.
     def methodTypeParams = tparams.map(t => TypeDef(t.name, copy(t.rhs)).withFlags(Flags.Param))
