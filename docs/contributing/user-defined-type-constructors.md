@@ -114,13 +114,19 @@ type constructors themselves are left to the compiler (Scala checks them when th
 
 ## The untyped Cross-Quotes mode (`typed=false`, Scala 3)
 
-That rewriting runs before the typer, so it cannot tell which implicit is a `Type.Ctor` evidence, and the native quotes
-it produces are level-checked by the typer, before any later phase could add tags. So in that mode:
+That rewriting runs before the typer, so it cannot tell which implicit is a `Type.Ctor` evidence: it turns only the
+evidences it recognises by name (`Type.CtorN`, `Type.CtorK1`) into `scala.quoted.Type` givens. The native quotes it
+makes are not healed by the typer but by the compiler's Staging phase, which runs after the Cross-Quotes post-typer
+phase (`hearth:cross-quotes-evidences`, `CrossQuotesTypedPhase(evidencesOnly = true)`). That phase:
 
-- generation, `apply`/`unapply`, bounds and `Type.Ctor.Of` work (`Type.Ctor.Of` is materialized by a small post-typer
-  phase, `hearth:cross-quotes-evidences`) - the same shared tests run in that row;
-- a quote that needs an evidence of a user-defined constructor fails with the compiler's `Reference to G within quotes
-  requires a given scala.quoted.Type[G]`, and two built-in evidences with `Ambiguous given instances` - tested.
+- materializes `Type.Ctor.Of`;
+- for every native quote and `scala.quoted.Type.of` inside a `MacroCommons`, finds the abstract type constructors that
+  Staging will have to heal and that have no `scala.quoted.Type` given (an implicit search that only finds the
+  compiler's synthesized `Type.of[G]` counts as none), and adds a given for each of them, picked by the same rule as the
+  typed mode (the same code), with the same ambiguity error.
+
+So user-defined evidences work in quotes in both modes, with the same errors, and every test runs in the untyped row
+too.
 
 ## Binary compatibility
 
@@ -144,8 +150,8 @@ Tests (in `hearth-tests`, `hearth-sandwich-tests`):
 | Test                         | Directory                  | What                                                               |
 |------------------------------|----------------------------|--------------------------------------------------------------------|
 | `UserCtorSpec`, `GeneratedCtorSpec` | `src/test/scala/`   | the same scenarios against hand-written and generated constructors |
-| `UserCtorQuotesSpec`         | `src/test/scala-typed-cq/` | evidences in `Type.of`/`Expr.quote` (not in the untyped row)       |
-| `CtorEvidenceRulesSpec`, `CtorMarkerSpec` | `src/test/scala-typed-cq/` | where evidences are found and which one is used   |
+| `UserCtorQuotesSpec`         | `src/test/scala/`          | evidences in `Type.of`/`Expr.quote`                                |
+| `CtorEvidenceRulesSpec`, `CtorMarkerSpec` | `src/test/scala/` | where evidences are found and which one is used          |
 | `UserCtorCompileErrorsSpec`  | `src/test/scalajvm/`       | compile errors, by the real compiler in a separate JVM (`NegCompiler`) |
 | `UserCtorsSandwichSpec`      | `hearth-sandwich-tests`    | constructors applied to types compiled by the other Scala version  |
 
@@ -176,7 +182,7 @@ Tests (in `hearth-tests`, `hearth-sandwich-tests`):
 | a built-in and a user evidence of the same constructor               | ✓ the built-in one           | `CtorEvidenceRulesSpec` |
 | an inner evidence with the same name as an outer one                 | ✓ the inner one              | `CtorEvidenceRulesSpec` |
 | two evidences (in one method, in a method and its class, two built-in) | ✗ ambiguity error          | `UserCtorCompileErrorsSpec` |
-| untyped mode: evidences of user-defined constructors in quotes       | ✗ the compiler's missing `scala.quoted.Type` | `UserCtorCompileErrorsSpec` |
+| no evidence of `G` at all                                            | ✗ Scala 3 (both modes): the compiler's `Reference to G within quotes requires a given scala.quoted.Type[G]`; Scala 2: `G` is quoted by name, so the expanded code does not compile | `UserCtorCompileErrorsSpec` |
 
 ### Mistakes
 

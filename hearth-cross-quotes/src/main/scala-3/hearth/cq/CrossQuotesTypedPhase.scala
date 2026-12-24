@@ -204,11 +204,16 @@ final private class CrossQuotesTypedTreeMap(
   override def transform(tree: Tree)(using Context): Tree =
     if evidencesOnly then transformEvidencesOnly(tree) else transformAll(tree)
 
-  // The quotes that the untyped rewriting makes are level-checked by the typer, before this phase, so only
-  // `Type.Ctor.Of` (which needs the types) is left for it.
+  // The untyped rewriting turns only the evidences it recognises by name (`Type.CtorN`, `Type.CtorK1`) into givens,
+  // before the typer. The native quotes it makes are healed by Staging, after this phase, so the type constructors
+  // they need without such a given get one here, from the other evidences in scope - the same rule as the typed mode.
   private def transformEvidencesOnly(tree: Tree)(using Context): Tree = tree match {
     case TypeApply(fn, List(tpt)) if stubs.ctorEvidenceOf.exists && fn.symbol == stubs.ctorEvidenceOf =>
       logged(tree, "Type.Ctor.Of")(rewriteCtorEvidenceOf(tree, fn, tpt.tpe))
+    case app @ Apply(Select(quote: Quote, apply), List(_)) if apply == nme.apply =>
+      withEvidencesOfFreeConstructors(app, List(quote.body), Nil)
+    case app @ Apply(TypeApply(fn, List(tpt)), List(_)) if fn.symbol == defn.QuotedTypeModule_of =>
+      withEvidencesOfFreeConstructors(app, Nil, List(tpt.tpe))
     case definition: ValOrDefDef if definition.symbol.isOneOf(GivenOrImplicit) =>
       val saved = definedImplicits
       definedImplicits = saved + definition.symbol
@@ -293,6 +298,54 @@ final private class CrossQuotesTypedTreeMap(
       untpd.Quote(newBody, Nil).withBodyType(quotedType).select(nme.apply).appliedTo(quotes).cast(app.tpe)
     }
   }
+
+  /** A native quote (or `scala.quoted.Type.of`) made by the untyped rewriting, preceded by the `scala.quoted.Type`
+    * givens of the type constructors it uses that have no given yet but a type constructor evidence in scope.
+    */
+  private def withEvidencesOfFreeConstructors(app: Tree, bodies: List[Tree], types: List[Type])(using
+      Context
+  ): Tree = {
+    val commons = enclosingMacroCommons
+    val definedInBodies = bodies.flatMap(_.filterSubTrees(_.isDef).map(_.symbol)).toSet
+    val outerDefinitions = quotedDefinitions
+    val outerTagged = enclosingTagged
+    val freeConstructors =
+      if !commons.exists then Nil
+      else
+        collectFreeTypes(bodies, types, outerDefinitions ++ definedInBodies).filter { tpe =>
+          tpe.typeParams.nonEmpty && !tpe.typeSymbol.isConstructorLabel && !hasQuotedTypeGiven(tpe, app.span)
+        }
+    quotedDefinitions = outerDefinitions ++ definedInBodies
+    enclosingTagged = outerTagged ++ freeConstructors
+    val transformed =
+      try super.transform(app)
+      finally {
+        quotedDefinitions = outerDefinitions
+        enclosingTagged = outerTagged
+      }
+    if freeConstructors.isEmpty then transformed
+    else {
+      counter += 1
+      val tags = freeConstructors.flatMap(typeTag(commons, _, app.span))
+      if tags.isEmpty then transformed
+      else logged(app, "type constructor evidences")(Block(tags, transformed).withSpan(app.span))
+    }
+  }
+
+  // Without a given, the implicit search synthesizes a `scala.quoted.Type.of[T]`, which Staging then cannot heal.
+  private def hasQuotedTypeGiven(tpe: Type, span: Span)(using Context): Boolean =
+    summonEvidence(defn.QuotedTypeClass.typeRef.appliedTo(tpe), span).exists {
+      case Apply(TypeApply(fn, _), _) => fn.symbol != defn.QuotedTypeModule_of
+      case _                          => true
+    }
+
+  /** `this` of the innermost enclosing class that is (or has the self-type of) a `MacroCommons`. */
+  private def enclosingMacroCommons(using Context): Type =
+    ctx.owner.ownersIterator
+      .collectFirst {
+        case cls if cls.isClass && cls.thisType <:< stubs.macroCommons.typeRef => cls.thisType
+      }
+      .getOrElse(NoType)
 
   private def rewriteSplice(app: Tree, fn: Tree, tpe: Type, expr: Tree)(using Context): Tree =
     if level <= 0 then {
