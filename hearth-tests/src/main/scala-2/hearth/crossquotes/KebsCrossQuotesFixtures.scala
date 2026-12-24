@@ -13,7 +13,7 @@ final private class KebsCrossQuotesFixtures(val c: blackbox.Context)
     testBoundedTypeParamsInQuote[V, E]
   def testIntersectionBoundedTypeParamsInQuoteImpl[
       V: c.WeakTypeTag,
-      E <: Entry[V] with LabelledEntry[V]: c.WeakTypeTag
+      E <: IntersectionTypes.EntryWithLabel[V]: c.WeakTypeTag
   ](
       entry: c.Expr[E]
   ): c.Expr[LabelledHolder[V, E]] =
@@ -25,6 +25,8 @@ object KebsCrossQuotesFixtures {
   def testSamePackageTypeInQuote: SamePackageBox = macro KebsCrossQuotesFixtures.testSamePackageTypeInQuoteImpl
   def testBoundedTypeParamsInQuote[V, E <: Entry[V]]: Holder[V, E] =
     macro KebsCrossQuotesFixtures.testBoundedTypeParamsInQuoteImpl[V, E]
-  def testIntersectionBoundedTypeParamsInQuote[V, E <: Entry[V] with LabelledEntry[V]](entry: E): LabelledHolder[V, E] =
+  def testIntersectionBoundedTypeParamsInQuote[V, E <: IntersectionTypes.EntryWithLabel[V]](
+      entry: E
+  ): LabelledHolder[V, E] =
     macro KebsCrossQuotesFixtures.testIntersectionBoundedTypeParamsInQuoteImpl[V, E]
 }

@@ -22,7 +22,7 @@ object ConfigDsl {
   private def requireConcreteImpl[A: Type](using Quotes): Expr[String] = {
     import quotes.reflect.*
     val symbol = TypeRepr.of[A].typeSymbol
-    if (symbol.isTypeParam) report.errorAndAbort(s"Type parameter: ${symbol.name}")
+    if symbol.isTypeParam then report.errorAndAbort(s"Type parameter: ${symbol.name}")
     else Expr("concrete")
   }
 }

@@ -11,6 +11,6 @@ trait Entry[V] { def value: V }
 final class Holder[V, E <: Entry[V]](val entries: List[E])
 
 trait LabelledEntry[V] { def label: String }
-final class LabelledHolder[V, E <: Entry[V] with LabelledEntry[V]](val entries: List[E]) {
+final class LabelledHolder[V, E <: IntersectionTypes.EntryWithLabel[V]](val entries: List[E]) {
   def labels: List[String] = entries.map(_.label)
 }
