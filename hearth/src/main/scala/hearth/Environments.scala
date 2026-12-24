@@ -613,16 +613,16 @@ trait Environments extends EnvironmentCrossQuotesSupport { env: MacroCommons =>
     type Loaded[Extension] = ListSet[Extension]
     type Failed[Extension] = NonEmptyMap[Extension, Throwable]
 
-    final case class AllLoaded[Extension](
+    case class AllLoaded[Extension](
         loadedExtensions: Loaded[Extension]
     ) extends ExtensionLoadingResult[Extension]
 
-    final case class SomeFailed[Extension](
+    case class SomeFailed[Extension](
         loadedExtensions: Loaded[Extension],
         errors: Failed[Extension]
     ) extends ExtensionLoadingResult[Extension]
 
-    final case class LoaderFailed[Extension](
+    case class LoaderFailed[Extension](
         error: Throwable
     ) extends ExtensionLoadingResult[Extension] {
 
@@ -791,7 +791,7 @@ trait Environments extends EnvironmentCrossQuotesSupport { env: MacroCommons =>
       *
       * @since 0.4.0
       */
-    final case class Method(
+    case class Method(
         name: String,
         fullName: Option[String],
         position: Option[Position],
@@ -807,7 +807,7 @@ trait Environments extends EnvironmentCrossQuotesSupport { env: MacroCommons =>
       *
       * @since 0.4.0
       */
-    final case class Value(
+    case class Value(
         name: String,
         fullName: Option[String],
         position: Option[Position],
@@ -822,7 +822,7 @@ trait Environments extends EnvironmentCrossQuotesSupport { env: MacroCommons =>
       *
       * @since 0.4.0
       */
-    final case class Class(
+    case class Class(
         name: String,
         fullName: Option[String],
         position: Option[Position],
@@ -845,7 +845,7 @@ trait Environments extends EnvironmentCrossQuotesSupport { env: MacroCommons =>
       *
       * @since 0.4.0
       */
-    final case class Object(
+    case class Object(
         name: String,
         fullName: Option[String],
         position: Option[Position],
@@ -863,7 +863,7 @@ trait Environments extends EnvironmentCrossQuotesSupport { env: MacroCommons =>
     }
 
     /** An enclosing `package`. Terminal element of the chain (the root package). Has no type. */
-    final case class Package(
+    case class Package(
         name: String,
         fullName: Option[String],
         position: Option[Position]

@@ -114,7 +114,7 @@ trait Classes { this: MacroCommons =>
       *
       * @since 0.3.0
       */
-    final case class Compatible[V](value: V) extends ClassViewResult[V] {
+    case class Compatible[V](value: V) extends ClassViewResult[V] {
       def toOption: Option[V] = Some(value)
       def toEither: Either[String, V] = Right(value)
     }
@@ -128,7 +128,7 @@ trait Classes { this: MacroCommons =>
       *
       * @since 0.3.0
       */
-    final class Incompatible private (reasonThunk: () => String) extends ClassViewResult[Nothing] {
+    class Incompatible private (reasonThunk: () => String) extends ClassViewResult[Nothing] {
 
       // Binary-compatibility shim for the former `case class`'s public primary constructor `this(String)`. Like the
       // companion `apply(String)` shim below, `private[ClassViewResult]` is emitted as a PUBLIC `<init>(String)`, so
@@ -198,7 +198,7 @@ trait Classes { this: MacroCommons =>
     * @param singletonExpr
     *   the expression referencing the unique value of `A`
     */
-  final class SingletonValue[A] private (
+  class SingletonValue[A] private (
       tpe0: Type[A],
       val singletonExpr: Expr[A]
   ) extends Class[A]()(using tpe0) {
@@ -237,7 +237,7 @@ trait Classes { this: MacroCommons =>
     *
     * @since 0.3.0
     */
-  final class NamedTuple[A] private (
+  class NamedTuple[A] private (
       tpe0: Type[A],
       private val primaryConstructor0: Method
   ) extends Class[A]()(using tpe0) {
@@ -341,7 +341,7 @@ trait Classes { this: MacroCommons =>
     *
     * @since 0.1.0
     */
-  final class CaseClass[A] private (
+  class CaseClass[A] private (
       tpe0: Type[A],
       private val primaryConstructor0: Method
   ) extends Class[A]()(using tpe0) {
@@ -659,7 +659,7 @@ trait Classes { this: MacroCommons =>
     * @param directChildren
     *   the immediate known subtypes, keyed by name
     */
-  final class Enum[A] private (
+  class Enum[A] private (
       tpe0: Type[A],
       val directChildren: ListMap[String, ??<:[A]]
   ) extends Class[A]()(using tpe0) {
@@ -984,7 +984,7 @@ trait Classes { this: MacroCommons =>
         *   left only with the instances of `tpe` which are none of its children. It is passed to handlers only when
         *   [[Cases.withRemainders]] decided so
         */
-      final class Subtype[A] private[typed] (
+      class Subtype[A] private[typed] (
           val name: String,
           val tpe: ??<:[A],
           val isRemainder: Boolean,
@@ -1022,7 +1022,7 @@ trait Classes { this: MacroCommons =>
         *
         * @since 0.4.7
         */
-      final class Group[A] private[typed] (val name: String, val subtypes: NonEmptyList[Subtype[A]]) extends Case[A] {
+      class Group[A] private[typed] (val name: String, val subtypes: NonEmptyList[Subtype[A]]) extends Case[A] {
 
         override def toString: String = s"$name(${subtypes.mkString(" | ")})"
 
@@ -1385,10 +1385,10 @@ trait Classes { this: MacroCommons =>
     object Matched {
 
       /** The value is already typed as the matched subtype. */
-      final case class Subtype[A](matchedCase: Case.Subtype[A], value: Expr_??<:[A]) extends Matched[A]
+      case class Subtype[A](matchedCase: Case.Subtype[A], value: Expr_??<:[A]) extends Matched[A]
 
       /** The value is typed as `A`, since it might be of any of the grouped subtypes. */
-      final case class Group[A](matchedCase: Case.Group[A], value: Expr[A]) extends Matched[A] {
+      case class Group[A](matchedCase: Case.Group[A], value: Expr[A]) extends Matched[A] {
 
         /** The value typed as `B`, available when every grouped subtype is a subtype of `B`.
           *
@@ -1435,7 +1435,7 @@ trait Classes { this: MacroCommons =>
     *
     * @since 0.1.0
     */
-  final class JavaBean[A] private (
+  class JavaBean[A] private (
       tpe0: Type[A],
       val defaultConstructor: Method
   ) extends Class[A]()(using tpe0) {
@@ -1638,45 +1638,45 @@ trait Classes { this: MacroCommons =>
   }
   object AnonymousInstanceError {
 
-    final case class TypeIsFinal(tpe: ??) extends AnonymousInstanceError {
+    case class TypeIsFinal(tpe: ??) extends AnonymousInstanceError {
       def message: String = s"Cannot create anonymous instance of final type ${tpe.plainPrint}"
     }
 
-    final case class TypeIsSealed(tpe: ??) extends AnonymousInstanceError {
+    case class TypeIsSealed(tpe: ??) extends AnonymousInstanceError {
       def message: String = s"Cannot create anonymous instance of sealed type ${tpe.plainPrint}"
     }
 
-    final case class TypeInaccessible(tpe: ??) extends AnonymousInstanceError {
+    case class TypeInaccessible(tpe: ??) extends AnonymousInstanceError {
       def message: String = s"Type ${tpe.plainPrint} is not accessible at the call site"
     }
 
-    final case class ConstructorInaccessible(tpe: ??, constructor: Method) extends AnonymousInstanceError {
+    case class ConstructorInaccessible(tpe: ??, constructor: Method) extends AnonymousInstanceError {
       def message: String =
         s"No accessible constructor for ${tpe.plainPrint}: ${constructor.asUntyped.plainPrint(tpe.asUntyped)}"
     }
 
-    final case class MultipleClassParents(types: List[??]) extends AnonymousInstanceError {
+    case class MultipleClassParents(types: List[??]) extends AnonymousInstanceError {
       def message: String =
         s"At most one class parent allowed, got: ${types.map(_.plainPrint).mkString(", ")}"
     }
 
-    final case class MissingRequiredOverride(method: Method) extends AnonymousInstanceError {
+    case class MissingRequiredOverride(method: Method) extends AnonymousInstanceError {
       def message: String =
         s"Missing required override: ${method.name} (${method.asUntyped.plainPrint(method.untypedInstanceType)})"
     }
 
-    final case class CannotOverrideFinalMethod(method: Method) extends AnonymousInstanceError {
+    case class CannotOverrideFinalMethod(method: Method) extends AnonymousInstanceError {
       def message: String =
         s"Cannot override final method: ${method.name} (${method.asUntyped.plainPrint(method.untypedInstanceType)})"
     }
 
-    final case class DiamondConflict(methodName: String, sources: List[??]) extends AnonymousInstanceError {
+    case class DiamondConflict(methodName: String, sources: List[??]) extends AnonymousInstanceError {
       def message: String =
         s"Diamond conflict for method '$methodName' — conflicting implementations from: ${sources.map(_.plainPrint).mkString(", ")}"
     }
 
     /** @since 0.4.6 */
-    final case class MissingTypeMemberDefinition(name: String, declaredIn: ??) extends AnonymousInstanceError {
+    case class MissingTypeMemberDefinition(name: String, declaredIn: ??) extends AnonymousInstanceError {
       def message: String =
         s"Missing definition of abstract type member: $name (declared in ${declaredIn.plainPrint}); define it with " +
           "the `typeMemberDefinitions` of `construct`, or fix it with a refinement of the instantiated type"
@@ -1815,7 +1815,7 @@ trait Classes { this: MacroCommons =>
     * @param classifiedMethods
     *   every parent method paired with its [[MethodClassification]]
     */
-  final class AnonymousInstance[A] private (
+  class AnonymousInstance[A] private (
       tpe0: Type[A],
       val classParent: Option[(??, List[Method])],
       val traitParents: List[??],
@@ -2146,7 +2146,7 @@ trait Classes { this: MacroCommons =>
         *
         * @since 0.4.6
         */
-      final case class Alias(tpe: ??) extends TypeMemberDefinition
+      case class Alias(tpe: ??) extends TypeMemberDefinition
 
       /** `type T = source.T` (`type F[X] = source.F[X]` for a type constructor) - the member of an existing instance,
         * e.g. of the instance being wrapped. `source` has to be a stable reference (a `val`, a parameter, an `object`),
@@ -2154,7 +2154,7 @@ trait Classes { this: MacroCommons =>
         *
         * @since 0.4.6
         */
-      final case class SameAsIn(source: Expr_??) extends TypeMemberDefinition
+      case class SameAsIn(source: Expr_??) extends TypeMemberDefinition
     }
 
     /** Parses `A` as an anonymous-instance target; equivalent to [[parseWithMixins]] with no mixins.

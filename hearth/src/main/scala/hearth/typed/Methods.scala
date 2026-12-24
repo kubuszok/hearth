@@ -193,8 +193,8 @@ trait Methods { this: MacroCommons =>
   sealed trait MethodExpectation extends Product with Serializable
   object MethodExpectation {
     case object NeedsInstance extends MethodExpectation
-    final case class NeedsTypes(typeParameters: TypeParameters) extends MethodExpectation
-    final case class NeedsValues(parameters: Parameters) extends MethodExpectation
+    case class NeedsTypes(typeParameters: TypeParameters) extends MethodExpectation
+    case class NeedsValues(parameters: Parameters) extends MethodExpectation
   }
 
   /** Represents a method as a builder chain, where each variant partially applies one layer of arguments and returns
@@ -668,9 +668,9 @@ trait Methods { this: MacroCommons =>
 
     sealed private[hearth] trait AppliedStep extends Product with Serializable
     private[hearth] object AppliedStep {
-      final case class Instance(expr: UntypedExpr) extends AppliedStep
-      final case class Types(args: UntypedTypeArguments) extends AppliedStep
-      final case class Values(args: UntypedArguments, parameterOrder: List[String]) extends AppliedStep
+      case class Instance(expr: UntypedExpr) extends AppliedStep
+      case class Types(args: UntypedTypeArguments) extends AppliedStep
+      case class Values(args: UntypedArguments, parameterOrder: List[String]) extends AppliedStep
     }
 
     final private[hearth] case class AppliedState(
@@ -1031,7 +1031,7 @@ trait Methods { this: MacroCommons =>
       *
       * @since 0.4.0
       */
-    final class OnInstance private[Methods] (
+    class OnInstance private[Methods] (
         val asUntyped: UntypedMethod,
         val untypedInstanceType: UntypedType,
         val expectations: List[MethodExpectation],
@@ -1066,7 +1066,7 @@ trait Methods { this: MacroCommons =>
       *
       * @since 0.4.0
       */
-    final class ApplyTypes private[Methods] (
+    class ApplyTypes private[Methods] (
         val asUntyped: UntypedMethod,
         val untypedInstanceType: UntypedType,
         val expectations: List[MethodExpectation],
@@ -1092,7 +1092,7 @@ trait Methods { this: MacroCommons =>
       *
       * @since 0.4.0
       */
-    final class ApplyValues private[Methods] (
+    class ApplyValues private[Methods] (
         val asUntyped: UntypedMethod,
         val untypedInstanceType: UntypedType,
         val expectations: List[MethodExpectation],
@@ -1148,7 +1148,7 @@ trait Methods { this: MacroCommons =>
       *
       * @since 0.4.0
       */
-    final class Result[Returned0] private[Methods] (
+    class Result[Returned0] private[Methods] (
         val asUntyped: UntypedMethod,
         val untypedInstanceType: UntypedType,
         val expectations: List[MethodExpectation],

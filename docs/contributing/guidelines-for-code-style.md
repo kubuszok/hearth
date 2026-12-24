@@ -45,6 +45,13 @@
    - Abstract traits define operations and types
    - Platform/version-specific implementations via trait mixins
    - Shared logic inherits from abstract traits
+   - Classes nested in these traits that users may type-test - cases of a `sealed` hierarchy (`Method.OnInstance`,
+     `DestructuredExpr.MethodCall`, `Environment.Enclosure.Class`, ...) - are **not** `final`. Scala 2 drops the outer
+     reference from a final inner class and then cannot check it in a type test (`case m: Method.OnInstance`), so the
+     user gets "The outer reference in this type test cannot be checked at run time", fatal under `-Xfatal-warnings`.
+     The library's own build silences that warning, but `hearth-tests` (Scala 2) turns it into an error in the
+     `*Fixtures*` files, so a fixture matching on a `final` nested class fails to compile. Removing `final` is binary
+     compatible.
 
 ## Code Style Requirements
 
