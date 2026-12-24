@@ -1201,6 +1201,22 @@ On Scala 2 a diverging implicit search is reported as `SummoningResult.NotFound`
 
 It can be used to e.g. prevent the macro from summoning itself, so that recursion will be handled within the same macro expansion by the macro.
 
+The implicits to ignore are `UntypedMethod`s. Take them from the untyped listing, not from `Type[A].methods` /
+`Type[A].unsortedMethods`: those convert every member into a typed `Method` (resolving all parameter and return types),
+which for a type class companion with an instance for every standard type costs more than the search itself. Since
+0.4.8 `UntypedType.implicitMethods` lists only the implicit members and `UntypedType.unsortedMethodsNamed(name)` only
+the members of one name (both give the same methods as filtering `unsortedMethods`, but cheaper, especially on
+Scala 2):
+
+```scala
+// computed on every expansion, so keep it cheap
+lazy val ignored: Seq[UntypedMethod] =
+  UntypedType.fromTyped[MyTypeClass.type].unsortedMethodsNamed("derived") ++
+    UntypedType.fromTyped[MyAutoDerivation.type].implicitMethods
+
+Expr.summonImplicitIgnoring[MyTypeClass[A]](ignored*)
+```
+
 The compilers exclude the given implicits only as the candidate for the searched type itself, not in the searches for
 the implicit parameters of a candidate. With an auto-derivation `derived` imported by the user, excluding `derived` while
 searching `Encoder[Page[Item]]` does not stop `Page.enc[A](implicit a: Encoder[A])` from getting `derived[Item]` as its
@@ -2956,6 +2972,11 @@ expensive, so if you only search the list (`find`, `filter`, `collectFirst`...) 
 you look methods up by name, `unsortedMethodsNamed` - it converts only the matching methods. If you need the stable
 order of a few methods, filter the unsorted list first and sort the rest with `Method.sort(methods)` (or
 `Method.sortBy(values)(toMethod)` for e.g. name-method pairs) - the result is the same as filtering `methods`.
+
+The untyped listings behind them are on `UntypedType` (`UntypedType.fromTyped[MyClass]`): `methods`, `unsortedMethods`,
+and (since 0.4.8) `implicitMethods` and `unsortedMethodsNamed(name)`, which give the same methods as filtering
+`unsortedMethods` by `isImplicit` / by name without describing the other members. Use them when you only need
+`UntypedMethod`s, e.g. for `Expr.summonImplicitIgnoring`.
 
 The `apply` the compiler generates in a case class's companion is not listed among the methods of the class (it only
 forwards to the constructor), but it is listed among the methods of the companion object's own type

@@ -72,8 +72,27 @@ trait TypesScala2 extends Types { this: MacroCommonsScala2 =>
     private def withoutBackQuotes(printed: String): String =
       backQuotedName.replaceAllIn(printed, m => scala.util.matching.Regex.quoteReplacement(m.group(1)))
 
-    override def plainPrint[A: Type]: String = printType(Type[A].tpe.dealias, SyntaxHighlight.plain)
-    override def prettyPrint[A: Type]: String = printType(Type[A].tpe.dealias, SyntaxHighlight.ANSI)
+    // Macros print the same types over and over (as keys, in logs and errors), so each one is printed once per
+    // expansion - unless it still has a type variable, whose instantiation would change how it prints.
+    private val plainPrints = new java.util.HashMap[c.Type, String]
+    private val prettyPrints = new java.util.HashMap[c.Type, String]
+    private def printedOnce(prints: java.util.HashMap[c.Type, String], tpe: c.Type)(print: => String): String = {
+      val cached = prints.get(tpe)
+      if (cached != null) cached
+      else if (
+        tpe.asInstanceOf[scala.reflect.internal.Types#Type].exists(_.isInstanceOf[scala.reflect.internal.Types#TypeVar])
+      ) print
+      else {
+        val printed = print
+        prints.put(tpe, printed)
+        printed
+      }
+    }
+
+    override def plainPrint[A: Type]: String =
+      printedOnce(plainPrints, Type[A].tpe)(printType(Type[A].tpe.dealias, SyntaxHighlight.plain))
+    override def prettyPrint[A: Type]: String =
+      printedOnce(prettyPrints, Type[A].tpe)(printType(Type[A].tpe.dealias, SyntaxHighlight.ANSI))
 
     // A type lambda has no syntax in Scala 2 (the code printer renders it as a kind-projector-like type projection),
     // so it is printed in Scala 3 syntax, with its parameters as they would be declared in sources - as on Scala 3.

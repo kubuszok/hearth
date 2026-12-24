@@ -1434,21 +1434,35 @@ trait UntypedMethodsScala3 extends UntypedMethods { this: MacroCommonsScala3 =>
     override def methods(instanceTpe: UntypedType): List[UntypedMethod] =
       sortMethods(unsortedMethods(instanceTpe))
 
-    override def unsortedMethods(instanceTpe: UntypedType): List[UntypedMethod] = instanceTpe match {
-      // An intersection `A & B` (an `AndType`) has `NoSymbol` as its `typeSymbol`, so the single-symbol member walk in
-      // `unsortedMethodsOfSingleSymbol` reads nothing and the accessors declared by the parts (`name`, `age`, ...)
-      // vanish entirely. A value of `A & B` exposes the members of BOTH parts, so union them,
-      // deduplicating members shared via a common parent (e.g. `Object`'s methods) by their underlying symbol. Mirrors
-      // the `AndType` branch already in `parents`/`baseClasses`.
-      case AndType(left, right) =>
-        val seen = scala.collection.mutable.Set.empty[Symbol]
-        (unsortedMethods(left) ++ unsortedMethods(right)).filter(m => seen.add(m.symbol))
-      case _ if UntypedType.isOpaqueType(instanceTpe) =>
-        gateOpaqueRepresentationMembers(instanceTpe, unsortedMethodsOfSingleSymbol(instanceTpe))
-      case _ =>
-        unsortedMethodsOfSingleSymbol(instanceTpe) ++ genericTupleElements(instanceTpe).getOrElse(Nil) ++
-          polyFunctionApply(instanceTpe)
-    }
+    override def unsortedMethods(instanceTpe: UntypedType): List[UntypedMethod] =
+      unsortedMethodsMatching(instanceTpe)(_ => true)
+
+    override def implicitMethods(instanceTpe: UntypedType): List[UntypedMethod] =
+      unsortedMethodsMatching(instanceTpe)(s => s.flags.is(Flags.Implicit) || s.flags.is(Flags.Given))
+        .filter(_.isImplicit)
+
+    override def unsortedMethodsNamed(instanceTpe: UntypedType, name: String): List[UntypedMethod] =
+      unsortedMethodsMatching(instanceTpe)(_.name == name).filter(_.name == name)
+
+    // `wanted` drops member symbols before they are described, as a cheaper equivalent of filtering the result.
+    private def unsortedMethodsMatching(instanceTpe: UntypedType)(wanted: Symbol => Boolean): List[UntypedMethod] =
+      instanceTpe match {
+        // An intersection `A & B` (an `AndType`) has `NoSymbol` as its `typeSymbol`, so the single-symbol member walk in
+        // `unsortedMethodsOfSingleSymbol` reads nothing and the accessors declared by the parts (`name`, `age`, ...)
+        // vanish entirely. A value of `A & B` exposes the members of BOTH parts, so union them,
+        // deduplicating members shared via a common parent (e.g. `Object`'s methods) by their underlying symbol. Mirrors
+        // the `AndType` branch already in `parents`/`baseClasses`.
+        case AndType(left, right) =>
+          val seen = scala.collection.mutable.Set.empty[Symbol]
+          (unsortedMethodsMatching(left)(wanted) ++ unsortedMethodsMatching(right)(wanted)).filter(m =>
+            seen.add(m.symbol)
+          )
+        case _ if UntypedType.isOpaqueType(instanceTpe) =>
+          gateOpaqueRepresentationMembers(instanceTpe, unsortedMethodsOfSingleSymbol(instanceTpe, wanted))
+        case _ =>
+          unsortedMethodsOfSingleSymbol(instanceTpe, wanted) ++ genericTupleElements(instanceTpe).getOrElse(Nil) ++
+            polyFunctionApply(instanceTpe)
+      }
 
     // Outside of its defining scope an opaque type is NOT its representation: on `opaque type Name = String` one cannot
     // call `name.toLowerCase` - only the members of its declared upper bound (`opaque type Name <: String = String`
@@ -1472,7 +1486,10 @@ trait UntypedMethodsScala3 extends UntypedMethods { this: MacroCommonsScala3 =>
       }
     }
 
-    private def unsortedMethodsOfSingleSymbol(instanceTpe: UntypedType): List[UntypedMethod] = {
+    private def unsortedMethodsOfSingleSymbol(
+        instanceTpe: UntypedType,
+        wanted: Symbol => Boolean
+    ): List[UntypedMethod] = {
       // An alias's own symbol has no case fields nor primary constructor; those of the aliased class do.
       val symbol = dealiasRecursive(instanceTpe).typeSymbol
       // `fieldMembers` only returns the type's OWN fields, so `val` fields inherited from parent CLASSES (e.g. the
@@ -1539,6 +1556,7 @@ trait UntypedMethodsScala3 extends UntypedMethods { this: MacroCommonsScala3 =>
 
       members
         .filterNot(_.isNoSymbol)
+        .filter(wanted)
         .filterNot(_.isClassConstructor) // Constructors are handled by `primaryConstructor` and `constructors`
         .filterNot { s =>
           val name = s.name

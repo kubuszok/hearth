@@ -43,13 +43,15 @@ final class IsOptionProviderForScalaOption extends StandardMacroExtension { load
 
       // Cheap sound negative gate: everything this provider can match is <: Option[Any] (Option is covariant).
       private lazy val OptionAny = Type.of[scala.Option[Any]]
+      // On Scala 3 each `Type.of` call unpickles its type again, and `parse` runs for every field of every type.
+      private lazy val NothingType = Type.of[Nothing]
       override def mightMatch[A](tpe: Type[A]): Boolean = tpe <:< OptionAny
 
       @scala.annotation.nowarn
       override def parse[A](tpe: Type[A]): ProviderResult[IsOption[A]] = tpe match {
         case Some(_) => skippedLazily("Some[_] cannot be empty")
         case Option(item)
-            if !(item.Underlying =:= Type.of[Nothing]) /* Nothing is a special case, cannot be of something */ =>
+            if !(item.Underlying =:= NothingType) /* Nothing is a special case, cannot be of something */ =>
           import item.Underlying as Item
           implicit val A: Type[A] = tpe
           implicit val OptionItem: Type[Option[Item]] = Option[Item]
