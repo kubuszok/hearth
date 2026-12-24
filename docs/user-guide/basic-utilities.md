@@ -1314,10 +1314,22 @@ It handles:
 - **Method calls** — `obj.method(args)` where the receiver and all arguments are semi-evaluable, including varargs and overloaded methods
 - **Blocks with val definitions** — `{ val x = 1; x + 2 }`, including compiler-generated blocks from implicit resolution
 - **Named and default arguments** — `MyConfig(enabled = true)`
-- **Local vals defined outside the evaluated tree** (Scala 3 only) — a reference to an immutable local `val` is replaced
-  with its right-hand side. This includes the proxy vals that bind the non-`inline` arguments of an `inline` method
-  (so `derived[A](using MyConfig(enabled = true))` is evaluable when `derived` is `inline`). Scala 2 macros cannot
-  read a local val's right-hand side, so there such a reference fails
+- **String interpolation** — `s"code-${200}"` and `raw"..."` (Scala 2 rewrites them before the macro sees them, Scala 3
+  keeps `StringContext(...).s(...)`, which `semiEval` interprets)
+- **`if` and `match`** — `if`/`else`, and `match` with literal patterns (`case "a"`), type patterns (`case i: Int`),
+  wildcards and binders (`case other`), alternatives (`case 'a' | 'e'`), stable identifiers (`case None`) and guards.
+  Extractor patterns (`case Some(x)`, case class patterns) are not supported. `&&` and `||` evaluate their right
+  operand only when needed, as at runtime (so `s.nonEmpty && s.head == 'a'` works for an empty `s`)
+- **Local definitions outside the evaluated tree** — a reference to an immutable local `val`, a local `lazy val`, a
+  local `implicit val` or (Scala 3) a local `given` alias defined before the expansion is replaced with its right-hand
+  side. On Scala 3 this includes the proxy vals that bind the non-`inline` arguments (and the receiver of an extension
+  method) of an `inline` method, so `derived[A](using MyConfig(enabled = true))` is evaluable when `derived` is
+  `inline`. A definition that refers to itself is reported instead of evaluated. On Scala 2 the enclosing block is
+  still being type-checked, so a right-hand side that is not typed yet is type-checked again at the expansion (where
+  the same names are visible, unless a later definition shadows one of them). A reference that cannot be evaluated
+  says why (a `var`, a parameter of the enclosing method, a local method, ...)
+- **Definitions compiled together with the expansion, when their tree is available** — see
+  [below](#definitions-compiled-together-with-the-macro-expansion)
 - **Lambdas** (any arity) — `(x: Int) => x + 1`, including eta-expanded method references; uses `FunctionN` for arity 0–22 and `FunctionXXL` beyond that on Scala 3
 - **Eta-expanded methods as function arguments** — `config.withMapper(MyUtils.transform)` where a `def` is auto-converted to a function value
 - **Nested combinations** of the above — `Some(List(1, 2, 3).size)`, `2 + "foo".length`, etc.
@@ -1328,20 +1340,103 @@ It handles:
 
 It cannot handle:
 
-- **Definitions** — `def`, `var`, `lazy val`, class/trait/object definitions inside the evaluated tree
-- **Pattern matching** — `match` expressions
+- **Definitions** — `def`s and class/trait/object definitions inside the evaluated tree (`val`s, `lazy val`s and `var`s
+  of a block are evaluated in order)
+- **Extractor patterns** — `case Some(x)`, `case Point(x, y)` and other patterns calling an `unapply`
 - **Lambdas whose body it cannot evaluate** — a lambda is only run when the function is applied, so instead of
-  returning a function that would fail later, `semiEval` fails for a lambda using `match`, `if`, loops, `try`,
+  returning a function that would fail later, `semiEval` fails for a lambda using an extractor pattern, loops, `try`,
   `return`, assignments or local definitions
 - **Lambdas with arity > 22** on Scala 2 (Scala 3 supports any arity via `FunctionXXL`)
 - **`var`s** — the value read at compile time is not the value the `var` would have at runtime
-- **Members of the module being compiled** — classes and objects compiled together with the code expanding the macro
-  are refused, even when an earlier incremental compilation left their class files behind, so that a clean and an
-  incremental build give the same result. The exception is a `final val` without a type ascription
-  (`final val pattern = "^[a-z]+$"`): its type is a literal type, so its value is taken from the type, both for
-  `Module.pattern` and for `ValueOf[Module.pattern.type]` (e.g. summoned by a type class instance for a literal type)
+- **Members of the module being compiled**, except as described [below](#definitions-compiled-together-with-the-macro-expansion)
 
-When evaluation fails, it returns `Left` with all the reasons (a `NonEmptyVector[String]`).
+When evaluation fails, it returns `Left` with all the reasons (a `NonEmptyVector[String]`). This includes the
+compiler failing while `semiEval` inspects a tree (e.g. a `CyclicReference` when the macro expands inside the
+right-hand side of a `val` whose type is still being inferred): `semiEval` does not throw.
+
+A function returned by `semiEval` evaluates its body when it is applied. If the body cannot be evaluated then, the
+function throws an unchecked exception whose message lists the reasons.
+
+#### Definitions compiled together with the macro expansion
+
+Classes and objects compiled together with the code expanding the macro cannot be loaded by reflection, so a
+reference to their members is refused - even when an earlier incremental compilation left their class files behind,
+so that a clean and an incremental build give the same result. There are two exceptions:
+
+- a `final val` without a type ascription (`final val pattern = "^[a-z]+$"`): its type is a literal type, so its value
+  is taken from the type, both for `Module.pattern` and for `ValueOf[Module.pattern.type]` (e.g. summoned by a type
+  class instance for a literal type);
+- a `val`, `lazy val`, `given`/`implicit val` of an `object` (also a top-level one), or a default value of a parameter
+  (e.g. `Option[Int] = Some(3)` of a case class, which `Parameter.defaultValue` calls), whose **tree is available**:
+  `semiEval` evaluates its right-hand side instead (following references to other such definitions, and reporting a
+  definition that refers to itself). The tree is available:
+    - on Scala 3, when the code defining it is compiled with `-Yretain-trees` (`scalacOptions += "-Yretain-trees"`);
+      the compiler then keeps the trees of members, also of classes loaded from an earlier compilation;
+    - on Scala 2, when the definition is in a file that the compiler finished type-checking earlier in the same
+      compilation run. Scala 2 keeps no trees of classes compiled earlier, and type-checks files one after another, in
+      the order the build tool passes them (sbt: sorted by path), so this works for such an earlier file, and does not
+      work for a definition in the same file, in a file type-checked later, or in one that an incremental compilation
+      did not recompile.
+
+  Members of a class instance are never followed, since their right-hand side may depend on the instance.
+
+  Incremental compilation (Zinc) does not record that the expansion depends on the right-hand side of a non-`inline`
+  definition, so after changing only that right-hand side the code expanded with the old value may not be
+  recompiled. Prefer an `inline` definition (`inline given`, `inline val`), which the macro sees as its right-hand
+  side and Zinc tracks, or a definition in a dependency, when the value matters for correctness.
+
+!!! example "Evaluating definitions of the module being compiled (Scala 3, `-Yretain-trees`)"
+
+    ```scala
+    // file: src/main/scala/example/Describe.scala - part of semiEval with retained trees example
+    //> using scala {{ scala.3 }}
+    //> using dep com.kubuszok::hearth:{{ hearth_version() }}
+    //> using options -Yretain-trees
+    package example
+
+    import scala.quoted.*
+
+    class Describe(q: Quotes) extends hearth.MacroCommonsScala3(using q) {
+
+      def describeImpl[A: Type](expr: Expr[A]): Expr[String] = Expr(expr.semiEval match {
+        case Right(value) => s"evaluated: $value"
+        case Left(errors) => s"refused: ${errors.mkString(", ")}"
+      })
+    }
+    object Describe {
+      inline def describe[A](inline expr: A): String = ${ describeImpl('expr) }
+      private def describeImpl[A: Type](expr: Expr[A])(using q: Quotes): Expr[String] =
+        new Describe(q).describeImpl(expr)
+    }
+    ```
+
+    ```scala
+    // file: src/test/scala/example/DescribeSpec.scala - part of semiEval with retained trees example
+    //> using test.dep org.scalameta::munit::{{ libraries.munit }}
+    package example
+
+    // compiled together with the code expanding the macro
+    object Settings {
+      val prefix: String = "user_"
+      given naming: (String => String) = name => prefix + name
+      def runtimeOnly(name: String): String = name
+    }
+
+    final class DescribeSpec extends munit.FunSuite {
+
+      test("a val of an object compiled together with the expansion is evaluated from its tree") {
+        assertEquals(Describe.describe(Settings.prefix + "name"), "evaluated: user_name")
+      }
+
+      test("a given of such an object is evaluated from its tree too") {
+        assertEquals(Describe.describe(Settings.naming("name")), "evaluated: user_name")
+      }
+
+      test("a method of such an object is still refused") {
+        assert(Describe.describe(Settings.runtimeOnly("name")).startsWith("refused: Cannot semi-evaluate runtimeOnly"))
+      }
+    }
+    ```
 
 #### `semiEval` with overrides
 

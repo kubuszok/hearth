@@ -433,12 +433,12 @@ final class ExprsSpec extends MacroSuite {
           )
         }
 
-        test("should refuse members of classes compiled together with the macro expansion") {
-          testSemiEval(SemiEvalSameModule.answer) <==> Data.map(
+        test("should refuse methods of classes compiled together with the macro expansion") {
+          testSemiEval(SemiEvalSameModule.suffix("abc")) <==> Data.map(
             "status" -> Data("failure"),
             "errors" -> Data.list(
               Data(
-                "Cannot semi-evaluate answer: hearth.typed.SemiEvalSameModule is compiled together with the code " +
+                "Cannot semi-evaluate suffix: hearth.typed.SemiEvalSameModule is compiled together with the code " +
                   "expanding the macro, so it cannot be loaded at compile time"
               )
             )
@@ -462,9 +462,37 @@ final class ExprsSpec extends MacroSuite {
         }
 
         test("should refuse a lambda whose body it cannot evaluate when the function is applied") {
-          testSemiEval((s: String) => s match { case "x" => "X"; case other => other }) <==> Data.map(
+          testSemiEval((o: Option[Int]) => o match { case Some(i) => i; case None => 0 }) <==> Data.map(
             "status" -> Data("failure"),
-            "errors" -> Data.list(Data("Cannot semi-evaluate a lambda whose body uses a match"))
+            "errors" -> Data.list(
+              Data("Cannot semi-evaluate a lambda whose body uses a match with an extractor pattern")
+            )
+          )
+        }
+
+        test("should follow local vals, lazy vals and implicits defined outside of the evaluated expression") {
+          val base: Int = 40
+          lazy val lazyLocal: Int = base + 2
+          implicit val implicitLocal: examples.exprsedge.NamedArgsConfig = examples.exprsedge.NamedArgsConfig(size = 3)
+          val _ = (lazyLocal, implicitLocal) // the macro reads them at compile time, Scala 2 does not see that use
+          testSemiEval(lazyLocal) <==> Data.map(
+            "status" -> Data("success"),
+            "value" -> Data("42"),
+            "class" -> Data("java.lang.Integer")
+          )
+          testSemiEval(implicitly[examples.exprsedge.NamedArgsConfig]) <==> Data.map(
+            "status" -> Data("success"),
+            "value" -> Data("NamedArgsConfig(false,3)"),
+            "class" -> Data("hearth.examples.exprsedge.NamedArgsConfig")
+          )
+        }
+
+        test("should refuse local lazy vals whose definitions refer to each other") {
+          lazy val ping: Int = pong + 1
+          lazy val pong: Int = ping + 1
+          testSemiEval(ping) <==> Data.map(
+            "status" -> Data("failure"),
+            "errors" -> Data.list(Data("Cannot semi-evaluate ping: its definition refers to itself"))
           )
         }
 
@@ -472,7 +500,11 @@ final class ExprsSpec extends MacroSuite {
           def run(runtimeValue: String) =
             testSemiEval(runtimeValue) <==> Data.map(
               "status" -> Data("failure"),
-              "errors" -> Data.list(Data("Cannot semi-evaluate expression: runtimeValue"))
+              "errors" -> Data.list(
+                Data(
+                  "Cannot semi-evaluate runtimeValue: it is a parameter of run, so its value is only known at runtime"
+                )
+              )
             )
           run("only known at runtime")
         }
@@ -482,8 +514,8 @@ final class ExprsSpec extends MacroSuite {
             testSemiEval(List(first, second)) <==> Data.map(
               "status" -> Data("failure"),
               "errors" -> Data.list(
-                Data("Cannot semi-evaluate expression: first"),
-                Data("Cannot semi-evaluate expression: second")
+                Data("Cannot semi-evaluate first: it is a parameter of run, so its value is only known at runtime"),
+                Data("Cannot semi-evaluate second: it is a parameter of run, so its value is only known at runtime")
               )
             )
           run("first runtime value", "second runtime value")
@@ -1568,4 +1600,5 @@ final class ExprsSpec extends MacroSuite {
 object SemiEvalSameModule {
   val answer: Int = 42
   final val pattern = "^(cat)[a-z]{3}$"
+  def suffix(n: String): String = n + "_x"
 }

@@ -330,7 +330,7 @@ final class ExprsEdgeCasesSpec extends MacroSuite {
         )
       }
 
-      test("should fail for local defs and pattern matching, but evaluates local vars and lazy vals") {
+      test("should fail for local defs, but evaluates local vars, lazy vals and pattern matching") {
         @scala.annotation.nowarn // the var is deliberately never reassigned
         def run(): Unit = checkAll(
           ("var", testSemiEvalOutcome { var x = 1; x }, Data("1 (java.lang.Integer)")),
@@ -342,10 +342,143 @@ final class ExprsEdgeCasesSpec extends MacroSuite {
               case i: Int => i
               case _      => 0
             }),
-            Data("<failed>")
+            Data("42 (java.lang.Integer)")
           )
         )
         run()
+      }
+
+      test("should evaluate s and raw string interpolations") {
+        checkAll(
+          (
+            "s\"code-${PlainObject.answer}\"",
+            testSemiEvalOutcome(s"code-${PlainObject.answer}"),
+            Data("code-42 (java.lang.String)")
+          ),
+          (
+            "raw\"a\\n${PlainObject.letter}\"",
+            testSemiEvalOutcome(raw"a\n${PlainObject.letter}"),
+            Data("a\\na (java.lang.String)")
+          )
+        )
+      }
+
+      test("should evaluate an application of a lambda argument, keeping the reasons why its body failed") {
+        import ExprsEdgeCasesFixtures.testSemiEvalApplication
+        checkAll(
+          ("x => s\"v$x\", 7", testSemiEvalApplication(x => s"v$x", 7), Data("v7 (java.lang.String)")),
+          (
+            "x => SemiEvalSameModule.suffix(x.toString), 7",
+            testSemiEvalApplication(x => SemiEvalSameModule.suffix(x.toString), 7),
+            Data.list(
+              Data(
+                "Cannot semi-evaluate suffix: hearth.typed.SemiEvalSameModule is compiled together with the code " +
+                  "expanding the macro, so it cannot be loaded at compile time"
+              )
+            )
+          )
+        )
+      }
+
+      test("should throw an exception with the reasons from an evaluated lambda whose body fails when applied") {
+        testSemiEvalApply((s: String) => SemiEvalSameModule.suffix(s), "abc") <==> Data.list(
+          Data(
+            "<threw on apply: SemiEvalErrors: Cannot semi-evaluate suffix: hearth.typed.SemiEvalSameModule is " +
+              "compiled together with the code expanding the macro, so it cannot be loaded at compile time>"
+          )
+        )
+      }
+
+      test("should evaluate lambdas using if and short-circuiting && and ||") {
+        checkAll(
+          (
+            "n => if (n.isEmpty) \"empty\" else n.toUpperCase, \"abc\"",
+            testSemiEvalApply((n: String) => if (n.isEmpty) "empty" else n.toUpperCase, "abc"),
+            Data("ABC (java.lang.String)")
+          ),
+          (
+            "n => if (n.isEmpty) \"empty\" else n.toUpperCase, \"\"",
+            testSemiEvalApply((n: String) => if (n.isEmpty) "empty" else n.toUpperCase, ""),
+            Data("empty (java.lang.String)")
+          ),
+          (
+            "s => s.nonEmpty && s.head == 'a', \"\"",
+            testSemiEvalApply((s: String) => s.nonEmpty && s.head == 'a', ""),
+            Data("false (java.lang.Boolean)")
+          ),
+          (
+            "s => s.isEmpty || s.head == 'a', \"abc\"",
+            testSemiEvalApply((s: String) => s.isEmpty || s.head == 'a', "abc"),
+            Data("true (java.lang.Boolean)")
+          )
+        )
+      }
+
+      test("should evaluate lambdas using match with literal, type, stable and alternative patterns and guards") {
+        checkAll(
+          (
+            "n => n match { case \"a\" => \"A\"; case other => other + \"!\" }, \"a\"",
+            testSemiEvalApply((n: String) => n match { case "a" => "A"; case other => other + "!" }, "a"),
+            Data("A (java.lang.String)")
+          ),
+          (
+            "n => n match { case \"a\" => \"A\"; case other => other + \"!\" }, \"b\"",
+            testSemiEvalApply((n: String) => n match { case "a" => "A"; case other => other + "!" }, "b"),
+            Data("b! (java.lang.String)")
+          ),
+          (
+            "type patterns with a guard, 42",
+            testSemiEvalApply(
+              (v: Any) =>
+                v match {
+                  case i: Int if i > 10 => "big"
+                  case _: Int           => "small"
+                  case s: String        => s
+                  case _                => "other"
+                },
+              42
+            ),
+            Data("big (java.lang.String)")
+          ),
+          (
+            "type patterns with a guard, 1",
+            testSemiEvalApply(
+              (v: Any) =>
+                v match {
+                  case i: Int if i > 10 => "big"
+                  case _: Int           => "small"
+                  case s: String        => s
+                  case _                => "other"
+                },
+              1
+            ),
+            Data("small (java.lang.String)")
+          ),
+          (
+            "type patterns with a guard, 1.5",
+            testSemiEvalApply(
+              (v: Any) =>
+                v match {
+                  case i: Int if i > 10 => "big"
+                  case _: Int           => "small"
+                  case s: String        => s
+                  case _                => "other"
+                },
+              1.5
+            ),
+            Data("other (java.lang.String)")
+          ),
+          (
+            "o => o match { case None => 0; case _ => 1 }, None",
+            testSemiEvalApply((o: Option[Int]) => o match { case None => 0; case _ => 1 }, None),
+            Data("0 (java.lang.Integer)")
+          ),
+          (
+            "c => c match { case 'a' | 'e' => \"vowel\"; case _ => \"other\" }, 'e'",
+            testSemiEvalApply((c: Char) => c match { case 'a' | 'e' => "vowel"; case _ => "other" }, 'e'),
+            Data("vowel (java.lang.String)")
+          )
+        )
       }
 
       test("method Expr.semiEval with overrides uses an EvalOverride for the matching type, also for nested values") {

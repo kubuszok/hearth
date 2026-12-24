@@ -56,8 +56,61 @@ final class ExprsScala3Spec extends MacroSuite {
       local += 1
       testSemiEval(local) <==> Data.map(
         "status" -> Data("failure"),
-        "errors" -> Data.list(Data("Cannot semi-evaluate expression: local"))
+        "errors" -> Data.list(
+          Data("Cannot semi-evaluate local: it is a var, and its value at compile time is not its value at runtime")
+        )
       )
+    }
+
+    test("follows a local lazy val and a local given alias to their right-hand sides") {
+      lazy val lazyLocal: examples.exprsedge.NamedArgsConfig = examples.exprsedge.NamedArgsConfig(size = 4)
+      given givenLocal: examples.exprsedge.NamedArgsConfig = examples.exprsedge.NamedArgsConfig(flag = true)
+      testSemiEval(lazyLocal) <==> Data.map(
+        "status" -> Data("success"),
+        "value" -> Data("NamedArgsConfig(false,4)"),
+        "class" -> Data("hearth.examples.exprsedge.NamedArgsConfig")
+      )
+      testSemiEval(givenLocal) <==> Data.map(
+        "status" -> Data("success"),
+        "value" -> Data("NamedArgsConfig(true,1)"),
+        "class" -> Data("hearth.examples.exprsedge.NamedArgsConfig")
+      )
+    }
+
+    // Without `-Yretain-trees` (which the user guide's snippets cover) Scala 3 keeps no trees of object members.
+    test("refuses a val of an object compiled together whose tree is not retained, saying how to retain it") {
+      testSemiEval(SemiEvalSameModule.answer) <==> Data.map(
+        "status" -> Data("failure"),
+        "errors" -> Data.list(
+          Data(
+            "Cannot semi-evaluate answer: hearth.typed.SemiEvalSameModule is compiled together with the code " +
+              "expanding the macro, so it cannot be loaded at compile time (its right-hand side is used instead " +
+              "when the compiler keeps its tree, e.g. with -Yretain-trees)"
+          )
+        )
+      )
+    }
+
+    test("evaluates the receiver of an inline extension method, also while the enclosing val's type is inferred") {
+      import ExprsScala3Fixtures.semiEvalParts
+      semiEvalParts"abc" <==> Data("abc")
+      semiEvalParts"a${1}b" <==> Data("a|b")
+      Data.list(
+        ExprsScala3Spec
+          .typeCheckErrorsOf("""
+        import hearth.typed.ExprsScala3Fixtures.semiEvalParts
+        val inferred = semiEvalParts"abc"
+      """).map(Data(_))*
+      ) <==> Data.list()
+    }
+  }
+
+  group("methods: Expr.value on Scala 3") {
+
+    test("sees through the proxy val binding the receiver of an inline extension method") {
+      import ExprsScala3Fixtures.valueParts
+      valueParts"abc" <==> Data("abc")
+      valueParts"a${1}b" <==> Data("a|b")
     }
   }
 
@@ -210,6 +263,11 @@ final class ExprsScala3Spec extends MacroSuite {
 }
 
 object ExprsScala3Spec {
+
+  // `typeCheckErrors` called through an inline method types the code as the body of that method, while the type of
+  // a `val` without an ascription in the code is still being inferred.
+  inline def typeCheckErrorsOf(inline code: String): List[String] =
+    scala.compiletime.testing.typeCheckErrors(code).map(_.message)
 
   inline def semiEvalOfArgument(config: examples.exprsedge.NamedArgsConfig): Data =
     ExprsFixtures.testSemiEval(config)

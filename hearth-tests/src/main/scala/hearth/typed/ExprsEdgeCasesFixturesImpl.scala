@@ -215,6 +215,34 @@ trait ExprsEdgeCasesFixturesImpl { this: MacroCommons =>
     Expr(renderSemiEval(result))
   }
 
+  def testSemiEvalDefaultValues[A: Type]: Expr[Data] = {
+    implicit val stringType: Type[String] = StringTypeEE
+    val defaults = CaseClass.parse[A].toOption.toList.flatMap { caseClass =>
+      caseClass.primaryConstructor.parameters.flatten.toList.collect {
+        case (name, param) if param.hasDefault =>
+          name -> (param.defaultValue match {
+            case Some(defaultMethod) =>
+              defaultMethod.fold(
+                onInstance = _ => Expr("<instance is not needed>").as_??,
+                onTypes = _ => Map.empty,
+                onValues = _ => Map.empty
+              ) match {
+                case Right(default) => renderSemiEval(default.value.semiEval)
+                case Left(error)    => Data(error)
+              }
+            case None => Data("<default missing>")
+          })
+      }
+    }
+    Expr(Data.map(defaults*))
+  }
+
+  /** Evaluates `f(a)`, built from the two arguments, as a macro builds an application of a function it was given. */
+  def testSemiEvalApplication(f: Expr[Int => String], a: Expr[Int]): Expr[Data] = {
+    implicit val stringType: Type[String] = StringTypeEE
+    Expr(renderSemiEval(Expr.quote(Expr.splice(f).apply(Expr.splice(a))).semiEval))
+  }
+
   def testSemiEvalWithOverride[A: Type](mode: Expr[String], expr: Expr[A]): Expr[Data] = {
     implicit val stringType: Type[String] = StringTypeEE
     val noOverride: Existential[EvalOverride] = {

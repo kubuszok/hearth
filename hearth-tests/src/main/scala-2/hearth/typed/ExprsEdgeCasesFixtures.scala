@@ -27,6 +27,11 @@ final private class ExprsEdgeCasesFixtures(val c: blackbox.Context)
   def testSemiEvalApplyImpl[F: c.WeakTypeTag](function: c.Expr[F], args: c.Expr[Any]*): c.Expr[Data] =
     testSemiEvalApply[F](function, args)
 
+  def testSemiEvalDefaultValuesImpl[A: c.WeakTypeTag]: c.Expr[Data] = testSemiEvalDefaultValues[A]
+
+  def testSemiEvalApplicationImpl(f: c.Expr[Int => String], a: c.Expr[Int]): c.Expr[Data] =
+    testSemiEvalApplication(f, a)
+
   def testSemiEvalWithOverrideImpl[A: c.WeakTypeTag](mode: c.Expr[String], expr: c.Expr[A]): c.Expr[Data] =
     testSemiEvalWithOverride[A](mode, expr)
 
@@ -95,6 +100,10 @@ object ExprsEdgeCasesFixtures {
   def testSemiEvalOutcome[A](expr: A): Data = macro ExprsEdgeCasesFixtures.testSemiEvalOutcomeImpl[A]
 
   def testSemiEvalApply[F](function: F, args: Any*): Data = macro ExprsEdgeCasesFixtures.testSemiEvalApplyImpl[F]
+
+  def testSemiEvalDefaultValues[A]: Data = macro ExprsEdgeCasesFixtures.testSemiEvalDefaultValuesImpl[A]
+
+  def testSemiEvalApplication(f: Int => String, a: Int): Data = macro ExprsEdgeCasesFixtures.testSemiEvalApplicationImpl
 
   def testSemiEvalWithOverride[A](mode: String, expr: A): Data =
     macro ExprsEdgeCasesFixtures.testSemiEvalWithOverrideImpl[A]
