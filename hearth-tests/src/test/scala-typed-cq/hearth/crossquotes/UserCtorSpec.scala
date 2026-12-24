@@ -12,6 +12,7 @@ abstract class UserCtorBehaviourSpec(form: String)(
     aliasesAndVariance: => Data,
     composed: => Data,
     misused: => Data,
+    bounds: => Data,
     inQuotes: => Data
 ) extends MacroSuite {
 
@@ -75,6 +76,17 @@ abstract class UserCtorBehaviourSpec(form: String)(
       )
     }
 
+    test("with bounded parameters: arguments outside of the bounds are rejected") {
+      bounds <==> Data.map(
+        "apply within the bounds" -> Data("hearth.examples.userctors.ValBox[scala.Int, scala.Option]"),
+        "apply outside of the bounds" -> Data(
+          "Type.Ctor.applyArguments: the type argument 1 of hearth.examples.userctors.ValBox (java.lang.String) is not within its bounds: >: scala.Nothing <: scala.AnyVal"
+        ),
+        "alias: unapply within the bounds" -> Data("scala.Int"),
+        "alias: unapply outside of the bounds" -> Data("<none>")
+      )
+    }
+
     test("as implicit evidences in Type.of, Expr.quote, nested quotes, lambdas, anonymous classes and of[G]") {
       inQuotes <==> Data.map(
         "Type.of" -> Data(
@@ -96,6 +108,7 @@ final class UserCtorSpec
       UserCtorFixtures.testUserCtorsOfAliasesAndVariance,
       UserCtorFixtures.testUserCtorsComposed,
       UserCtorFixtures.testUserCtorsMisused,
+      UserCtorFixtures.testUserCtorsBounds,
       UserCtorFixtures.testUserCtorsInQuotes
     )
 
@@ -105,5 +118,6 @@ final class GeneratedCtorSpec
       GeneratedCtorFixtures.testUserCtorsOfAliasesAndVariance,
       GeneratedCtorFixtures.testUserCtorsComposed,
       GeneratedCtorFixtures.testUserCtorsMisused,
+      GeneratedCtorFixtures.testUserCtorsBounds,
       GeneratedCtorFixtures.testUserCtorsInQuotes
     )
