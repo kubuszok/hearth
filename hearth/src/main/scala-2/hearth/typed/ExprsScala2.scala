@@ -150,11 +150,25 @@ trait ExprsScala2 extends Exprs { this: MacroCommonsScala2 =>
     override def summonImplicitWith[A: Type](
         givens: Seq[??],
         excluded: UntypedMethod*
+    ): Either[SummoningResult[A], ImplicitWithGivens[A]] =
+      summonWithGivens[A](givens.toList, excluded, ExcludedImplicitsHiding.namesToHide(excluded))
+
+    override private[hearth] def summonWithGivensFor[A: Type](
+        givens: List[??],
+        config: SummoningConfig
+    ): Either[SummoningResult[A], ImplicitWithGivens[A]] =
+      summonWithGivens[A](givens, config.ignored, namesToHide(config))
+
+    private def namesToHide(config: SummoningConfig): List[TermName] =
+      if (config.hidingIgnoredInNestedSearches) ExcludedImplicitsHiding.namesToHide(config.ignored) else Nil
+
+    private def summonWithGivens[A: Type](
+        givenList: List[??],
+        excluded: Seq[UntypedMethod],
+        hiddenNames: List[TermName]
     ): Either[SummoningResult[A], ImplicitWithGivens[A]] = {
-      val givenList = givens.toList
       val givenTypes = givenList.toVector.map(offered => UntypedType.fromTyped(using offered.Underlying))
       val excludedSymbols: Set[Symbol] = excluded.map(_.symbol: Symbol).toSet
-      val hiddenNames = ExcludedImplicitsHiding.namesToHide(excluded)
 
       // The values of the givens stay outside of the block hiding the excluded names, so that they cannot refer to
       // the hiding vals.
@@ -240,8 +254,8 @@ trait ExprsScala2 extends Exprs { this: MacroCommonsScala2 =>
     override def summonImplicitIgnoring[A: Type](excluded: UntypedMethod*): SummoningResult[A] =
       summonIgnoring[A]("summonImplicitIgnoring", excluded, ExcludedImplicitsHiding.namesToHide(excluded))
 
-    override def summonImplicitIgnoringOnlyCandidates[A: Type](excluded: UntypedMethod*): SummoningResult[A] =
-      summonIgnoring[A]("summonImplicitIgnoringOnlyCandidates", excluded, hiddenNames = Nil)
+    override private[hearth] def summonFor[A: Type](config: SummoningConfig): SummoningResult[A] =
+      summonIgnoring[A]("summoning[A].ignoring", config.ignored, namesToHide(config))
 
     private def summonIgnoring[A: Type](
         apiName: String,

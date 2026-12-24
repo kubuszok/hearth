@@ -1420,8 +1420,6 @@ trait Types extends TypeConstructors with TypesCrossQuotes with TypesCompat { th
     def summonExpr: SummoningResult[A] = Expr.summonImplicit(using tpe)
     def summonExprIgnoring(excluded: UntypedMethod*): SummoningResult[A] =
       Expr.summonImplicitIgnoring(excluded*)(using tpe)
-    def summonExprIgnoringOnlyCandidates(excluded: UntypedMethod*): SummoningResult[A] =
-      Expr.summonImplicitIgnoringOnlyCandidates(excluded*)(using tpe)
 
     def isPrimitive: Boolean = Type.isPrimitive(using tpe)
     def isArray: Boolean = Type.isArray(using tpe)

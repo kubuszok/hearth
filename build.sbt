@@ -545,9 +545,6 @@ val mimaSettings = Seq(
     // `summonImplicitWith` added to the NESTED trait `Exprs#ExprModule`, implemented ONLY by Hearth's own `Expr` object
     // (in ExprsScala2/ExprsScala3), same reasoning as `annotated` above.
     exclude[ReversedMissingMethodProblem]("hearth.typed.Exprs#ExprModule.summonImplicitWith"),
-    // `summonImplicitIgnoringOnlyCandidates` added to the NESTED trait `Exprs#ExprModule`, implemented ONLY by Hearth's
-    // own `Expr` object (in ExprsScala2/ExprsScala3), same reasoning as `annotated` above.
-    exclude[ReversedMissingMethodProblem]("hearth.typed.Exprs#ExprModule.summonImplicitIgnoringOnlyCandidates"),
     // `annotationConstructorCall` - the platform hook behind `Annotations.parse` - added to the NESTED trait
     // `Exprs#ExprModule`, `private[hearth]` and implemented ONLY by Hearth's own `Expr` object (in
     // ExprsScala2/ExprsScala3), same reasoning as `annotated` above.
@@ -559,7 +556,15 @@ val mimaSettings = Seq(
     // implemented ONLY by Hearth's own `UntypedMethod` object (in UntypedMethodsScala2/UntypedMethodsScala3), same
     // reasoning as `annotated` above.
     exclude[ReversedMissingMethodProblem]("hearth.untyped.UntypedMethods#UntypedMethodModule.implicitMethods"),
-    exclude[ReversedMissingMethodProblem]("hearth.untyped.UntypedMethods#UntypedMethodModule.unsortedMethodsNamed")
+    exclude[ReversedMissingMethodProblem]("hearth.untyped.UntypedMethods#UntypedMethodModule.unsortedMethodsNamed"),
+    // Configured summoning: `summoning` and its platform hooks `summonFor`/`summonWithGivensFor` added to the NESTED
+    // trait `Exprs#ExprModule`, implemented ONLY by Hearth's own `Expr` object (in ExprsScala2/ExprsScala3), same
+    // reasoning as `annotated` above; plus the accessor of the NEW nested `object SummoningConfig` (a Scala-2
+    // trait-nested-module artifact), same reasoning as `Types#TypeModule.Lazy` above.
+    exclude[ReversedMissingMethodProblem]("hearth.typed.Exprs#ExprModule.summoning"),
+    exclude[ReversedMissingMethodProblem]("hearth.typed.Exprs#ExprModule.summonFor"),
+    exclude[ReversedMissingMethodProblem]("hearth.typed.Exprs#ExprModule.summonWithGivensFor"),
+    exclude[ReversedMissingMethodProblem]("hearth.typed.Exprs#ExprModule.SummoningConfig")
   )
 )
 

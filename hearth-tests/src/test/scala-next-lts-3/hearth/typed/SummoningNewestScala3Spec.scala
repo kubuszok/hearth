@@ -10,13 +10,25 @@ final class SummoningNewestScala3Spec extends MacroSuite {
   group("Excluded implicits imported at the expansion site (Scala 3)") {
     import SummoningFixtures.*
 
-    test("Expr.summonImplicitIgnoringOnlyCandidates uses one for a dependency of a candidate, as the compiler does") {
+    test("Expr.summoning uses one for a dependency of a candidate, whether hiding them or not") {
       import DescribeConstantAuto.derived
       val _ = derived[Item]
-      testSummonImplicitIgnoringOnlyCandidates[Describe[Page[Item]], DescribeConstantAuto.type]("derived") <==> Data
-        .map(
-          "found" -> Data(true)
-        )
+      testSummoningIgnoring[Describe[Page[Item]], DescribeConstantAuto.type]("derived", true) <==> Data.map(
+        "found" -> Data(true)
+      )
+      testSummoningIgnoring[Describe[Page[Item]], DescribeConstantAuto.type]("derived", false) <==> Data.map(
+        "found" -> Data(true)
+      )
+    }
+
+    test("Expr.summoning withGivens prefers the ignored implicit over the given, whether hiding them or not") {
+      import DescribeConstantAuto.derived
+      val _ = derived[Item]
+      val expected = Data.map("found" -> Data(true), "usedGivens" -> Data.list())
+      testSummoningWithGivens[Describe[Page[Item]], Describe[Item], DescribeConstantAuto.type]("derived", true) <==>
+        expected
+      testSummoningWithGivens[Describe[Page[Item]], Describe[Item], DescribeConstantAuto.type]("derived", false) <==>
+        expected
     }
 
     test("Expr.summonImplicitIgnoring still uses one for a dependency of a candidate") {

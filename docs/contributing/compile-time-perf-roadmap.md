@@ -409,7 +409,8 @@ that needs this owns the risk.
 
 **Checked on kebs itself** (a scratch copy of its 0.4.8-snapshot branch, not committed): its `methodsNamed`/`implicitsOf`/
 `searchIgnoring` (K1), `expansionOwner`/`isExpandedInside` (K5), `placeholderKeys`/`madeBy` (K6) and its type-name
-cache (K8) replaced with `UntypedType.unsortedMethodsNamed`/`implicitMethods`, `Expr.summonImplicitIgnoringOnlyCandidates`,
+cache (K8) replaced with `UntypedType.unsortedMethodsNamed`/`implicitMethods`, `Expr.summonImplicitIgnoringOnlyCandidates` (since replaced by
+`Expr.summoning[A].ignoring(...).hidingIgnoredInNestedSearches(false)`),
 `Environment.currentExpansionOwner`/`isExpandedInside`, `Expr.collectCalls` and `Type.plainPrint`. All its JVM suites
 pass on 3.9.0 and 2.13.18, and compiling its circe and jsoniter test suites costs the same: compiler-thread CPU time,
 the two variants compiled alternately in one JVM, minimum of 3 rounds after a warm-up - circe 13.0 s vs 13.0 s (3.9) and

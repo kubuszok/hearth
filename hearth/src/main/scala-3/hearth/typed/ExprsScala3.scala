@@ -171,9 +171,9 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
 
     override def summonImplicitIgnoring[A: Type](excluded: UntypedMethod*): SummoningResult[A] =
       parseImplicitSearchResult(searchIgnoring("summonImplicitIgnoring", TypeRepr.of[A], excluded))
-    // The compiler's ignoring search already excludes them only as the candidate.
-    override def summonImplicitIgnoringOnlyCandidates[A: Type](excluded: UntypedMethod*): SummoningResult[A] =
-      parseImplicitSearchResult(searchIgnoring("summonImplicitIgnoringOnlyCandidates", TypeRepr.of[A], excluded))
+    // A macro cannot change the scope of the nested searches, so there is nothing to hide them from.
+    override private[hearth] def summonFor[A: Type](config: SummoningConfig): SummoningResult[A] =
+      parseImplicitSearchResult(searchIgnoring("summoning[A].ignoring", TypeRepr.of[A], config.ignored))
 
     private def searchIgnoring(
         apiName: String,
@@ -213,8 +213,19 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
     override def summonImplicitWith[A: Type](
         givens: Seq[??],
         excluded: UntypedMethod*
+    ): Either[SummoningResult[A], ImplicitWithGivens[A]] =
+      summonWithGivens[A](givens.toList, excluded)
+
+    override private[hearth] def summonWithGivensFor[A: Type](
+        givens: List[??],
+        config: SummoningConfig
+    ): Either[SummoningResult[A], ImplicitWithGivens[A]] =
+      summonWithGivens[A](givens, config.ignored)
+
+    private def summonWithGivens[A: Type](
+        givenList: List[??],
+        excluded: Seq[UntypedMethod]
     ): Either[SummoningResult[A], ImplicitWithGivens[A]] = {
-      val givenList = givens.toList
       val givenReprs = givenList.map(offered => UntypedType.fromTyped(using offered.Underlying))
       val givenShapes = givenReprs.map(_.dealias).map {
         case AppliedType(typeConstructor, List(argument)) => Some(typeConstructor -> argument)

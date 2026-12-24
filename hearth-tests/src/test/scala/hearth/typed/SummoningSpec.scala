@@ -122,4 +122,78 @@ final class SummoningSpec extends MacroSuite {
       )
     }
   }
+
+  group("Expr.summoning") {
+    import SummoningFixtures.*
+
+    test("resolves a found instance with every terminal") {
+      testSummoning[Encoder[List[Int]]] <==> Data.map(
+        "resolve.isDefined" -> Data(true),
+        "resolve.reason.isDefined" -> Data(false),
+        "resolveAsOption.isDefined" -> Data(true),
+        "resolveAsEither.isRight" -> Data(true)
+      )
+    }
+
+    test("resolves a missing instance with every terminal, with the reason") {
+      testSummoning[Encoder[Item]] <==> Data.map(
+        "resolve.isDefined" -> Data(false),
+        "resolve.reason.isDefined" -> Data(true),
+        "resolveAsOption.isDefined" -> Data(false),
+        "resolveAsEither.isRight" -> Data(false)
+      )
+    }
+
+    test("the found instance can be used in the generated code") {
+      summoningResolved[Encoder[List[Int]]].encode(List(1, 2)) <==> "[int:1,int:2]"
+    }
+
+    test("withGivens collects the givens and reports the ones the found instance uses") {
+      testSummoningWithGivensTerminals[Encoder[Pair[Item, Unrelated]], Encoder[Item], Encoder[Unrelated]] <==> Data.map(
+        "givens" -> Data.list(Data(itemEncoderType), Data(unrelatedEncoderType)),
+        "resolveAsOption.usedGivens" -> Data.list(Data(itemEncoderType), Data(unrelatedEncoderType)),
+        "resolveAsEither.isRight" -> Data(true)
+      )
+      testSummoningWithGivensTerminals[Encoder[Page[Item]], Encoder[Item], Encoder[Unrelated]] <==> Data.map(
+        "givens" -> Data.list(Data(itemEncoderType), Data(unrelatedEncoderType)),
+        "resolveAsOption.usedGivens" -> Data.list(Data(itemEncoderType)),
+        "resolveAsEither.isRight" -> Data(true)
+      )
+    }
+
+    test("withGivens fails with every terminal when the givens do not help") {
+      testSummoningWithGivensTerminals[Encoder[Page[Unrelated]], Encoder[Item], Decoder[Item]] <==> Data.map(
+        "givens" -> Data.list(
+          Data(itemEncoderType),
+          Data("hearth.examples.summoning.Decoder[hearth.examples.summoning.Item]")
+        ),
+        "resolveAsOption.usedGivens" -> Data("<none>"),
+        "resolveAsEither.isRight" -> Data(false)
+      )
+    }
+
+    test("steps and SummoningConfig.withX combine the settings") {
+      testSummoningConfig[Page.type]("encoder", "decoder") <==> Data.map(
+        "default" -> Data("SummoningConfig(ignored = [], hidingIgnoredInNestedSearches = true)"),
+        "withIgnored replaces" -> Data("SummoningConfig(ignored = [decoder], hidingIgnoredInNestedSearches = true)"),
+        "withHidingIgnoredInNestedSearches" -> Data(
+          "SummoningConfig(ignored = [encoder], hidingIgnoredInNestedSearches = false)"
+        ),
+        "equal settings are equal" -> Data(true),
+        "equal settings have equal hash codes" -> Data(true),
+        "different settings are not equal" -> Data(false),
+        "ignoring adds" -> Data("SummoningConfig(ignored = [encoder, decoder], hidingIgnoredInNestedSearches = true)"),
+        "using adds the ignored and replaces the rest" -> Data(
+          "SummoningConfig(ignored = [encoder, decoder], hidingIgnoredInNestedSearches = false)"
+        ),
+        "a later step refines the config" -> Data(
+          "SummoningConfig(ignored = [encoder, decoder], hidingIgnoredInNestedSearches = true)"
+        ),
+        "withGivens keeps the config" -> Data(true),
+        "steps after withGivens" -> Data(
+          "SummoningConfig(ignored = [encoder, decoder], hidingIgnoredInNestedSearches = false)"
+        )
+      )
+    }
+  }
 }

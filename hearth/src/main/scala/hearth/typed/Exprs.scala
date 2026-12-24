@@ -179,25 +179,6 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
       */
     def summonImplicitIgnoring[A: Type](excluded: UntypedMethod*): SummoningResult[A]
 
-    /** Like [[summonImplicitIgnoring]], but excludes the given implicits only as the candidate for `A` itself - the
-      * semantics of the compilers' own ignoring search: the searches for the implicit parameters of a candidate can
-      * still use them, also when they are imported or defined locally at the expansion site.
-      *
-      * The difference is on Scala 2 only, where [[summonImplicitIgnoring]] hides such implicits from those searches
-      * too. Use this one when your macro takes part in the nested searches on purpose - e.g. an imported
-      * auto-derivation that only records what a user's generic instance (`implicit def enc[A](implicit a: Encoder[A]):
-      * Encoder[Box[A]]`) needs, so that the user's instance is still found and used.
-      *
-      * Needs Scala 2.13.17+ / 3.7.0+ where the macro expands, as [[summonImplicitIgnoring]] does.
-      *
-      * @since 0.4.8
-      *
-      * @param excluded
-      *   implicit definitions (as [[UntypedMethod]]s) not to use as the candidate for `A`
-      * @return
-      *   a [[SummoningResult]] as in [[summonImplicit]]
-      */
-    def summonImplicitIgnoringOnlyCandidates[A: Type](excluded: UntypedMethod*): SummoningResult[A]
     def summonImplicitByType(tpe: UntypedType): Option[UntypedExpr]
 
     /** Summons an implicit / given of type `A` as if implicit values of the types `givens` were defined locally - e.g.
@@ -253,6 +234,204 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
     def summonImplicitWith[A: Type](
         givens: Seq[??],
         excluded: UntypedMethod*
+    ): Either[SummoningResult[A], ImplicitWithGivens[A]]
+
+    /** Starts a configured implicit search for `A`: the steps of the returned builder say how to search, and one of its
+      * terminals (`resolve`, `resolveAsOption`, `resolveAsEither`) runs the search and chooses the shape of the result.
+      *
+      * {{{
+      * // the same as Expr.summonImplicit[A].toOption
+      * Expr.summoning[A].resolveAsOption
+      * // ignoring the library's own auto-derivation, also in the searches for a candidate's implicit parameters
+      * Expr.summoning[A].ignoring(autoDerivation*).resolve
+      * // the compilers' own semantics: ignored only as the candidate for A itself
+      * Expr.summoning[A].ignoring(autoDerivation*).hidingIgnoredInNestedSearches(false).resolveAsOption
+      * // as if an Encoder[Item] was defined locally, see summonImplicitWith
+      * Expr.summoning[Encoder[Page[Item]]].ignoring(autoDerivation*).withGivens(Type.of[Encoder[Item]].as_??).resolve
+      * // one configuration reused for every summon of a derivation
+      * val config = Expr.SummoningConfig.default.withIgnored(autoDerivation*)
+      * Expr.summoning[F].using(config).resolveAsOption
+      * }}}
+      *
+      * Nothing is searched until a terminal is called, so a builder whose terminal was forgotten does nothing - and the
+      * compilers do not warn about it by default. `-Wnonunit-statement` and `-Wvalue-discard` together report such a
+      * discarded builder (on Scala 2 the former is enough, on Scala 3 each catches cases the other misses).
+      *
+      * For a type known only as an [[UntypedType]], take its `as_??` and summon its `Underlying`:
+      * `import tpe.as_??.Underlying as T; Expr.summoning[T].resolveAsOption.map(_.asUntyped)`.
+      *
+      * [[summonImplicit]], [[summonImplicitIgnoring]] and [[summonImplicitWith]] are the simple forms of the same
+      * searches.
+      *
+      * @since 0.4.8
+      *
+      * @tparam A
+      *   the type of the implicit / given to summon
+      * @return
+      *   a builder searching `A` with the settings of [[SummoningConfig.default]]
+      */
+    final def summoning[A: Type]: Summoning[A] = new Summoning[A](Type[A], SummoningConfig.default)
+
+    /** Settings of a configured implicit search ([[summoning]]) that do not depend on the searched type, so that one
+      * value can be reused by every search of a derivation: pass it to [[Summoning.using]].
+      *
+      * @since 0.4.8
+      */
+    final class SummoningConfig private (
+        val ignored: List[UntypedMethod],
+        val hidingIgnoredInNestedSearches: Boolean
+    ) {
+
+      /** Replaces the implicit definitions not to use (see [[Summoning.ignoring]]) with `methods`. */
+      def withIgnored(methods: UntypedMethod*): SummoningConfig =
+        new SummoningConfig(methods.toList, hidingIgnoredInNestedSearches)
+
+      /** Whether the ignored implicits are also hidden from the searches for a candidate's implicit parameters (see
+        * [[Summoning.hidingIgnoredInNestedSearches]]).
+        */
+      def withHidingIgnoredInNestedSearches(hiding: Boolean): SummoningConfig =
+        new SummoningConfig(ignored, hiding)
+
+      // A projection, because a type test on a class nested in the cake cannot check its outer reference on Scala 2.
+      override def equals(other: Any): Boolean = other match {
+        case that: Exprs#ExprModule#SummoningConfig =>
+          ignored == that.ignored && hidingIgnoredInNestedSearches == that.hidingIgnoredInNestedSearches
+        case _ => false
+      }
+      override def hashCode: Int = (ignored, hidingIgnoredInNestedSearches).##
+      override def toString: String =
+        s"SummoningConfig(ignored = ${ignored.map(_.name).mkString("[", ", ", "]")}, hidingIgnoredInNestedSearches = $hidingIgnoredInNestedSearches)"
+    }
+    object SummoningConfig {
+
+      /** Ignores nothing, and would hide the ignored implicits from the nested searches (as [[summonImplicitIgnoring]]
+        * does).
+        */
+      val default: SummoningConfig = new SummoningConfig(Nil, hidingIgnoredInNestedSearches = true)
+    }
+
+    /** A configured implicit search for `A`, started by [[summoning]]. Immutable: every step returns a new builder, so
+      * one can be shared, and nothing is searched until a terminal is called.
+      *
+      * @since 0.4.8
+      */
+    final class Summoning[A] private[hearth] (tpe: Type[A], val config: SummoningConfig) {
+
+      /** Adds implicit definitions not to use as the candidate for `A` - e.g. so that a macro does not summon the very
+        * instance it is currently deriving. Take them from the untyped listing (`UntypedType.implicitMethods`,
+        * `UntypedType.unsortedMethodsNamed`), which is cheaper than the typed one.
+        *
+        * Needs Scala 2.13.17+ / 3.7.0+ where the macro expands (as [[summonImplicitIgnoring]] does) when it is not
+        * empty.
+        */
+      def ignoring(methods: UntypedMethod*): Summoning[A] = {
+        val ignored = config.ignored ++ methods
+        new Summoning[A](tpe, config.withIgnored(ignored*))
+      }
+
+      /** Whether an ignored implicit that is imported or defined locally at the expansion site is also hidden from the
+        * searches for the implicit parameters of a candidate (`Encoder[Item]` needed by `Page.enc[A](implicit a:
+        * Encoder[A]): Encoder[Page[A]]`):
+        *   - `true` (the default, what [[summonImplicitIgnoring]] does): on Scala 2 such an implicit is hidden from
+        *     those searches as well, so a self-excluding auto-derivation imported by the user is not expanded again for
+        *     a dependency
+        *   - `false`: the compilers' own semantics - ignored only as the candidate for `A`, so the nested searches can
+        *     use it. For a macro that takes part in those searches on purpose, e.g. an imported auto-derivation that
+        *     only records what a user's generic instance needs
+        *
+        * On Scala 3 both give the compiler's semantics: a macro cannot change the scope of the nested searches.
+        */
+      def hidingIgnoredInNestedSearches(hiding: Boolean): Summoning[A] =
+        new Summoning[A](tpe, config.withHidingIgnoredInNestedSearches(hiding))
+
+      /** Takes the settings from a reusable `config`: its ignored implicits are added to the ones of the earlier steps,
+        * and its other settings replace theirs.
+        */
+      def using(config: SummoningConfig): Summoning[A] = {
+        val ignored = this.config.ignored ++ config.ignored
+        new Summoning[A](tpe, config.withIgnored(ignored*))
+      }
+
+      /** Searches `A` as if implicit values of the types `givens` were defined locally - see [[summonImplicitWith]] for
+        * how the result is used and for the platform differences.
+        */
+      def withGivens(givens: Existential[Type]*): SummoningWithGivens[A] =
+        new SummoningWithGivens[A](tpe, givens.toList, config)
+
+      /** Runs the search: a [[SummoningResult]] carrying the found `Expr[A]` or the reason none was produced. */
+      def resolve: SummoningResult[A] =
+        if (config.ignored.isEmpty) summonImplicit[A](using tpe) else summonFor[A](config)(using tpe)
+
+      /** Runs the search: the found `Expr[A]`, if any. */
+      def resolveAsOption: Option[Expr[A]] = resolve.toOption
+
+      /** Runs the search: the found `Expr[A]`, or a message saying why none was found (as
+        * [[SummoningResult.toEither]]).
+        */
+      def resolveAsEither: Either[String, Expr[A]] = resolve.toEither
+
+      override def toString: String = s"Expr.summoning[${tpe.plainPrint}] with $config"
+    }
+
+    /** A configured implicit search for `A` with extra givens, started by [[Summoning.withGivens]]. Immutable, like
+      * [[Summoning]].
+      *
+      * @since 0.4.8
+      */
+    final class SummoningWithGivens[A] private[hearth] (
+        tpe: Type[A],
+        val givens: List[??],
+        val config: SummoningConfig
+    ) {
+
+      /** As [[Summoning.ignoring]]. */
+      def ignoring(methods: UntypedMethod*): SummoningWithGivens[A] = {
+        val ignored = config.ignored ++ methods
+        new SummoningWithGivens[A](tpe, givens, config.withIgnored(ignored*))
+      }
+
+      /** As [[Summoning.hidingIgnoredInNestedSearches]]. On Scala 2 the instance built from the result hides them as
+        * well.
+        */
+      def hidingIgnoredInNestedSearches(hiding: Boolean): SummoningWithGivens[A] =
+        new SummoningWithGivens[A](tpe, givens, config.withHidingIgnoredInNestedSearches(hiding))
+
+      /** As [[Summoning.using]]. */
+      def using(config: SummoningConfig): SummoningWithGivens[A] = {
+        val ignored = this.config.ignored ++ config.ignored
+        new SummoningWithGivens[A](tpe, givens, config.withIgnored(ignored*))
+      }
+
+      /** Adds more givens, after the earlier ones (their indices in [[ImplicitWithGivens.usedGivens]] do not change).
+        */
+      def withGivens(moreGivens: Existential[Type]*): SummoningWithGivens[A] =
+        new SummoningWithGivens[A](tpe, givens ++ moreGivens, config)
+
+      /** Runs the search: the found instance (with the givens it uses), or the failure as [[summonImplicit]] reports it
+        * (never [[SummoningResult.Found]]).
+        */
+      def resolve: Either[SummoningResult[A], ImplicitWithGivens[A]] = summonWithGivensFor[A](givens, config)(using tpe)
+
+      /** Runs the search: the found instance (with the givens it uses), if any. */
+      def resolveAsOption: Option[ImplicitWithGivens[A]] = resolve.toOption
+
+      /** Runs the search: the found instance (with the givens it uses), or a message saying why none was found (as
+        * [[SummoningResult.toEither]]).
+        */
+      def resolveAsEither: Either[String, ImplicitWithGivens[A]] =
+        resolve.left.map(failure => failure.toEither.swap.getOrElse(failure.toString))
+
+      override def toString: String =
+        s"Expr.summoning[${tpe.plainPrint}].withGivens(${givens.map(_.plainPrint).mkString(", ")}) with $config"
+    }
+
+    /** Platform hook of [[Summoning.resolve]] for a non-empty [[SummoningConfig.ignored]]. */
+    private[hearth] def summonFor[A: Type](config: SummoningConfig): SummoningResult[A]
+
+    /** Platform hook of [[SummoningWithGivens.resolve]]. */
+    private[hearth] def summonWithGivensFor[A: Type](
+        givens: List[??],
+        config: SummoningConfig
     ): Either[SummoningResult[A], ImplicitWithGivens[A]]
 
     def upcast[A: Type, B: Type](expr: Expr[A]): Expr[B]

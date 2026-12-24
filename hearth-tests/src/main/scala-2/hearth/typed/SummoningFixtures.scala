@@ -32,9 +32,41 @@ final private class SummoningFixtures(val c: blackbox.Context) extends MacroComm
       excludedName: c.Expr[String]
   ): c.Expr[Data] = testSummonImplicitIgnoring[A, Companion](excludedName)
 
-  def testSummonImplicitIgnoringOnlyCandidatesImpl[A: c.WeakTypeTag, Companion: c.WeakTypeTag](
+  def testSummoningImpl[A: c.WeakTypeTag]: c.Expr[Data] = testSummoning[A]
+
+  def summoningResolvedImpl[A: c.WeakTypeTag]: c.Expr[A] = summoningResolved[A]
+
+  def testSummoningIgnoringImpl[A: c.WeakTypeTag, Companion: c.WeakTypeTag](
+      excludedName: c.Expr[String],
+      hiding: c.Expr[Boolean]
+  ): c.Expr[Data] = testSummoningIgnoring[A, Companion](excludedName, hiding)
+
+  def testSummoningUsingImpl[A: c.WeakTypeTag, Companion: c.WeakTypeTag](
+      excludedName: c.Expr[String],
+      hiding: c.Expr[Boolean]
+  ): c.Expr[Data] = testSummoningUsing[A, Companion](excludedName, hiding)
+
+  def testSummoningConfigReusedImpl[A: c.WeakTypeTag, B: c.WeakTypeTag, Companion: c.WeakTypeTag](
       excludedName: c.Expr[String]
-  ): c.Expr[Data] = testSummonImplicitIgnoringOnlyCandidates[A, Companion](excludedName)
+  ): c.Expr[Data] = testSummoningConfigReused[A, B, Companion](excludedName)
+
+  def testSummoningWithGivensImpl[A: c.WeakTypeTag, G1: c.WeakTypeTag, Companion: c.WeakTypeTag](
+      excludedName: c.Expr[String],
+      hiding: c.Expr[Boolean]
+  ): c.Expr[Data] = testSummoningWithGivens[A, G1, Companion](excludedName, hiding)
+
+  def testSummoningWithGivensTerminalsImpl[A: c.WeakTypeTag, G1: c.WeakTypeTag, G2: c.WeakTypeTag]: c.Expr[Data] =
+    testSummoningWithGivensTerminals[A, G1, G2]
+
+  def summoningWithGivenImpl[A: c.WeakTypeTag, G: c.WeakTypeTag, Companion: c.WeakTypeTag](
+      excludedName: c.Expr[String],
+      hiding: c.Expr[Boolean]
+  )(value: c.Expr[G]): c.Expr[A] = summoningWithGiven[A, G, Companion](excludedName, hiding, value)
+
+  def testSummoningConfigImpl[Companion: c.WeakTypeTag](
+      firstName: c.Expr[String],
+      secondName: c.Expr[String]
+  ): c.Expr[Data] = testSummoningConfig[Companion](firstName, secondName)
 
   def summonWithGivenExcludingImpl[A: c.WeakTypeTag, G: c.WeakTypeTag, Companion: c.WeakTypeTag](
       excludedName: c.Expr[String]
@@ -78,8 +110,31 @@ object SummoningFixtures {
 
   def testSummonImplicitIgnoring[A, Companion](excludedName: String): Data =
     macro SummoningFixtures.testSummonImplicitIgnoringImpl[A, Companion]
-  def testSummonImplicitIgnoringOnlyCandidates[A, Companion](excludedName: String): Data =
-    macro SummoningFixtures.testSummonImplicitIgnoringOnlyCandidatesImpl[A, Companion]
+
+  def testSummoning[A]: Data = macro SummoningFixtures.testSummoningImpl[A]
+
+  def summoningResolved[A]: A = macro SummoningFixtures.summoningResolvedImpl[A]
+
+  def testSummoningIgnoring[A, Companion](excludedName: String, hiding: Boolean): Data =
+    macro SummoningFixtures.testSummoningIgnoringImpl[A, Companion]
+
+  def testSummoningUsing[A, Companion](excludedName: String, hiding: Boolean): Data =
+    macro SummoningFixtures.testSummoningUsingImpl[A, Companion]
+
+  def testSummoningConfigReused[A, B, Companion](excludedName: String): Data =
+    macro SummoningFixtures.testSummoningConfigReusedImpl[A, B, Companion]
+
+  def testSummoningWithGivens[A, G1, Companion](excludedName: String, hiding: Boolean): Data =
+    macro SummoningFixtures.testSummoningWithGivensImpl[A, G1, Companion]
+
+  def testSummoningWithGivensTerminals[A, G1, G2]: Data =
+    macro SummoningFixtures.testSummoningWithGivensTerminalsImpl[A, G1, G2]
+
+  def summoningWithGiven[A, G, Companion](excludedName: String, hiding: Boolean)(value: G): A =
+    macro SummoningFixtures.summoningWithGivenImpl[A, G, Companion]
+
+  def testSummoningConfig[Companion](firstName: String, secondName: String): Data =
+    macro SummoningFixtures.testSummoningConfigImpl[Companion]
 
   def summonWithGivenExcluding[A, G, Companion](excludedName: String)(value: G): A =
     macro SummoningFixtures.summonWithGivenExcludingImpl[A, G, Companion]

@@ -1294,7 +1294,10 @@ might be necessary).
 |--------------------------------------------------------------------------------------|----------------------------------------------------------------------------------|-------------------------------------|-----------------------------------------------------------------|
 | `Expr.summonImplicit[Ordering[String]]`                                              | `Type[Ordering[String]].summonExpr`                                              | `SummoningResult[Ordering[String]]` | summon implicit value as expression, on failure give reason why |
 | `Expr.summonImplicitIgnoring[Ordering[String]](untypedMethod1, untypedMethod2, ...)` | `Type[Ordering[String]].summonExprIgnoring(untypedMethod1, untypedMethod2, ...)` | `SummoningResult[Ordering[String]]` | same as above, but ignores the symbols of provided methods      |
-| `Expr.summonImplicitIgnoringOnlyCandidates[Ordering[String]](untypedMethod1, ...)` | `Type[Ordering[String]].summonExprIgnoringOnlyCandidates(untypedMethod1, ...)` | `SummoningResult[Ordering[String]]` | ignores them only as the candidate for the searched type (since 0.4.8) |
+
+These are the simple forms. A search with settings - implicits to ignore, how to ignore them, extra givens, settings
+shared by every search of a derivation - is built with `Expr.summoning[A]` (since 0.4.8), described
+[below](#configured-summoning).
 
 On Scala 2 a diverging implicit search is reported as `SummoningResult.NotFound`, not as
 `SummoningResult.Diverging`: the compiler's silent implicit search returns the same empty result for "not found" and
@@ -1333,12 +1336,12 @@ searching `Encoder[Page[Item]]` does not stop `Page.enc[A](implicit a: Encoder[A
    `Implicits.search`). A self-excluding auto-derivation imported by the user can then be expanded again for a
    dependency (in the cases we tested that nesting ended, as the nested expansion's own search failed)
 
-`summonImplicitIgnoringOnlyCandidates`/`summonExprIgnoringOnlyCandidates` (since 0.4.8) keep the compilers' own
-semantics on both versions: the excluded implicits are not used as the candidate for the searched type, but the searches
-for a candidate's implicit parameters can use them, also when they are imported at the expansion site (on Scala 2
-`summonImplicitIgnoring` hides those). Use it when your macro takes part in those nested searches on purpose - e.g. an
-imported auto-derivation that only records what a user's generic instance needs, so that the user's instance is still
-found and used.
+`Expr.summoning[A].ignoring(...).hidingIgnoredInNestedSearches(false)` (since 0.4.8, see
+[below](#configured-summoning)) keeps the compilers' own semantics on both versions: the ignored implicits are not used
+as the candidate for the searched type, but the searches for a candidate's implicit parameters can use them, also when
+they are imported at the expansion site (on Scala 2 `summonImplicitIgnoring` hides those). Use it when your macro takes
+part in those nested searches on purpose - e.g. an imported auto-derivation that only records what a user's generic
+instance needs, so that the user's instance is still found and used.
 
 **An implicit that only the macro uses is unused to `-Wunused`**: when a macro summons an implicit only to decide
 something - e.g. a marker allowing it to derive a type - and the found expression is not in the generated code,
@@ -1426,6 +1429,77 @@ Use it after `summonImplicit` found nothing. Platform differences:
    imported auto-derivation, even instead of a given (see the exclusion caveat above)
  - an instance that needs none of the givens is found with empty `usedGivens` (on Scala 3 only when its type does not
    mention the types of the givens)
+
+#### Configured summoning
+
+`Expr.summoning[A]` (since 0.4.8) is the way to configure an implicit search. Its steps say how to search, and one of
+its terminals runs the search and chooses the shape of the result:
+
+| Step / terminal                               | Meaning                                                                                                   |
+|-----------------------------------------------|-----------------------------------------------------------------------------------------------------------|
+| `.ignoring(untypedMethods*)`                  | do not use these implicits as the candidate for `A` (adds to the ones of the earlier steps)               |
+| `.hidingIgnoredInNestedSearches(hiding)`      | `true` (default): as `summonImplicitIgnoring`; `false`: the compilers' own semantics (differs on Scala 2) |
+| `.using(config)`                              | takes the settings of a reusable `Expr.SummoningConfig`                                                   |
+| `.withGivens(types*)`                         | search as if values of these types were defined locally, as `summonImplicitWith` does                     |
+| `.resolve`                                    | `SummoningResult[A]` (after `withGivens`: `Either[SummoningResult[A], ImplicitWithGivens[A]]`)            |
+| `.resolveAsOption`                            | `Option[Expr[A]]` (after `withGivens`: `Option[ImplicitWithGivens[A]]`)                                   |
+| `.resolveAsEither`                            | `Either[String, Expr[A]]` (after `withGivens`: `Either[String, ImplicitWithGivens[A]]`)                   |
+
+```scala
+// the same as Expr.summonImplicit[A].toOption
+Expr.summoning[A].resolveAsOption
+
+// the same as Expr.summonImplicitIgnoring[A](ignored*)
+Expr.summoning[A].ignoring(ignored*).resolve
+
+// ignored only as the candidate for A itself, as the compilers do it
+Expr.summoning[A].ignoring(ignored*).hidingIgnoredInNestedSearches(false).resolveAsOption
+
+// the same as Expr.summonImplicitWith[A](List(Type.of[Encoder[Item]].as_??), ignored*)
+Expr.summoning[A].ignoring(ignored*).withGivens(Type.of[Encoder[Item]].as_??).resolve
+```
+
+`summonImplicit`, `summonImplicitIgnoring` and `summonImplicitWith` (and `Type[A].summonExpr*`) stay as the simple
+forms of the same searches. New settings of an implicit search are added only as steps of `Expr.summoning`.
+
+The builder is typed by `A`, so it cannot be reused for another type. Settings shared by every search of a derivation
+(e.g. the library's own auto-derivation to ignore) go to an `Expr.SummoningConfig`, built once and passed to each search
+with `.using(config)`:
+
+```scala
+// computed once per expansion
+lazy val summoningConfig: Expr.SummoningConfig =
+  Expr.SummoningConfig.default
+    .withIgnored(UntypedType.fromTyped[MyAutoDerivation.type].implicitMethods*)
+    .withHidingIgnoredInNestedSearches(false)
+
+def summonField[F: Type]: Option[Expr[MyTypeClass[F]]] =
+  Expr.summoning[MyTypeClass[F]].using(summoningConfig).resolveAsOption
+```
+
+`SummoningConfig.default` ignores nothing and hides the ignored implicits from the nested searches. Its `withX` methods
+replace one setting (`withIgnored` replaces the list), while `.using(config)` adds the config's ignored implicits to the
+ones of the earlier steps and takes its other settings. Steps after `.using(config)` refine it, and `.config` gives
+the settings a builder has collected. Configs compare by their settings.
+
+Builders and configs are immutable values: each step returns a new one, and nothing is searched until a terminal is
+called. A builder can be shared (e.g. across `MIO.parTraverse`), and in an `MIO` the search is `MIO(builder.resolve)`.
+
+For a type known only as an `UntypedType`, summon the `Underlying` of its `as_??`:
+
+```scala
+import untypedType.as_??.Underlying as T
+Expr.summoning[T].resolveAsOption.map(_.asUntyped)
+```
+
+!!! warning "A forgotten terminal is silent by default"
+
+    `Expr.summoning[A].ignoring(ignored*)` without `.resolve` (or another terminal) searches nothing, and with the default
+    compiler flags nothing reports it - e.g. when the step is the last statement of a method returning `Unit`, or
+    inside an `if` without `else`. Enable both `-Wnonunit-statement` and `-Wvalue-discard` in your macro module (with
+    `-Werror`, or `-Wconf` turning them into errors): on Scala 2 `-Wnonunit-statement` reports every such case, on
+    Scala 3 each flag catches cases the other misses. The same flags also report a dropped step on a config
+    (`config.withIgnored(...)` whose result is unused).
 
 **`Expr` operations**:
 
