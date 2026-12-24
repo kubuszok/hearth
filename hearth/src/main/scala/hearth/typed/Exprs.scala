@@ -301,7 +301,16 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
       *
       * Supported without overrides: primitives, `String`, `BigInt`/`BigDecimal`, `Data`, case classes (evaluated
       * field-by-field), enums / sealed traits (dispatched to the matching child at runtime), and singletons / case
-      * objects.
+      * objects; constructor and method calls on values evaluable this way, string interpolation, lambdas, `if` and
+      * `match` (with literal, type, stable-identifier and alternative patterns and guards, not extractor patterns).
+      *
+      * Definitions compiled together with the expansion cannot be loaded by reflection; a `val`, `lazy val` or `given`
+      * of an object (or a default argument) is evaluated through its right-hand side when the compiler has its tree: on
+      * Scala 3 with `-Yretain-trees`, on Scala 2 when its file was type-checked earlier in the same run. A local `val`,
+      * `lazy val`, `implicit val` or `given` defined outside of `expr` is followed to its right-hand side.
+      *
+      * Never throws: a failure of the compiler while the tree is inspected is reported as a `Left`. A function in the
+      * result evaluates its body when applied, and throws an exception listing the reasons if it cannot.
       *
       * `overrides` is a dispatch function keyed by the erased [[UntypedType]] of a (sub)value; it supplies custom
       * macro-time evaluation for nested types and is checked BEFORE the built-in reflection path. Each entry is an

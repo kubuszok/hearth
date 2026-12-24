@@ -298,6 +298,16 @@ final private class ExprsScala3Fixtures(q: Quotes) extends MacroCommonsScala3(us
     }
     withQuotes{'{ Data(${ passQuotes{result} }) }}
   }
+
+  def semiEvalParts(sc: Expr[StringContext]): Expr[Data] =
+    Expr(sc.semiEval match {
+      case Right(context) => Data(context.parts.mkString("|"))
+      case Left(errors)   => Environment.reportErrorAndAbort(errors.toList.mkString(", "))
+    })
+
+  // `Expr.unapply` of Hearth, which uses its `ExprCodec`, not the `value` extension of `scala.quoted.Quotes`.
+  def valueParts(sc: Expr[StringContext]): Expr[Data] =
+    Expr(Data(Expr.unapply(sc).fold("<none>")(_.parts.mkString("|"))))
 }
 // format: on
 
@@ -354,4 +364,14 @@ object ExprsScala3Fixtures {
   inline def testValDefBuilderOfDef1ScopeIssue: Data = ${ testValDefBuilderOfDef1ScopeIssueImpl }
   private def testValDefBuilderOfDef1ScopeIssueImpl(using q: Quotes): Expr[Data] =
     new ExprsScala3Fixtures(q).testValDefBuilderOfDef1ScopeIssue
+
+  // The receiver of an inline extension method reaches the macro as a reference to the proxy val binding it.
+  extension (sc: StringContext) {
+    inline def semiEvalParts(@scala.annotation.unused args: Any*): Data = ${ semiEvalPartsImpl('sc) }
+    inline def valueParts(@scala.annotation.unused args: Any*): Data = ${ valuePartsImpl('sc) }
+  }
+  private def semiEvalPartsImpl(sc: Expr[StringContext])(using q: Quotes): Expr[Data] =
+    new ExprsScala3Fixtures(q).semiEvalParts(sc)
+  private def valuePartsImpl(sc: Expr[StringContext])(using q: Quotes): Expr[Data] =
+    new ExprsScala3Fixtures(q).valueParts(sc)
 }

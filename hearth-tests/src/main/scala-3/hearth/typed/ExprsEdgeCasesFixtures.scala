@@ -104,6 +104,16 @@ object ExprsEdgeCasesFixtures {
   private def testSemiEvalApplyImpl[F: Type](function: Expr[F], args: Expr[Seq[Any]])(using q: Quotes): Expr[Data] =
     new ExprsEdgeCasesFixtures(q).testSemiEvalApply[F](function, args)
 
+  inline def testSemiEvalDefaultValues[A]: Data = ${ testSemiEvalDefaultValuesImpl[A] }
+  private def testSemiEvalDefaultValuesImpl[A: Type](using q: Quotes): Expr[Data] =
+    new ExprsEdgeCasesFixtures(q).testSemiEvalDefaultValues[A]
+
+  inline def testSemiEvalApplication(inline f: Int => String, inline a: Int): Data = ${
+    testSemiEvalApplicationImpl('f, 'a)
+  }
+  private def testSemiEvalApplicationImpl(f: Expr[Int => String], a: Expr[Int])(using q: Quotes): Expr[Data] =
+    new ExprsEdgeCasesFixtures(q).testSemiEvalApplication(f, a)
+
   inline def testSemiEvalWithOverride[A](inline mode: String, inline expr: A): Data = ${
     testSemiEvalWithOverrideImpl[A]('mode, 'expr)
   }

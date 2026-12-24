@@ -20,7 +20,25 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
 
       final class ExprCodecImpl[A](using val from: FromExpr[A], val to: ToExpr[A]) extends ExprCodec[A] {
         override def toExpr(value: A): Expr[A] = to(value)
-        override def fromExpr(expr: Expr[A]): Option[A] = from.unapply(expr)
+        override def fromExpr(expr: Expr[A]): Option[A] =
+          from
+            .unapply(expr)
+            .orElse(withoutInlineProxy(expr.asTerm).flatMap(rhs => fromExpr(rhs.asExpr.asInstanceOf[Expr[A]])))
+      }
+
+      // A non-inline argument (or receiver) of an inline method reaches the macro as a reference to the proxy val
+      // binding it, which quote patterns do not see through, while `semiEval` follows it to its right-hand side.
+      private def withoutInlineProxy(term: Term): Option[Term] = term match {
+        case Inlined(_, Nil, inner) => withoutInlineProxy(inner)
+        case Block(Nil, inner)      => withoutInlineProxy(inner).orElse(Some(inner))
+        case Typed(inner, _)        => withoutInlineProxy(inner).orElse(Some(inner))
+        case ident: Ident
+            if !ident.symbol.isNoSymbol && ident.symbol.isValDef && !ident.symbol.owner.isClassDef &&
+              !ident.symbol.flags.is(Flags.Mutable) && !ident.symbol.flags.is(Flags.Lazy) &&
+              !ident.symbol.flags.is(Flags.Param) =>
+          (try Some(ident.symbol.tree)
+          catch { case scala.util.control.NonFatal(_) => None }).collect { case ValDef(_, _, Some(rhs)) => rhs }
+        case _ => None
       }
 
       extension (self: ExprCodec.type) {
@@ -458,25 +476,53 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
       type Result = Either[NonEmptyVector[String], Any]
       type Overrides = UntypedType => Existential[EvalOverride]
 
+      // Thrown out of an evaluated lambda's `apply`, which may be called by the macro long after `semiEval` returned.
+      // It is unchecked, because a `java.lang.reflect.Proxy` wraps a checked exception in an
+      // `UndeclaredThrowableException`, and it carries the reasons as its message for the macro that catches it.
       final private case class SemiEvalErrors(errors: NonEmptyVector[String])
-          extends scala.util.control.ControlThrowable
-          with scala.util.control.NoStackTrace
+          extends RuntimeException(errors.toVector.mkString("; "), null, false, false)
 
       private def throwErrors(errors: NonEmptyVector[String]): Nothing = throw SemiEvalErrors(errors)
+
+      private def semiEvalErrorsIn(throwable: Throwable): Option[NonEmptyVector[String]] =
+        Iterator.iterate(throwable)(_.getCause).takeWhile(_ != null).take(8).collectFirst {
+          case SemiEvalErrors(errors) =>
+            errors
+        }
+
+      private def messageOf(throwable: Throwable): String = {
+        val cause = throwable match {
+          case e: java.lang.reflect.InvocationTargetException if e.getCause != null    => e.getCause
+          case e: java.lang.reflect.UndeclaredThrowableException if e.getCause != null => e.getCause
+          case other                                                                   => other
+        }
+        Option(cause.getMessage).getOrElse(cause.getClass.getName)
+      }
+
+      // Printing a tree may force types that are still being inferred, so it must not turn a `Left` into a crash.
+      private def showSafely(tree: Tree): String =
+        try tree.show(using Printer.TreeCode)
+        catch { case scala.util.control.NonFatal(_) => tree.getClass.getSimpleName }
 
       // Listing the methods of a class fails with a `LinkageError` when one of their signatures mentions a class that
       // cannot be loaded (e.g. an inline accessor taking a package as a parameter). Escaping the macro, it would make the
       // compiler suspend the whole compilation unit as if it depended on a class compiled in the same run.
+      // Inspecting a tree may also make the compiler complete a type that is still being inferred (e.g. a `val`
+      // without a type ascription, typed by `typeCheckErrors`), which throws a `CyclicReference`; aborting the macro
+      // for that would hide that the value is simply not available at compile time.
       def eval(term: Term, overrides: Overrides): Result =
         try evalWithLocals(term, Map.empty, overrides)
         catch {
           case e: LinkageError =>
-            Left(
-              NonEmptyVector.one(
-                s"Cannot semi-evaluate ${term.show(using Printer.TreeCode)}: reflection failed with $e"
-              )
-            )
+            Left(NonEmptyVector.one(s"Cannot semi-evaluate ${showSafely(term)}: reflection failed with $e"))
+          case SemiEvalErrors(errors)                    => Left(errors)
+          case e: Exception if !isCompilerControlFlow(e) =>
+            Left(NonEmptyVector.one(s"Cannot semi-evaluate ${showSafely(term)}: the compiler failed with $e"))
         }
+
+      // The compiler suspends a macro expansion that needs a class compiled in the same run by throwing an exception,
+      // which must reach it.
+      private def isCompilerControlFlow(e: Exception): Boolean = e.getClass.getName.contains("Suspend")
 
       private def evalWithLocals(term: Term, locals: Map[Symbol, Any], overrides: Overrides): Result = {
         if overrides != null then {
@@ -499,8 +545,12 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
             return Right(constantOfStableReference(ref.tpe).get)
           case ref: Ref =>
             refusalOf(ref.symbol) match {
-              case Some(error) => return Left(NonEmptyVector.one(error))
-              case None        => ()
+              case Some(error) =>
+                return definitionRhsOf(ref.symbol) match {
+                  case Some((Nil, rhs)) => followingDefinitionOf(ref.symbol)(evalWithLocals(rhs, locals, overrides))
+                  case _                => Left(NonEmptyVector.one(error))
+                }
+              case None => ()
             }
           case _ => ()
         }
@@ -530,6 +580,16 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
 
           case Literal(constant) =>
             Right(extractConstant(constant))
+
+          case If(condition, thenBranch, elseBranch) =>
+            evalWithLocals(condition, locals, overrides).flatMap {
+              case flag: java.lang.Boolean =>
+                evalWithLocals(if flag.booleanValue then thenBranch else elseBranch, locals, overrides)
+              case other => Left(NonEmptyVector.one(s"The condition of an if evaluated to a non-Boolean: $other"))
+            }
+
+          case Match(scrutinee, cases) =>
+            evalWithLocals(scrutinee, locals, overrides).flatMap(evalMatch(_, cases, locals, overrides))
 
           // A Java class has no companion module at runtime: its static members are fields of the class itself, so a
           // qualified `JavaClass.member` cannot be evaluated by first evaluating `JavaClass`.
@@ -585,10 +645,16 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
                 (term.symbol.flags.is(Flags.JavaStatic) || term.symbol.flags.is(Flags.StableRealizable)) =>
             resolveStaticField(term.symbol)
 
+          case Ident(_) if isLocalGivenAlias(term.symbol) =>
+            localDefinitionRhs(term.symbol) match {
+              case Some(rhs) => followingDefinitionOf(term.symbol)(evalWithLocals(rhs, locals, overrides))
+              case None      => Left(NonEmptyVector.one(localRefusalOf(term.symbol)))
+            }
+
           case Ident(_) if term.symbol.isDefDef =>
             resolveMethodOnOwner(term)
 
-          case Ident(_) if term.symbol.owner.flags.is(Flags.Module) =>
+          case Ident(_) if isOwnedByModule(term.symbol) =>
             resolveModule(term.symbol.owner).flatMap { receiver =>
               invokeGetter(receiver, term.symbol.name)
             }
@@ -598,18 +664,131 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
               invokeGetter(receiver, term.symbol.name)
             }
 
-          case Ident(_) if isImmutableLocalVal(term.symbol) =>
-            localValRhs(term.symbol) match {
-              case Some(rhs) => evalWithLocals(rhs, locals, overrides)
-              case None      => resolveStableRef(term)
+          case Ident(_) if isLocalDefinition(term.symbol) =>
+            localDefinitionRhs(term.symbol) match {
+              case Some(rhs) => followingDefinitionOf(term.symbol)(evalWithLocals(rhs, locals, overrides))
+              case None      => Left(NonEmptyVector.one(localRefusalOf(term.symbol)))
             }
 
           case Ident(_) =>
             resolveStableRef(term)
 
           case other =>
-            Left(NonEmptyVector.one(s"Cannot semi-evaluate expression: ${other.show(using Printer.TreeCode)}"))
+            Left(NonEmptyVector.one(s"Cannot semi-evaluate expression: ${showSafely(other)}"))
         }
+      }
+
+      // Definitions whose right-hand side is being evaluated, so that one referring to itself (directly or through
+      // others, e.g. a lazy val or two given instances using each other) fails instead of overflowing the stack.
+      private val followedDefinitions = scala.collection.mutable.Set.empty[Symbol]
+
+      private def followingDefinitionOf(sym: Symbol)(evaluate: => Result): Result =
+        if followedDefinitions.contains(sym) then Left(
+          NonEmptyVector.one(s"Cannot semi-evaluate ${sym.name}: its definition refers to itself")
+        )
+        else {
+          followedDefinitions += sym
+          try evaluate
+          finally followedDefinitions -= sym
+        }
+
+      // A `val`, `lazy val` or `given` of an object compiled together with the expansion cannot be loaded by
+      // reflection, but the compiler keeps its tree when the code is compiled with `-Yretain-trees` (and the trees of
+      // inline definitions); a default getter's right-hand side is the default value as written. Members of a class
+      // instance are not followed, since their right-hand side may depend on the instance.
+      private def isFollowableMember(sym: Symbol): Boolean =
+        !sym.isNoSymbol && !sym.flags.is(Flags.Mutable) && isOwnedByModule(sym) &&
+          (sym.isValDef || (sym.isDefDef && (sym.flags.is(Flags.Given) || isDefaultGetter(sym))))
+
+      private def definitionRhsOf(sym: Symbol): Option[(List[Symbol], Term)] =
+        if !isFollowableMember(sym) then None
+        else
+          (try Some(sym.tree)
+          catch { case scala.util.control.NonFatal(_) => None }).collect {
+            case ValDef(_, _, Some(rhs))                                                  => (Nil, rhs)
+            case ddef @ DefDef(_, _, _, Some(rhs)) if ddef.termParamss.forall(!_.isGiven) =>
+              (ddef.termParamss.flatMap(_.params).map(_.symbol), rhs)
+          }
+
+      // Reading the flags of a symbol completes its type, so the flags of a `val` owning a local definition (e.g. the
+      // proxy of an inline method's argument) must not be read while that val's type is being inferred: it would be
+      // a `CyclicReference`. A module class is a class, which is known without completing anything.
+      private def isOwnedByModule(sym: Symbol): Boolean = sym.owner.isClassDef && sym.owner.flags.is(Flags.Module)
+
+      private def isDefaultGetter(sym: Symbol): Boolean = sym.name.contains("$default$")
+
+      private def evalMatch(
+          scrutinee: Any,
+          cases: List[CaseDef],
+          locals: Map[Symbol, Any],
+          overrides: Overrides
+      ): Result =
+        cases match {
+          case Nil =>
+            Left(NonEmptyVector.one(s"No case of the match matched ${if scrutinee == null then "null" else scrutinee}"))
+          case CaseDef(pattern, guard, body) :: rest =>
+            matchPattern(scrutinee, pattern, locals, overrides).flatMap {
+              case None              => evalMatch(scrutinee, rest, locals, overrides)
+              case Some(boundByCase) =>
+                val caseLocals = locals ++ boundByCase
+                guard.fold[Either[NonEmptyVector[String], Boolean]](Right(true)) { condition =>
+                  evalWithLocals(condition, caseLocals, overrides).flatMap {
+                    case flag: java.lang.Boolean => Right(flag.booleanValue)
+                    case other => Left(NonEmptyVector.one(s"The guard of a case evaluated to a non-Boolean: $other"))
+                  }
+                } flatMap { accepted =>
+                  if accepted then evalWithLocals(body, caseLocals, overrides)
+                  else evalMatch(scrutinee, rest, locals, overrides)
+                }
+            }
+        }
+
+      // `Right(None)` when the pattern does not match, `Right(Some(bindings))` when it does.
+      private def matchPattern(
+          scrutinee: Any,
+          pattern: Tree,
+          locals: Map[Symbol, Any],
+          overrides: Overrides
+      ): Either[NonEmptyVector[String], Option[Map[Symbol, Any]]] = pattern match {
+        case Wildcard()     => Right(Some(Map.empty))
+        case Bind(_, inner) =>
+          matchPattern(scrutinee, inner, locals, overrides).map(_.map(_ + (pattern.symbol -> scrutinee)))
+        case Literal(constant)       => Right(Option.when(sameValue(scrutinee, extractConstant(constant)))(Map.empty))
+        case TypedOrTest(inner, tpt) =>
+          isInstanceOfPatternType(scrutinee, tpt.tpe).flatMap { matches =>
+            if matches then matchPattern(scrutinee, inner, locals, overrides) else Right(None)
+          }
+        case Alternatives(alternatives) =>
+          alternatives.foldLeft[Either[NonEmptyVector[String], Option[Map[Symbol, Any]]]](Right(None)) {
+            case (Right(None), alternative) => matchPattern(scrutinee, alternative, locals, overrides)
+            case (matched, _)               => matched
+          }
+        case stable: Term if unsupportedPattern(stable).isEmpty =>
+          evalWithLocals(stable, locals, overrides).map(value => Option.when(sameValue(scrutinee, value))(Map.empty))
+        case other =>
+          Left(NonEmptyVector.one(s"Cannot semi-evaluate a match with the pattern ${showSafely(other)}"))
+      }
+
+      private def sameValue(scrutinee: Any, value: Any): Boolean =
+        scala.runtime.BoxesRunTime.equals(scrutinee.asInstanceOf[AnyRef], value.asInstanceOf[AnyRef])
+
+      private def isInstanceOfPatternType(value: Any, tpe: TypeRepr): Either[NonEmptyVector[String], Boolean] =
+        if value == null then Right(false)
+        else if tpe.dealias.widen =:= TypeRepr.of[Any] || tpe.dealias.widen =:= TypeRepr.of[AnyRef] then Right(true)
+        else
+          runtimeClassOf(tpe)
+            .map(_.isInstance(value))
+            .toRight(NonEmptyVector.one(s"Cannot semi-evaluate a type pattern for ${tpe.show}"))
+
+      // Patterns that `matchPattern` can check, so a lambda using any other fails upfront instead of when applied.
+      private def unsupportedPattern(pattern: Tree): Option[String] = pattern match {
+        case Wildcard() | Literal(_)    => None
+        case Bind(_, inner)             => unsupportedPattern(inner)
+        case TypedOrTest(inner, _)      => unsupportedPattern(inner)
+        case Alternatives(alternatives) => alternatives.iterator.flatMap(unsupportedPattern).nextOption()
+        case Ident(_) | Select(_, _) if pattern.symbol.isTerm && !pattern.symbol.isDefDef => None
+        case _: Unapply => Some("an extractor pattern")
+        case _          => Some(s"the pattern ${showSafely(pattern)}")
       }
 
       private def evalLambda(ddef: DefDef, locals: Map[Symbol, Any], overrides: Overrides): Result = {
@@ -632,8 +811,10 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
         new TreeAccumulator[Option[String]] {
           def foldTree(found: Option[String], tree: Tree)(owner: Symbol): Option[String] =
             found.orElse(tree match {
-              case _: Match                           => Some("a match")
-              case _: If                              => Some("an if")
+              case Match(_, cases) if cases.exists(c => unsupportedPattern(c.pattern).isDefined) =>
+                cases.iterator.flatMap(c => unsupportedPattern(c.pattern)).nextOption().map(p => s"a match with $p")
+              case Match(scrutinee, cases) =>
+                foldTrees(None, scrutinee :: cases.flatMap(c => c.guard.toList :+ c.rhs))(owner)
               case _: While                           => Some("a while loop")
               case _: Try                             => Some("a try")
               case _: Return                          => Some("a return")
@@ -646,14 +827,33 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
             })
         }.foldTree(None, body)(Symbol.spliceOwner)
 
-      // A local val (e.g. an inline method's argument proxy) cannot be read by reflection, but its right-hand side is
-      // available. A lazy val is skipped, since its right-hand side may refer to itself.
-      private def isImmutableLocalVal(sym: Symbol): Boolean =
-        !sym.isNoSymbol && sym.isValDef && !sym.owner.isClassDef &&
-          !sym.flags.is(Flags.Mutable) && !sym.flags.is(Flags.Lazy) && !sym.flags.is(Flags.Param)
+      // A local definition (e.g. an inline method's argument proxy, a local `lazy val` or `given`) cannot be read by
+      // reflection, but the compiler keeps its tree. A lazy one may refer to itself, which `followingDefinitionOf`
+      // turns into an error.
+      private def isLocalDefinition(sym: Symbol): Boolean =
+        !sym.isNoSymbol && !sym.owner.isClassDef && (sym.isValDef || sym.isDefDef)
 
-      private def localValRhs(sym: Symbol): Option[Term] =
-        scala.util.Try(sym.tree).toOption.collect { case ValDef(_, _, Some(rhs)) => rhs }
+      private def isLocalGivenAlias(sym: Symbol): Boolean =
+        isLocalDefinition(sym) && sym.isDefDef && sym.flags.is(Flags.Given) && sym.paramSymss.isEmpty
+
+      private def localDefinitionRhs(sym: Symbol): Option[Term] =
+        if sym.flags.is(Flags.Mutable) || sym.flags.is(Flags.Param) then None
+        else
+          (try Some(sym.tree)
+          catch { case scala.util.control.NonFatal(_) => None }).collect {
+            case ValDef(_, _, Some(rhs))                                   => rhs
+            case DefDef(_, Nil, _, Some(rhs)) if sym.flags.is(Flags.Given) => rhs
+          }
+
+      private def localRefusalOf(sym: Symbol): String =
+        if sym.flags.is(Flags.Mutable)
+        then s"Cannot semi-evaluate ${sym.name}: it is a var, and its value at compile time is not its value at runtime"
+        else if sym.flags.is(Flags.Param)
+        then s"Cannot semi-evaluate ${sym.name}: it is a parameter of ${sym.owner.name}, so its value is only known at runtime"
+        else if sym.isDefDef
+        then s"Cannot semi-evaluate ${sym.name}: it is a local method, which semiEval does not call"
+        else
+          s"Cannot semi-evaluate ${sym.name}: the right-hand side of this local definition is not available to the macro"
 
       private def refusalOf(sym: Symbol): Option[String] =
         if sym.isNoSymbol then None
@@ -668,7 +868,10 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
           if !cls.isNoSymbol && cls.isClassDef && !cls.flags.is(Flags.Package) && isCompiledWithTheExpansion(cls)
           then Some(
             s"Cannot semi-evaluate ${sym.name}: ${cls.fullName.stripSuffix("$")} is compiled together with the code " +
-              "expanding the macro, so it cannot be loaded at compile time"
+              "expanding the macro, so it cannot be loaded at compile time" +
+              (if isFollowableMember(sym)
+               then " (its right-hand side is used instead when the compiler keeps its tree, e.g. with -Yretain-trees)"
+               else "")
           )
           else None
         }
@@ -764,8 +967,26 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
           case _                 => core.symbol
         }
         refusalOf(coreSymbol) match {
-          case Some(error) => return Left(NonEmptyVector.one(error))
-          case None        => ()
+          case Some(error) =>
+            return definitionRhsOf(coreSymbol) match {
+              case Some((params, rhs)) if params.sizeCompare(allArgs) == 0 =>
+                allArgs.map(a => evalWithLocals(a, locals, overrides)).parSequence.flatMap { argValues =>
+                  followingDefinitionOf(coreSymbol)(evalWithLocals(rhs, locals ++ params.zip(argValues), overrides))
+                }
+              case _ => Left(NonEmptyVector.one(error))
+            }
+          case None => ()
+        }
+        // `&&` and `||` evaluate their right operand only when it decides the result, which guards it (e.g.
+        // `s.nonEmpty && s.head == 'a'`).
+        (core, allArgs) match {
+          case (Select(left, op @ ("&&" | "||")), List(right)) if left.tpe.widen =:= TypeRepr.of[Boolean] =>
+            return evalWithLocals(left, locals, overrides).flatMap {
+              case flag: java.lang.Boolean if flag.booleanValue == (op == "||") => Right(flag)
+              case _: java.lang.Boolean => evalWithLocals(right, locals, overrides)
+              case other => Left(NonEmptyVector.one(s"The operand of $op evaluated to a non-Boolean: $other"))
+            }
+          case _ => ()
         }
         core match {
           case Select(New(tpt), "<init>") =>
@@ -793,7 +1014,7 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
                 invokeMethod(func, "apply", argValues)
               }
             }
-          case Ident(_) if core.symbol.isDefDef && core.symbol.owner.flags.is(Flags.Module) =>
+          case Ident(_) if core.symbol.isDefDef && isOwnedByModule(core.symbol) =>
             resolveModule(core.symbol.owner).flatMap { receiver =>
               allArgs.map(a => evalWithLocals(a, locals, overrides)).parSequence.flatMap { argValues =>
                 invokeMethod(receiver, core.symbol, core.symbol.name, argValues)
@@ -934,7 +1155,7 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
       private def resolveMethodOnOwner(ident: Term): Result = {
         val sym = ident.symbol
         val owner = sym.owner
-        if owner.flags.is(Flags.Module) then resolveModule(owner).flatMap { receiver =>
+        if isOwnedByModule(sym) then resolveModule(owner).flatMap { receiver =>
           val clazz = receiver.getClass
           val name = bytecodeNameOf(sym)
           val methods = clazz.getMethods.filter(m => m.getName == name || m.getName == sym.name).distinct
@@ -944,10 +1165,9 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
                 method.setAccessible(true)
                 Right(method.invoke(receiver))
               } catch {
-                case e: java.lang.reflect.InvocationTargetException if e.getCause.isInstanceOf[SemiEvalErrors] =>
-                  Left(e.getCause.asInstanceOf[SemiEvalErrors].errors)
+                case e: Throwable if semiEvalErrorsIn(e).isDefined  => Left(semiEvalErrorsIn(e).get)
                 case e: java.lang.reflect.InvocationTargetException =>
-                  Left(NonEmptyVector.one(s"Method '${sym.name}' threw: ${e.getCause.getMessage}"))
+                  Left(NonEmptyVector.one(s"Method '${sym.name}' threw: ${messageOf(e)}"))
                 case e: Throwable =>
                   Left(NonEmptyVector.one(s"Method '${sym.name}' invocation failed: ${e.getMessage}"))
               }
@@ -1077,17 +1297,36 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
       private def invokeGetter(receiver: Any, name: String): Result =
         invokeMethod(receiver, name, Nil)
 
+      // When the method is found but fails (e.g. an evaluated lambda whose body cannot be evaluated), its reasons are
+      // kept: replacing them with "cannot invoke" would hide that the call happened.
       private def invokeMethod(receiver: Any, sym: Symbol, name: String, args: List[Any]): Result = {
         val bytecodeName = bytecodeNameOf(sym)
-        invokeMethod(receiver, bytecodeName, args).left.flatMap { _ =>
-          if bytecodeName != name then invokeMethod(receiver, name, args)
-          else
-            invokeValueClassExtension(receiver, sym, bytecodeName, args).toRight(
-              NonEmptyVector.one(
-                s"Cannot invoke method '$name' on ${receiver.getClass.getName} with ${args.size} args"
+        invokeReflectively(receiver, bytecodeName, args)
+          .orElse(if bytecodeName != name then invokeReflectively(receiver, name, args) else None)
+          .getOrElse {
+            evalPrimitiveOp(receiver, name, args).left.flatMap { _ =>
+              invokeValueClassExtension(receiver, sym, bytecodeName, args).toRight(
+                NonEmptyVector.one(
+                  s"Cannot invoke method '$name' on ${receiver.getClass.getName} with ${args.size} args"
+                )
               )
-            )
-        }
+            }
+          }
+      }
+
+      // `s` and `raw` are compiler intrinsics with no method to call at runtime (Scala 2 rewrites them before the macro
+      // sees them, Scala 3 does not), so they are interpreted the way the standard library implements them.
+      private def interpolate(receiver: Any, name: String, args: List[Any]): Option[Result] = (receiver, args) match {
+        case (context: StringContext, List(values: scala.collection.Seq[?])) if name == "s" || name == "raw" =>
+          val process: String => String = if name == "s" then StringContext.processEscapes else identity
+          Some(
+            try Right(StringContext.standardInterpolator(process, values, context.parts))
+            catch {
+              case scala.util.control.NonFatal(e) =>
+                Left(NonEmptyVector.one(s"String interpolation '$name' failed: ${messageOf(e)}"))
+            }
+          )
+        case _ => None
       }
 
       // A value class (e.g. `StringOps` from `augmentString`, `RichInt` from `intWrapper`) is erased to its underlying
@@ -1108,27 +1347,30 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
             }
       }
 
-      private def invokeMethod(receiver: Any, name: String, args: List[Any]): Result = {
-        if name == "asInstanceOf" && args.isEmpty then return Right(receiver)
-        val clazz = receiver.getClass
-        val encodedName = scala.reflect.NameTransformer.encode(name)
-        val candidates = (clazz.getMethods.filter(_.getName == name) ++
-          (if encodedName != name then clazz.getMethods.filter(_.getName == encodedName)
-           else Array.empty[java.lang.reflect.Method])).distinct.toList
-        findMatchingMethod(candidates, args) match {
-          case Right((method, preparedArgs)) =>
+      private def invokeMethod(receiver: Any, name: String, args: List[Any]): Result =
+        invokeReflectively(receiver, name, args).getOrElse(evalPrimitiveOp(receiver, name, args))
+
+      // `None` when the receiver has no matching method.
+      private def invokeReflectively(receiver: Any, name: String, args: List[Any]): Option[Result] = {
+        if name == "asInstanceOf" && args.isEmpty then return Some(Right(receiver))
+        interpolate(receiver, name, args).orElse {
+          val clazz = receiver.getClass
+          val encodedName = scala.reflect.NameTransformer.encode(name)
+          val candidates = (clazz.getMethods.filter(_.getName == name) ++
+            (if encodedName != name then clazz.getMethods.filter(_.getName == encodedName)
+             else Array.empty[java.lang.reflect.Method])).distinct.toList
+          findMatchingMethod(candidates, args).toOption.map { case (method, preparedArgs) =>
             try {
               method.setAccessible(true)
               Right(method.invoke(receiver, preparedArgs.iterator.map(_.asInstanceOf[AnyRef]).toSeq*))
             } catch {
-              case e: java.lang.reflect.InvocationTargetException if e.getCause.isInstanceOf[SemiEvalErrors] =>
-                Left(e.getCause.asInstanceOf[SemiEvalErrors].errors)
+              case e: Throwable if semiEvalErrorsIn(e).isDefined  => Left(semiEvalErrorsIn(e).get)
               case e: java.lang.reflect.InvocationTargetException =>
-                Left(NonEmptyVector.one(s"Method '$name' threw: ${e.getCause.getMessage}"))
+                Left(NonEmptyVector.one(s"Method '$name' threw: ${messageOf(e)}"))
               case e: Throwable =>
                 Left(NonEmptyVector.one(s"Method '$name' invocation failed: ${e.getMessage}"))
             }
-          case Left(_) => evalPrimitiveOp(receiver, name, args)
+          }
         }
       }
 
@@ -1307,10 +1549,9 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
           case Right((ctor, preparedArgs)) =>
             try Right(ctor.newInstance(preparedArgs.iterator.map(_.asInstanceOf[AnyRef]).toSeq*))
             catch {
-              case e: java.lang.reflect.InvocationTargetException if e.getCause.isInstanceOf[SemiEvalErrors] =>
-                Left(e.getCause.asInstanceOf[SemiEvalErrors].errors)
+              case e: Throwable if semiEvalErrorsIn(e).isDefined  => Left(semiEvalErrorsIn(e).get)
               case e: java.lang.reflect.InvocationTargetException =>
-                Left(NonEmptyVector.one(s"Constructor threw: ${e.getCause.getMessage}"))
+                Left(NonEmptyVector.one(s"Constructor threw: ${messageOf(e)}"))
               case e: Throwable =>
                 Left(NonEmptyVector.one(s"Constructor invocation failed: ${e.getMessage}"))
             }
