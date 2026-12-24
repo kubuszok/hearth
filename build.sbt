@@ -308,7 +308,7 @@ val mimaSettings = Seq(
     val previousVersions = moduleName.value match {
       case "hearth-better-printers" | "hearth-cross-quotes" | "hearth-micro-fp" | "hearth" | "hearth-munit" =>
         Set(mimaPreviousVersion)
-      case "hearth-build" | "hearth-tests" | "hearth-sandwich-examples-213" | "hearth-sandwich-examples-3" |
+      case "hearth-build" | "hearth-tests" | "hearth-tests-without-scala-reflect" | "hearth-sandwich-examples-213" | "hearth-sandwich-examples-3" |
           "hearth-sandwich-tests" | "debug-hearth-better-printers" | "debug-hearth" =>
         Set()
       case name => sys.error(s"All modules should be explicitly checked or ignored for MiMa, missing: $name")
@@ -323,7 +323,7 @@ val mimaSettings = Seq(
     moduleName.value match {
       case "hearth-better-printers" | "hearth-cross-quotes" | "hearth-micro-fp" | "hearth" | "hearth-munit" =>
         true
-      case "hearth-build" | "hearth-tests" | "hearth-sandwich-examples-213" | "hearth-sandwich-examples-3" |
+      case "hearth-build" | "hearth-tests" | "hearth-tests-without-scala-reflect" | "hearth-sandwich-examples-213" | "hearth-sandwich-examples-3" |
           "hearth-sandwich-tests" | "debug-hearth-better-printers" | "debug-hearth" =>
         false
       case name => sys.error(s"All modules should be explicitly checked or ignored for MiMa, missing: $name")
@@ -524,7 +524,7 @@ val noPublishSettings =
 // We keep a custom alias object since hearth has non-standard CI logic (hearthCrossQuotes is JVM-only, etc.)
 lazy val al = new Aliases(
   published = Seq(hearthBetterPrinters, hearthCrossQuotes, hearthMicroFp, hearth, hearthMunit),
-  testOnly = Seq(hearthTests, hearthSandwichTests)
+  testOnly = Seq(hearthTests, hearthSandwichTests, hearthTestsWithoutScalaReflect)
 ) {
   private def isTierRow(id: String): Boolean =
     id.contains("NextLts") || id.endsWith("Next")
@@ -559,6 +559,7 @@ lazy val root = (project in file("."))
   .aggregate(hearth.projectRefs *)
   .aggregate(hearthTests.projectRefs *)
   .aggregate(hearthSandwichTests.projectRefs *)
+  .aggregate(hearthTestsWithoutScalaReflect.projectRefs *)
   .settings(
     moduleName := "hearth-build",
     name := "hearth-build",
@@ -596,11 +597,11 @@ lazy val root = (project in file("."))
           "Publishes all Scala 2.13 and Scala 3 JVM artifacts to test snippets in documentation"
         ).alias("publish-local-for-tests"),
         UsefulTask(
-          "hearthTests/test ; hearthTests2/test ; hearthSandwichTests/test ; hearthSandwichTests2/test",
+          "hearthTests/test ; hearthTests2/test ; hearthSandwichTests/test ; hearthSandwichTests2/test ; hearthTestsWithoutScalaReflect2/test",
           "Quickly run LTS JVM tests"
         ).alias("quick-test"),
         UsefulTask(
-          "hearthTests/clean ; hearthTests2/clean ; hearthSandwichTests/clean ; hearthSandwichTests2/clean",
+          "hearthTests/clean ; hearthTests2/clean ; hearthSandwichTests/clean ; hearthSandwichTests2/clean ; hearthTestsWithoutScalaReflect2/clean",
           "Quickly clean LTS JVM tests (useful to force-recompile macros)"
         ).alias("quick-clean"),
         UsefulTask(
@@ -1014,6 +1015,32 @@ lazy val hearthSandwichTests = projectMatrix
       .settings(ideSkipProject := true, bspEnabled := false, scalafmtOnCompile := false)
       .disablePlugins(MimaPlugin, WelcomePlugin)
   }
+
+// Test that macros compiled with scala-reflect expand in code without it, as in every project using a macro library
+
+lazy val hearthTestsWithoutScalaReflect = projectMatrix
+  .in(file("hearth-tests-without-scala-reflect"))
+  .defaultAxes(scala3DefaultAxes: _*)
+  .pipe(Scala2Rows.jvmOnly(_, scala2Axis, scala2IdeSkip))
+  .settings(settings *)
+  .settings(publishSettings *)
+  .settings(noPublishSettings *)
+  .settings(mimaSettings *)
+  .settings(
+    moduleName := "hearth-tests-without-scala-reflect",
+    name := "hearth-tests-without-scala-reflect",
+    description := "Tests macros from hearth-tests expanded in a module without scala-reflect (non-publishable)",
+    // deliberately without `dependencies`: they put scala-reflect on the classpath
+    allowUnsafeScalaLibUpgrade := true,
+    // no test here declares parameters, so every reported one comes from a macro expansion
+    Test / scalacOptions ++= Seq("-Wunused:params", "-Wconf:cat=unused-params:e"),
+    Test / compile := (Test / compile).dependsOn(Def.task {
+      val withScalaReflect = (Test / dependencyClasspath).value.map(_.data.getName).filter(_.startsWith("scala-reflect"))
+      if (withScalaReflect.nonEmpty)
+        sys.error(s"scala-reflect must not be on the test classpath, found: ${withScalaReflect.mkString(", ")}")
+    }).value
+  )
+  .dependsOn(hearthTests % s"$Compile->$Compile")
 
 // Modules for debugging cross-quotes, better-printers, etc while minimizing the number of code to recompile
 

@@ -31,6 +31,7 @@ hearth/
 ├── hearth-munit/                    # MUnit-based testing utilities
 │
 ├── hearth-tests/                    # Test suite for main library
+├── hearth-tests-without-scala-reflect/ # Scala 2: macros of hearth-tests expanded without scala-reflect
 ├── hearth-sandwich-tests/           # Cross-compilation tests (Scala 2 ↔ 3)
 ├── hearth-sandwich-examples-213/    # Scala 2.13 test cases
 ├── hearth-sandwich-examples-3/      # Scala 3 test cases
@@ -57,6 +58,8 @@ hearth/
 **Test modules:**
 - `hearth-tests` - Main test suite (depends on `hearth`)
 - `hearth-sandwich-tests` - Cross-compilation validation (depends on `hearth-tests`, both `compile` and `test` config)
+- `hearth-tests-without-scala-reflect` - Scala 2 only: expands macros of `hearth-tests` in a module without scala-reflect
+  on its classpath (as in a project using a macro library), with unused parameters reported as errors
 
 ### Development Configuration
 

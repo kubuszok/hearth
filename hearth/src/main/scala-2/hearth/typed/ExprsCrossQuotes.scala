@@ -40,10 +40,13 @@ private[typed] trait ExprsCrossQuotes { this: Exprs =>
       * ==Macros called in the quote==
       *
       * A macro called in the quote (or providing an implicit used there) expands where the quote is spliced, with the
-      * types it is used with there: `Expr.quote(TypeName.derived[A].plainPrint)` names the actual type, not `A`. On
-      * Scala 2 the body is typed while the macro library compiles, so `Expr.quote` puts the macro call back into the
-      * generated code (since 0.4.8; not for non-public macros and `scala.reflect` tag materializers). On Scala 3 this
-      * is how `inline` calls in quotes work, except `transparent inline` ones, which expand while the macro compiles.
+      * types and arguments it is used with there: `Expr.quote(TypeName.derived[A].plainPrint)` names the actual type,
+      * not `A`, and `Expr.quote(Converter.derive(Expr.splice(config)))` passes the macro the spliced `config`, not a
+      * placeholder. On Scala 2 the body is typed while the macro library compiles, so `Expr.quote` puts the macro call
+      * back into the generated code (since 0.4.8; not for non-public macros and `scala.reflect` tag materializers), and
+      * a macro call that cannot expand there - because it reads an `Expr.splice` argument, or because the macro is
+      * defined in the same module - is kept as it is. On Scala 3 this is how `inline` calls in quotes work, except
+      * `transparent inline` ones, which expand while the macro compiles.
       *
       * ==Automatic context management==
       *
@@ -59,15 +62,33 @@ private[typed] trait ExprsCrossQuotes { this: Exprs =>
       *
       * @since 0.1.0
       *
-      * @tparam A
-      *   the static type of the resulting `Expr`
-      * @param expr
-      *   the code to quote; '''by-name''', and the body is rewritten at compile time rather than evaluated at runtime
+      * On Scala 2 `Expr.quote` is the [[QuoteBuilder]] taking the body (`Expr.quote(body)`, `Expr.quote { body }` and
+      * `Expr.quote[A](body)` call its `apply`), so that it can prepare the body before the compiler types it.
+      *
       * @return
-      *   an `Expr[A]` — the AST of `expr`, valid only within the macro expansion
+      *   the builder taking the code to quote
       */
     @scala.annotation.compileTimeOnly("Should have been expanded by the hearth-cross-quotes macros")
-    def quote[A](expr: => A): Expr[A] = macro CrossQuotesMacros.quoteImpl[A]
+    def quote: QuoteBuilder = macro CrossQuotesMacros.quoteBuilderImpl
+
+    /** Takes the body of [[quote]].
+      *
+      * @since 0.4.8
+      */
+    final class QuoteBuilder private () {
+
+      /** Quotes an expression into its typed AST (`Expr[A]`) - see [[quote]].
+        *
+        * @tparam A
+        *   the static type of the resulting `Expr`
+        * @param expr
+        *   the code to quote; '''by-name''', and the body is rewritten at compile time rather than evaluated at runtime
+        * @return
+        *   an `Expr[A]` — the AST of `expr`, valid only within the macro expansion
+        */
+      @scala.annotation.compileTimeOnly("Should have been expanded by the hearth-cross-quotes macros")
+      def apply[A](expr: => A): Expr[A] = macro CrossQuotesMacros.quoteImpl[A]
+    }
 
     /** Splices (unquotes) an `Expr`'s AST back into surrounding quoted code.
       *

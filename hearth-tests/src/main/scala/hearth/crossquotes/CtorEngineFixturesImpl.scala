@@ -27,6 +27,55 @@ trait CtorEngineFixturesImpl { this: MacroCommons =>
 
   private def monomorphicTrailingWildcard: Type[Arity2[String, ?]] = Type.of[Arity2[String, ?]]
 
+  // `Either` is covariant, so Scala 3 sees `Either[A, ?]` as `Either[A, Any]` - comparing with a type created without
+  // type parameters checks the same on both.
+  private def monomorphicEither: Type[Either[String, ?]] = Type.of[Either[String, ?]]
+  private def monomorphicNested: Type[Option[Either[String, ?]]] = Type.of[Option[Either[String, ?]]]
+
+  /** Call with `A = String`. */
+  def testWildcardTypeOfAliasesAndBoundsInGenericMethod[A: Type]: Expr[Data] = {
+    val scalaEither = Type.of[Either[A, ?]]
+    val ownAlias = Type.of[Alias.Renamed2[A, ?]]
+    val upperBounded = Type.of[Arity2[A, ? <: A]]
+    val lowerBounded = Type.of[Arity2[A, ? >: A]]
+    val nested = Type.of[Option[Either[A, ?]]]
+    val intersection = Type.of[Arity1[A] with Arity2[A, Int]]
+    Expr(
+      Data.map(
+        "scala.Either alias: wildcard accepts any argument" -> Data(Type.of[Either[A, Int]] <:< scalaEither),
+        "scala.Either alias: as in a method without type parameters" -> Data(scalaEither =:= monomorphicEither),
+        "own alias: wildcard accepts any argument" -> Data(Type.of[Arity2[A, Int]] <:< ownAlias),
+        "own alias: wildcard is not Any" -> Data(!(ownAlias =:= Type.of[Arity2[A, Any]])),
+        "upper bound: accepts the bound" -> Data(Type.of[Arity2[A, A]] <:< upperBounded),
+        "upper bound: rejects a supertype of the bound" -> Data(!(Type.of[Arity2[A, Any]] <:< upperBounded)),
+        "lower bound: accepts a supertype of the bound" -> Data(Type.of[Arity2[A, Any]] <:< lowerBounded),
+        "lower bound: rejects Nothing" -> Data(!(Type.of[Arity2[A, Nothing]] <:< lowerBounded)),
+        "nested: wildcard accepts any argument" -> Data(Type.of[Option[Either[A, Long]]] <:< nested),
+        "nested: as in a method without type parameters" -> Data(nested =:= monomorphicNested),
+        "intersection: subtype of both parts" ->
+          Data(intersection <:< Type.of[Arity1[A]] && intersection <:< Type.of[Arity2[A, Int]]),
+        "intersection: not Nothing" -> Data(!(intersection <:< Type.of[Nothing]))
+      )
+    )
+  }
+
+  def testAnyKLabelInLambda[A: Type]: Expr[Data] = {
+    val inMatch = Type.decompose2[A] match {
+      case Some((ctor, _)) =>
+        implicit val F: Type.Ctor2[AnyK2] = ctor
+        Type.of[HigherKinded2[AnyK2]].plainPrint
+      case None => "<not applied to 2 types>"
+    }
+    val inLambda = Type
+      .decompose2[A]
+      .map { case (ctor, _) =>
+        implicit val F: Type.Ctor2[AnyK2] = ctor
+        Type.of[HigherKinded2[AnyK2]].plainPrint
+      }
+      .getOrElse("<not applied to 2 types>")
+    Expr(Data.map("in a match" -> Data(inMatch), "in a lambda" -> Data(inLambda)))
+  }
+
   def testCtorK1OfAliasFixingAParameter: Expr[Data] = {
     val ctor = Type.CtorK1.of[Alias.HigherKindedFixedExtra]
     val viaUntyped = Type.CtorK1.fromUntyped[Alias.HigherKindedFixedExtra](ctor.asUntyped)

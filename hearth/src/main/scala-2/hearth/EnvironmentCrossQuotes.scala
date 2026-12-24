@@ -115,6 +115,47 @@ trait EnvironmentCrossQuotesSupport { this: Environments =>
       }
     }
 
+    /** Turns each `marker[Body, W1, L1, U1, ..., Wn, Ln, Un]` (`marker` and the `W`s being free types) into the
+      * existential type `Body forSome { type W1 >: L1 <: U1; ...; type Wn >: Ln <: Un }`.
+      *
+      * What `Type.of[F[A, ?]]` expands to in a method with type parameters builds its existential types this way: a
+      * reified existential type would refer to the method it was created in, and to read that the compiler would have
+      * to load scala-reflect classes - in the module calling the macro, which usually does not have them.
+      *
+      * Takes and returns a `Type` (`WeakTypeTag`) of the current macro context ([[ctx]]).
+      *
+      * @since 0.4.8
+      */
+    def withExistentialTypes(tpe: Any, markers: List[String]): Any = {
+      val c = ctx[scala.reflect.macros.blackbox.Context]
+      import c.universe.*
+      val symbolTable = c.universe.asInstanceOf[scala.reflect.internal.SymbolTable]
+      val owner = c.internal.enclosingOwner.asInstanceOf[symbolTable.Symbol]
+      val markerNames = markers.toSet
+      var requantified = false
+      val result = tpe.asInstanceOf[c.WeakTypeTag[?]].tpe.map {
+        case TypeRef(_, marker, body :: wildcardsWithBounds)
+            if markerNames(marker.name.toString) && isFreeType(marker) && wildcardsWithBounds.size % 3 == 0 =>
+          requantified = true
+          val wildcards = wildcardsWithBounds.grouped(3).toList
+          val from = wildcards.map(_.head.typeSymbol)
+          val to = from.indices.toList.map { i =>
+            owner.newExistential(symbolTable.TypeName("_$" + (i + 1))).asInstanceOf[Symbol]
+          }
+          to.zip(wildcards).foreach {
+            case (quantified, List(_, lower, upper)) =>
+              c.internal.setInfo(
+                quantified,
+                c.internal.typeBounds(lower.substituteSymbols(from, to), upper.substituteSymbols(from, to))
+              )
+            case _ => ()
+          }
+          c.internal.existentialType(to, body.substituteSymbols(from, to))
+        case other => other
+      }
+      if (requantified) c.WeakTypeTag(result) else tpe
+    }
+
     /** Whether the type arguments of a type matched against the constructor `hkt` cannot be read off the base type of
       * `hkt`'s class, because `hkt` is a type lambda or an alias that does not apply its parameters in order (`type
       * Swap[A, B] = Either[B, A]`, `Lambda[a => (a, a)]`, `type Fixed[A] = Either[String, A]`) - then

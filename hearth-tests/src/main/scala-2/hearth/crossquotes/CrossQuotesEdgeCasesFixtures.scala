@@ -28,6 +28,13 @@ final private class CrossQuotesEdgeCasesFixtures(val c: blackbox.Context)
 
   def testMacroCallsInQuoteImpl[A: c.WeakTypeTag]: c.Expr[Data] = testMacroCallsInQuote[A]
 
+  def testUnderscoreLambdaParameterInQuoteImpl: c.Expr[List[String]] = testUnderscoreLambdaParameterInQuote
+
+  def testMacroReadingSplicedArgumentInQuoteImpl(config: c.Expr[String]): c.Expr[String] =
+    testMacroReadingSplicedArgumentInQuote(config)
+
+  def testMacroOfTheSameModuleInQuoteImpl[A: c.WeakTypeTag]: c.Expr[String] = testMacroOfTheSameModuleInQuote[A]
+
   def testQuotesInNestedMethodsImpl[F[_], A: c.WeakTypeTag](fa: c.Expr[F[A]])(implicit
       F: c.WeakTypeTag[F[Any]]
   ): c.Expr[Data] = testQuotesInNestedMethods[F, A](Type.Ctor1.of[F], fa)
@@ -56,6 +63,15 @@ object CrossQuotesEdgeCasesFixtures {
   def testQuoteGenerics[A](value: A): Data = macro CrossQuotesEdgeCasesFixtures.testQuoteGenericsImpl[A]
 
   def testMacroCallsInQuote[A]: Data = macro CrossQuotesEdgeCasesFixtures.testMacroCallsInQuoteImpl[A]
+
+  def testUnderscoreLambdaParameterInQuote: List[String] =
+    macro CrossQuotesEdgeCasesFixtures.testUnderscoreLambdaParameterInQuoteImpl
+
+  def testMacroReadingSplicedArgumentInQuote(config: String): String =
+    macro CrossQuotesEdgeCasesFixtures.testMacroReadingSplicedArgumentInQuoteImpl
+
+  def testMacroOfTheSameModuleInQuote[A]: String =
+    macro CrossQuotesEdgeCasesFixtures.testMacroOfTheSameModuleInQuoteImpl[A]
 
   def testQuotesInNestedMethods[F[_], A](fa: F[A]): Data =
     macro CrossQuotesEdgeCasesFixtures.testQuotesInNestedMethodsImpl[F, A]

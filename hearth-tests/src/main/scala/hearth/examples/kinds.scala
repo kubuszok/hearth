@@ -52,6 +52,7 @@ trait HigherKinded1[F[_]]
 
 /** A higher-kinded algebra with an extra, plain type parameter. */
 trait HigherKindedWithExtra[F[_], A]
+trait HigherKinded2[F[_, _]]
 
 /** Non-generic supertype of [[MyTC]], so that macro fixtures can splice `instance.name` without referencing the phantom
   * constructor label in generated trees.

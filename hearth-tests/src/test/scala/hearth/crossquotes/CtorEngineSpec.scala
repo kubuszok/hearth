@@ -16,6 +16,34 @@ final class CtorEngineSpec extends MacroSuite {
         "leading wildcard is not Any" -> Data(true)
       )
     }
+
+    test("keeps wildcards of type aliases, their bounds, nested wildcards and intersections") {
+      CtorEngineFixtures.testWildcardTypeOfAliasesAndBoundsInGenericMethod[String] <==> Data.map(
+        "scala.Either alias: wildcard accepts any argument" -> Data(true),
+        "scala.Either alias: as in a method without type parameters" -> Data(true),
+        "own alias: wildcard accepts any argument" -> Data(true),
+        "own alias: wildcard is not Any" -> Data(true),
+        "upper bound: accepts the bound" -> Data(true),
+        "upper bound: rejects a supertype of the bound" -> Data(true),
+        "lower bound: accepts a supertype of the bound" -> Data(true),
+        "lower bound: rejects Nothing" -> Data(true),
+        "nested: wildcard accepts any argument" -> Data(true),
+        "nested: as in a method without type parameters" -> Data(true),
+        "intersection: subtype of both parts" -> Data(true),
+        "intersection: not Nothing" -> Data(true)
+      )
+    }
+
+    test("uses the constructor of a Type.Ctor2[AnyK2] evidence declared in a match case or in a lambda") {
+      CtorEngineFixtures.testAnyKLabelInLambda[Map[Boolean, Long]] <==> Data.map(
+        "in a match" -> Data(
+          "hearth.examples.kinds.HigherKinded2[scala.collection.immutable.Map]"
+        ),
+        "in a lambda" -> Data(
+          "hearth.examples.kinds.HigherKinded2[scala.collection.immutable.Map]"
+        )
+      )
+    }
   }
 
   group("Type.CtorK1 and Type.CtorN.fromUntyped of aliases") {

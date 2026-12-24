@@ -366,6 +366,15 @@ while what actually gets generated is the expression's AST.
     what they expanded to when your macro was compiled. A macro called inside `Expr.splice` runs in your macro, so it
     is not affected.
 
+    The macro also gets the arguments it is called with where the quote is spliced:
+    `Expr.quote(Converter.derive(Expr.splice(config)))` passes it the tree of `config`, so a macro that reads its
+    arguments (as configuration DSLs do) works as on Scala 3. On Scala 2 a macro call that cannot be expanded while
+    your macro is compiled - because it reads an `Expr.splice` argument, or because the macro is defined in the same
+    module as your macro - is left as it is in the generated code (since 0.4.8; before, it failed to compile with the
+    called macro's error, or with `macro implementation not found`). For that `Expr.quote` is, on Scala 2, a macro
+    returning a builder that takes the quoted code (`Expr.quote(...)`, `Expr.quote { ... }` and `Expr.quote[A](...)`
+    are written as before).
+
 #### `Expr.splice`
 
 As its name suggests, it _splices_ (or _unquotes_) an AST of an expression back into the code:
