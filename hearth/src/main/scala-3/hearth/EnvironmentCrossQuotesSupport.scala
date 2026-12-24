@@ -63,6 +63,73 @@ trait EnvironmentCrossQuotesSupport { this: Environments =>
       }
     }
 
+    /** The number of type parameters that each type parameter of the type constructor `hkt` takes (0 for a proper type
+      * parameter), for a `TypeRepr` of the current context.
+      */
+    final private[hearth] def typeConstructorParamArities(hkt: Any): List[Int] = {
+      given q: scala.quoted.Quotes = currentCtx
+      import q.reflect.*
+      def arityOfBound(upper: TypeRepr): Int = upper match {
+        case lambda: TypeLambda => lambda.paramNames.size
+        case _                  => 0
+      }
+      hkt.asInstanceOf[TypeRepr].dealias match {
+        case lambda: TypeLambda => lambda.paramBounds.map(bounds => arityOfBound(bounds.hi))
+        case other              =>
+          // `Symbol.info` is experimental on Scala 3.3, so a parameter's kind is read from its bounds as a member.
+          val cls = other.typeSymbol
+          cls.declaredTypes.filter(_.isTypeParam).map { param =>
+            scala.util
+              .Try(cls.typeRef.memberType(param))
+              .toOption
+              .collect { case TypeBounds(_, upper) => arityOfBound(upper) }
+              .getOrElse(0)
+          }
+      }
+    }
+
+    /** The number of type parameters that the type argument `arg` takes (0 for a proper type or a wildcard), for a
+      * `TypeRepr` of the current context.
+      */
+    final private[hearth] def typeArgumentArity(arg: Any): Int = {
+      given q: scala.quoted.Quotes = currentCtx
+      import q.reflect.*
+      arg.asInstanceOf[TypeRepr].dealias match {
+        case _: TypeBounds                   => 0
+        case tpe if tpe <:< TypeRepr.of[Any] => 0
+        case tpe                             => typeConstructorArity(tpe)
+      }
+    }
+
+    /** The engine of the type constructor `hkt` (a `TypeRepr` of the current context), without bounds. */
+    final private[hearth] def ctorEngineOf(hkt: Any): CtorEngine =
+      new CtorEngine(typeConstructorArity(hkt), () => hkt, () => Nil, None)
+
+    /** The `TypeRepr` of a `scala.quoted.Type` of any kind, in the current context. */
+    final private[hearth] def quotedTypeToUntyped(quotedType: Any): Any = {
+      given q: scala.quoted.Quotes = currentCtx
+      etaReduced(q.reflect.TypeRepr.of(using quotedType.asInstanceOf[scala.quoted.Type[Any]]))
+    }
+
+    /** `C` instead of its eta-expansion `[A, B] =>> C[A, B]`, which is how the compiler often passes a constructor
+      * taking higher-kinded parameters - so that it is printed and applied as on Scala 2.
+      */
+    final private[hearth] def etaReduced(tpe: Any): Any = {
+      given q: scala.quoted.Quotes = currentCtx
+      import q.reflect.*
+      def containsParamOf(lambda: TypeLambda, t: TypeRepr): Boolean = t match {
+        case ref: ParamRef            => ref.binder == lambda
+        case AppliedType(tycon, args) => containsParamOf(lambda, tycon) || args.exists(containsParamOf(lambda, _))
+        case _                        => false
+      }
+      tpe.asInstanceOf[TypeRepr] match {
+        case lambda @ TypeLambda(names, _, AppliedType(tycon, args))
+            if args == names.indices.map(lambda.param).toList && !containsParamOf(lambda, tycon) =>
+          tycon
+        case other => other
+      }
+    }
+
     /** A type lambda taking all parameters of `hkt` (of `arity` proper types) but the one at `position`, which is fixed
       * to `fixed` (`TypeRepr`s of the current context).
       */
@@ -144,7 +211,7 @@ trait EnvironmentCrossQuotesSupport { this: Environments =>
       /** `hkt` applied to `args` (`TypeRepr`s of the current context). */
       def applyUntyped(args: List[Any]): Any = {
         given q: scala.quoted.Quotes = currentCtx
-        hktRepr.appliedTo(args.asInstanceOf[List[q.reflect.TypeRepr]])
+        hktRepr.appliedTo(args.map(etaReduced).asInstanceOf[List[q.reflect.TypeRepr]])
       }
 
       /** `hkt` applied to `args` (`scala.quoted.Type`s), as a `scala.quoted.Type`. */

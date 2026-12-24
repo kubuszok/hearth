@@ -489,6 +489,10 @@ val mimaSettings = Seq(
     // MacroCommons cake and implemented ONLY by Hearth's own platform `Type` object (TypesScala2/TypesScala3), so
     // interface and implementation are always evicted together - no user has a standalone `TypeModule` to break.
     exclude[ReversedMissingMethodProblem]("hearth.typed.Types#TypeModule.Cache"),
+    // `Type.Ctor` (the companion with the helpers for user-defined type constructors and `Type.Ctor.Of`) added to the
+    // NESTED trait `TypeConstructors#Ctors`, a parent of `Types#TypeModule` that is implemented ONLY by Hearth's own
+    // platform `Type` object (TypesScala2/TypesScala3) - same reasoning as `Types#TypeModule.Cache` above.
+    exclude[ReversedMissingMethodProblem]("hearth.typed.TypeConstructors#Ctors.Ctor"),
     // Perf: `unsortedMethods` (methods without the expensive position-resolving `sortMethods` pass) added to the
     // NESTED trait `UntypedMethods#UntypedMethodModule`, part of the MacroCommons cake and implemented ONLY by
     // Hearth's own platform `UntypedMethod` object (UntypedMethodsScala2/Scala3) - interface and implementation are
