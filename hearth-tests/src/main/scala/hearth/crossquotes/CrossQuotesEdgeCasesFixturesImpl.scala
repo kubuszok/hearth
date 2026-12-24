@@ -461,6 +461,14 @@ trait CrossQuotesEdgeCasesFixturesImpl { this: MacroCommons =>
     )
   }
 
+  def testUnderscoreLambdaParameterInQuote: Expr[List[String]] = Expr.quote(List(1, 2).map(_ => "a"))
+
+  def testMacroReadingSplicedArgumentInQuote(config: Expr[String]): Expr[String] =
+    Expr.quote(hearth.crossquotes.ConfigDsl.describe(Expr.splice(config)))
+
+  def testMacroOfTheSameModuleInQuote[A: Type]: Expr[String] =
+    Expr.quote(hearth.crossquotes.ConfigDsl.requireConcrete[A] + " " + hearth.crossquotes.ConfigDsl.describe("literal"))
+
   def testQuotesInNestedMethods[F[_], A](FC: Type.Ctor1[F], fa: Expr[F[A]])(implicit A: Type[A]): Expr[Data] = {
     implicit val F: Type.Ctor1[F] = FC
     implicit val FA: Type[F[A]] = F.apply[A]

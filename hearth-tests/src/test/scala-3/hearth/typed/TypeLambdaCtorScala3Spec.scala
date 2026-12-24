@@ -6,6 +6,26 @@ import hearth.data.Data
 /** Macro implementation is in [[TypesFixturesImpl]] */
 final class TypeLambdaCtorScala3Spec extends MacroSuite {
 
+  group("Type.CtorK1.of on the macro's own type parameter, written as a type lambda") {
+
+    test("keeps the type arguments the lambda fixes") {
+      TypesFixtures.testCtorK1OfOwnTypeParameter[[F[_]] =>> examples.kinds.HigherKindedWithExtra[F, String]] <==>
+        "hearth.examples.kinds.HigherKindedWithExtra[scala.Option, java.lang.String]"
+    }
+
+    test("Expr.quote using the lambda as a type argument keeps the fixed type arguments") {
+      TypesFixtures.testQuoteWithCtorK1OfOwnTypeParameter[
+        [F[_]] =>> examples.kinds.HigherKindedWithExtra[F, String]
+      ] <==> "constructed"
+    }
+
+    test("Expr.quote applying the lambda to a constructor") {
+      TypesFixtures.testQuoteApplyingCtorK1OfOwnTypeParameter[
+        [F[_]] =>> examples.kinds.HigherKindedWithExtra[F, String]
+      ] <==> "applied"
+    }
+  }
+
   group("Type.CtorN.of on the macro's own type parameter, written as a type lambda") {
     import TypesFixtures.{testCtor1ArgumentOrder, testCtor2ArgumentOrder}
     import examples.kinds.Arity2

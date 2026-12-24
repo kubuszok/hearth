@@ -50,6 +50,20 @@ object CrossQuotesEdgeCasesFixtures {
   private def testMacroCallsInQuoteImpl[A: Type](using q: Quotes): Expr[Data] =
     new CrossQuotesEdgeCasesFixtures(q).testMacroCallsInQuote[A]
 
+  inline def testUnderscoreLambdaParameterInQuote: List[String] = ${ testUnderscoreLambdaParameterInQuoteImpl }
+  private def testUnderscoreLambdaParameterInQuoteImpl(using q: Quotes): Expr[List[String]] =
+    new CrossQuotesEdgeCasesFixtures(q).testUnderscoreLambdaParameterInQuote
+
+  inline def testMacroReadingSplicedArgumentInQuote(inline config: String): String = ${
+    testMacroReadingSplicedArgumentInQuoteImpl('config)
+  }
+  private def testMacroReadingSplicedArgumentInQuoteImpl(config: Expr[String])(using q: Quotes): Expr[String] =
+    new CrossQuotesEdgeCasesFixtures(q).testMacroReadingSplicedArgumentInQuote(config)
+
+  inline def testMacroOfTheSameModuleInQuote[A]: String = ${ testMacroOfTheSameModuleInQuoteImpl[A] }
+  private def testMacroOfTheSameModuleInQuoteImpl[A: Type](using q: Quotes): Expr[String] =
+    new CrossQuotesEdgeCasesFixtures(q).testMacroOfTheSameModuleInQuote[A]
+
   inline def testQuotesInNestedMethods[F[_], A](inline fa: F[A]): Data = ${ testQuotesInNestedMethodsImpl[F, A]('fa) }
   private def testQuotesInNestedMethodsImpl[F[_]: Type, A: Type](fa: Expr[F[A]])(using q: Quotes): Expr[Data] = {
     val fixtures = new CrossQuotesEdgeCasesFixtures(q)

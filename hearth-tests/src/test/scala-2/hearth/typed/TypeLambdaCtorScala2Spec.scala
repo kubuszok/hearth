@@ -22,6 +22,23 @@ final class TypeLambdaCtorScala2Spec extends MacroSuite {
       testCtorK1OfOwnTypeParameter[Lambda[F[_] => examples.kinds.HigherKindedWithExtra[F, String]]] <==>
         "hearth.examples.kinds.HigherKindedWithExtra[scala.Option, java.lang.String]"
     }
+
+    test("a higher-kinded placeholder lambda keeps the type arguments it fixes") {
+      testCtorK1OfOwnTypeParameter[examples.kinds.HigherKindedWithExtra[*[_], String]] <==>
+        "hearth.examples.kinds.HigherKindedWithExtra[scala.Option, java.lang.String]"
+      TypesFixtures.testQuoteWithCtorK1OfOwnTypeParameter[
+        examples.kinds.HigherKindedWithExtra[*[_], String]
+      ] <==> "constructed"
+    }
+
+    test("Expr.quote applying the lambda to a constructor") {
+      TypesFixtures.testQuoteApplyingCtorK1OfOwnTypeParameter[
+        Lambda[F[_] => examples.kinds.HigherKindedWithExtra[F, String]]
+      ] <==> "applied"
+      TypesFixtures.testQuoteApplyingCtorK1OfOwnTypeParameter[
+        examples.kinds.HigherKindedWithExtra[*[_], String]
+      ] <==> "applied"
+    }
   }
 
   group("Type.CtorN.of on the macro's own type parameter, written as a kind-projector type lambda") {

@@ -249,6 +249,21 @@ On Scala 3 the plugin rewrites these calls after the typer, by symbol (the defau
 [Typed Cross-Quotes on Scala 3](typed-cross-quotes-on-scala-3.md)); the old rewriting before the typer remains
 available with `-P:hearth.cross-quotes:typed=false`.
 
+On Scala 2 the arguments of a macro are typed before the macro runs, so `Expr.quote` alone could not stop the macros
+called in its body from expanding while the macro library compiles (with `Expr.splice` placeholders as arguments, or
+failing with `macro implementation not found` for a macro of the same module). That is why `Expr.quote` is a macro
+returning a `QuoteBuilder` whose `apply` (another macro) takes the body: `Expr.quote` expands before the body is typed,
+marks the body's trees, and installs a macro plugin (`hearth.cq.QuotedMacroCalls`) that leaves the marked macro calls
+that fail to expand as they are. `Expr.quote` puts back the calls that expanded, so all of them expand again where the
+quote is spliced.
+
+`Type.of` in a method with type parameters builds its type in a workaround method and reifies it there. An existential
+type (`F[A, ?]`) reified there would refer to the workaround method, whose signature mentions `scala.reflect` types,
+which the compiler then has to load in the module calling the macro - usually without scala-reflect on its classpath.
+So existential types are built at runtime from free types (`CrossQuotes.withExistentialTypes`). The
+`hearth-tests-without-scala-reflect` module expands macros of `hearth-tests` without scala-reflect on its classpath
+(the build fails if it gets there), and with unused parameters reported as errors.
+
 ## FP module
 
 While not strictly required for writing macros it is very convenient to:

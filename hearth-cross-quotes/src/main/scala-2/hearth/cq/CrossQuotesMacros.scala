@@ -637,6 +637,40 @@ final class CrossQuotesMacros(val c: blackbox.Context) extends ShowCodePrettySca
     restorer.transform(tree)
   }
 
+  /** `_ => body` is parsed into a parameter with a fresh name (`x$1`) that the compiler knows not to report as unused,
+    * but the quote is printed and parsed again, after which it is an ordinary parameter, reported where the quote is
+    * spliced. So the generated code uses it, with `val _ = param` - under another name, because the parser names that
+    * `val` `x$1` as well.
+    */
+  private def keepWildcardLambdaParamsUnreported(tree: c.Tree): c.Tree = {
+    def isFreshName(name: Name): Boolean = name.decodedName.toString.matches("x\\$\\d+")
+    object transformer extends Transformer {
+      override def transform(tree: Tree): Tree = tree match {
+        case function @ Function(params, body) if params.exists(param => isFreshName(param.name)) =>
+          val renamed = params.map { param =>
+            val isUnused = isFreshName(param.name) && !body.exists {
+              case ident: Ident => ident.name == param.name
+              case _            => false
+            }
+            if (isUnused) treeCopy.ValDef(param, param.mods, freshName("wildcard"), param.tpt, param.rhs) else param
+          }
+          val transformedBody = transform(body)
+          // typed, as the trees around them, for the passes that follow
+          val uses = params.zip(renamed).collect {
+            case (param, renamedParam) if param ne renamedParam =>
+              val paramType = param.symbol.info
+              val ident = c.internal.setSymbol(Ident(renamedParam.name), param.symbol)
+              ValDef(Modifiers(), termNames.WILDCARD, TypeTree(paramType), c.internal.setType(ident, paramType))
+          }
+          if (uses.isEmpty) treeCopy.Function(function, params, transformedBody)
+          else
+            treeCopy.Function(function, renamed, c.internal.setType(Block(uses, transformedBody), transformedBody.tpe))
+        case _ => super.transform(tree)
+      }
+    }
+    transformer.transform(tree)
+  }
+
   private def qualifyStaticModuleRefs(tree: c.Tree): c.Tree = {
     def rootedSelect(fullName: String): c.Tree =
       fullName.split('.').foldLeft(Ident(TermName("_root_")): c.Tree)((acc, part) => Select(acc, TermName(part)))
@@ -705,6 +739,12 @@ final class CrossQuotesMacros(val c: blackbox.Context) extends ShowCodePrettySca
     transformer.transform(tree)
   }
 
+  /** `Expr.quote` - expanded before the body passed to the builder it returns is typed (see [[QuotedMacroCalls]]). */
+  def quoteBuilderImpl: c.Tree = try {
+    QuotedMacroCalls.markQuoteBody(c)
+    q"null.asInstanceOf[${TypeTree(c.macroApplication.tpe.finalResultType)}]"
+  } catch { case e: Throwable => reportIssue(e) }
+
   def quoteImpl[A: c.WeakTypeTag](expr: c.Expr[A]): c.Tree = try {
     val ctx = freshName("ctx")
     val convertProvidedTypesForCrossQuotes = freshName("convertProvidedTypesForCrossQuotes")
@@ -734,7 +774,8 @@ final class CrossQuotesMacros(val c: blackbox.Context) extends ShowCodePrettySca
       }
     // Qualified while the tree is still typed, so that they survive convert's print-then-reparse at a
     // separately-compiled expansion site.
-    val converted = convert(ctx)(qualifyStaticModuleRefs(restoreMacroCalls(expr.tree)))
+    val converted =
+      convert(ctx)(keepWildcardLambdaParamsUnreported(qualifyStaticModuleRefs(restoreMacroCalls(expr.tree))))
 
     // Scala 2 infers a function literal's result type from its body with literal types widened (`"a"` becomes
     // `String`), so a quoted lambda returning a literal type would not conform to its own type. Whether the result is
@@ -862,7 +903,10 @@ final class CrossQuotesMacros(val c: blackbox.Context) extends ShowCodePrettySca
           case _                                   => Select(boundTree(pre), sym.name.toTermName)
         }
       case ThisType(sym) if sym.isPackageClass => packageRef(sym)
-      case _                                   => TypeTree(tpe)
+      // `E <: EntryA[V] with EntryB[V]` - a `TypeTree` of it would not survive the untypecheck of the workaround.
+      case RefinedType(parents, decls) if decls.isEmpty =>
+        CompoundTypeTree(Template(parents.map(boundTree), noSelfType, Nil))
+      case _ => TypeTree(tpe)
     }
     // A bound is only carried over when it consists of plain type references: some symbols report bounds that
     // reference term members (e.g. a private implicit evidence val like `instanceEvidence.Underlying`), and
@@ -871,9 +915,10 @@ final class CrossQuotesMacros(val c: blackbox.Context) extends ShowCodePrettySca
       def loop(t: Type): Boolean = t.dealias match {
         case TypeRef(pre, sym, args) =>
           sym.isType && !sym.isPrivate && loop(pre) && args.forall(loop)
-        case SingleType(_, _) => false // references a term (val/object)
-        case ThisType(sym)    => sym.isPackageClass || !sym.isPrivate
-        case _                => true
+        case SingleType(_, _)            => false // references a term (val/object)
+        case ThisType(sym)               => sym.isPackageClass || !sym.isPrivate
+        case RefinedType(parents, decls) => decls.isEmpty && parents.forall(loop)
+        case _                           => true
       }
       loop(tpe)
     }
@@ -990,21 +1035,33 @@ final class CrossQuotesMacros(val c: blackbox.Context) extends ShowCodePrettySca
       $workaround[..$tpesToReplace](..$weakTypeTagValues)
       """
 
+        // Existential types are built at runtime from free types (see `CrossQuotes.withExistentialTypes`), declared as
+        // additional type parameters of the workaround: `marker[Body, W1, ..., Wn]`.
+        val existentialTypeParams = scala.collection.mutable.ListBuffer.empty[TypeDef]
+        val existentialTypeArgs = scala.collection.mutable.ListBuffer.empty[Tree]
+        val existentialMarkers = scala.collection.mutable.ListBuffer.empty[String]
+
         def fixWorkaroundBody(patchBody: DefDef => c.Tree): c.Tree = {
           val Block(List(ctxVal, ctxImport, unpatchedDef: DefDef), callDef) = c.typecheck(uncheckedResultPrototype)
+          val patchedBody = patchBody(unpatchedDef)
           val patchedDef = treeCopy.DefDef(
             unpatchedDef,
             unpatchedDef.mods,
             unpatchedDef.name,
-            unpatchedDef.tparams,
+            unpatchedDef.tparams ++ existentialTypeParams,
             unpatchedDef.vparamss,
             unpatchedDef.tpt,
-            patchBody(unpatchedDef)
+            patchedBody
           )
+          val patchedCall = callDef match {
+            case Apply(TypeApply(fun, typeArgs), args) if existentialTypeArgs.nonEmpty =>
+              Apply(TypeApply(fun, typeArgs ++ existentialTypeArgs), args)
+            case _ => callDef
+          }
           if (skipWorkaround) noInjectResult
           // Mixing typed and untyped trees makes the later typecheck throw NullPointerExceptions from Symbols:
           //   Cannot invoke "scala.reflect.internal.Types$Type.typeSymbol()" because "tp" is null
-          else c.untypecheck(Block(List(ctxVal, ctxImport, patchedDef), callDef))
+          else c.untypecheck(Block(List(ctxVal, ctxImport, patchedDef), patchedCall))
         }
 
         fixWorkaroundBody { unpatchedDef =>
@@ -1025,11 +1082,54 @@ final class CrossQuotesMacros(val c: blackbox.Context) extends ShowCodePrettySca
               }
             }
 
+            private val wildcardNames = scala.collection.mutable.Map.empty[Symbol, TypeName]
+
             // The patched type has to be reified as a Tree to survive the c.untypecheck of the result: otherwise e.g.
             // `weakTypeTag[Option[B1]]` (B1 being a type parameter) untypechecks to `weakTypeTag`, which retypechecks
             // to `weakTypeTag[B1]`.
-            def typeToTree(t: Type): Tree = t.dealias match {
-              case TypeRef(pre, sym, args) =>
+            def typeToTree(t: Type): Tree = t match {
+              // Matched before dealiasing: dealiasing `Either[A, _$1] forSome { type _$1 }` (`scala.Either` is an alias)
+              // re-quantifies it, which widens the lone covariant `_$1` to `Any`.
+              case ExistentialType(quantified, underlying) if quantified.size <= 7 =>
+                val names = quantified.map(q => freshTypeName(s"wildcard${q.name.decodedName}"))
+                wildcardNames ++= quantified.zip(names)
+                val marker = freshTypeName("existential")
+                // The bounds are passed as arguments of the marker, so the wildcards themselves need none and `Nothing`
+                // can be passed for them.
+                val boundTrees = quantified.flatMap { q =>
+                  val (lower, upper) = q.typeSignature match {
+                    case TypeBounds(lower, upper) => (lower, upper)
+                    case _                        => (definitions.NothingTpe, definitions.AnyTpe)
+                  }
+                  List(typeToTree(lower), typeToTree(upper))
+                }
+                def typeParam(name: TypeName, arity: Int): TypeDef = TypeDef(
+                  Modifiers(Flag.PARAM),
+                  name,
+                  List.fill(arity)(
+                    TypeDef(Modifiers(Flag.PARAM), freshTypeName("arg"), Nil, TypeBoundsTree(EmptyTree, EmptyTree))
+                  ),
+                  TypeBoundsTree(EmptyTree, EmptyTree)
+                )
+                val markerArity = 1 + 3 * quantified.size
+                existentialTypeParams ++= names.map(typeParam(_, 0))
+                existentialTypeParams += typeParam(marker, markerArity)
+                existentialTypeArgs ++= names.map(_ =>
+                  packageMemberRef(definitions.ScalaPackageClass, TypeName("Nothing"))
+                )
+                existentialTypeArgs += packageMemberRef(definitions.ScalaPackageClass, TypeName(s"Tuple$markerArity"))
+                existentialMarkers += marker.decodedName.toString
+                val wildcardsWithBounds = names.zip(boundTrees.grouped(2).toList).flatMap { case (name, bounds) =>
+                  Ident(name) :: bounds
+                }
+                AppliedTypeTree(Ident(marker), typeToTree(underlying) :: wildcardsWithBounds)
+              case ExistentialType(quantified, underlying) =>
+                ExistentialTypeTree(typeToTree(underlying), quantified.map(existentialTypeDef(_, typeToTree)))
+              case _ => dealiasedTypeToTree(t.dealias)
+            }
+            def dealiasedTypeToTree(t: Type): Tree = t match {
+              case TypeRef(NoPrefix, sym, Nil) if wildcardNames.contains(sym) => Ident(wildcardNames(sym))
+              case TypeRef(pre, sym, args)                                    =>
                 val base: Tree = pre match {
                   // unqualified simple type (e.g. List, MyType)
                   case NoPrefix => Ident(sym.name.toTypeName)
@@ -1046,13 +1146,13 @@ final class CrossQuotesMacros(val c: blackbox.Context) extends ShowCodePrettySca
                   case ThisType(pkg) if pkg.isPackageClass => packageMemberRef(pkg, sym.name.toTermName)
                   case _                                   => Select(typeToTree(pre), sym.name.toTermName)
                 }
-              case ThisType(sym) if sym.isPackageClass => packageRef(sym)
-              case ThisType(sym)                       => This(sym.name.toTypeName)
-              case ConstantType(c)                     => Literal(c)
-              case AnnotatedType(_, underlying)        => typeToTree(underlying)
-              // `Either[A, ?]` - without its quantifier the wildcard would be an unknown type.
-              case ExistentialType(quantified, underlying) =>
-                ExistentialTypeTree(typeToTree(underlying), quantified.map(existentialTypeDef(_, typeToTree)))
+              case ThisType(sym) if sym.isPackageClass          => packageRef(sym)
+              case ThisType(sym)                                => This(sym.name.toTypeName)
+              case ConstantType(c)                              => Literal(c)
+              case AnnotatedType(_, underlying)                 => typeToTree(underlying)
+              case ExistentialType(_, _)                        => typeToTree(t)
+              case RefinedType(parents, decls) if decls.isEmpty =>
+                CompoundTypeTree(Template(parents.map(typeToTree), noSelfType, Nil))
               case other => TypeTree(other) // fallback
             }
 
@@ -1065,7 +1165,12 @@ final class CrossQuotesMacros(val c: blackbox.Context) extends ShowCodePrettySca
             }
           }
 
-          q"""$ctx2.weakTypeTag[${typePatcher.transform(weakTypeTagOf)}].asInstanceOf[Type[$weakTypeTagOf]]"""
+          val patched = typePatcher.transform(weakTypeTagOf)
+          if (existentialMarkers.isEmpty)
+            q"""$ctx2.weakTypeTag[$patched].asInstanceOf[Type[$weakTypeTagOf]]"""
+          else
+            q"""CrossQuotes.withExistentialTypes($ctx2.weakTypeTag[$patched], _root_.scala.List(..${existentialMarkers.toList}))
+              .asInstanceOf[Type[$weakTypeTagOf]]"""
         }
       }.pipe(wrapWithHKTSubstitution).pipe(wrapWithLocalTypeParams)
   }
@@ -1202,6 +1307,21 @@ final class CrossQuotesMacros(val c: blackbox.Context) extends ShowCodePrettySca
     * Only type parameters are included (not concrete types like `java.lang.Boolean`) because concrete types don't need
     * injection — they're globally available and resolve correctly without the workaround mechanism.
     */
+  /** The symbol of a `val` found in the tree of the enclosing method.
+    *
+    * The cases of a pattern-matching anonymous function (`option.map { case (a, b) => ... }`) are typed as a copy, so
+    * the `val`s in them have no symbol in that tree - the `val` in scope at the expansion site is looked up by name
+    * then.
+    */
+  private def typedSymbolOf(vd: ValDef): Symbol =
+    if (vd.symbol != null && vd.symbol != NoSymbol) vd.symbol
+    else
+      scala.util
+        .Try(c.typecheck(Ident(vd.name), silent = true).symbol)
+        .toOption
+        .filter(sym => sym != null && sym != NoSymbol && sym.isTerm && sym.isImplicit && sym.pos.point == vd.pos.point)
+        .getOrElse(NoSymbol)
+
   private def enclosingMethodImplicitTypes: List[(Type, String)] = try {
     val result = scala.collection.mutable.ListBuffer[(Type, String)]()
     val expansionPos = c.enclosingPosition
@@ -1220,16 +1340,17 @@ final class CrossQuotesMacros(val c: blackbox.Context) extends ShowCodePrettySca
               if vd.mods.hasFlag(Flag.IMPLICIT) &&
                 !vd.name.isImportedCrossTypeImplicit &&
                 isBeforeExpansionPoint(vd.pos) &&
-                vd.symbol != null =>
+                typedSymbolOf(vd) != NoSymbol =>
+            val info = typedSymbolOf(vd).info
             scala.util
               .Try {
-                vd.symbol.info match {
+                info match {
                   case TypeRef(_, _, List(innerType)) if !innerType.typeSymbol.isClass => innerType
                 }
               }
               .orElse(scala.util.Try {
                 // Fallback: detect Type.CtorN[F] and extract the HKT F
-                extractCtorHKT(vd.symbol.info).filter(isSubstitutableConstructor).get
+                extractCtorHKT(info).filter(isSubstitutableConstructor).get
               })
               .toOption
               .foreach { tpeToReplace =>
@@ -1267,8 +1388,8 @@ final class CrossQuotesMacros(val c: blackbox.Context) extends ShowCodePrettySca
           case vd: ValDef
               if vd.mods.hasFlag(Flag.IMPLICIT) &&
                 isBeforeExpansionPoint(vd.pos) &&
-                vd.symbol != null =>
-            extractCtorHKT(vd.symbol.info)
+                typedSymbolOf(vd) != NoSymbol =>
+            extractCtorHKT(typedSymbolOf(vd).info)
               .filter(isSubstitutableConstructor)
               .foreach { hktTpe =>
                 result += (hktTpe -> vd.name.decodedName.toString)

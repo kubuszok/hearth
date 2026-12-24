@@ -13,6 +13,16 @@ object CtorEngineFixtures {
   private def testWildcardTypeOfInGenericMethodImpl[A: Type](using q: Quotes): Expr[Data] =
     new CtorEngineFixtures(q).testWildcardTypeOfInGenericMethod[A]
 
+  inline def testWildcardTypeOfAliasesAndBoundsInGenericMethod[A]: Data = ${
+    testWildcardTypeOfAliasesAndBoundsInGenericMethodImpl[A]
+  }
+  private def testWildcardTypeOfAliasesAndBoundsInGenericMethodImpl[A: Type](using q: Quotes): Expr[Data] =
+    new CtorEngineFixtures(q).testWildcardTypeOfAliasesAndBoundsInGenericMethod[A]
+
+  inline def testAnyKLabelInLambda[A]: Data = ${ testAnyKLabelInLambdaImpl[A] }
+  private def testAnyKLabelInLambdaImpl[A: Type](using q: Quotes): Expr[Data] =
+    new CtorEngineFixtures(q).testAnyKLabelInLambda[A]
+
   inline def testCtorK1OfAliasFixingAParameter: Data = ${ testCtorK1OfAliasFixingAParameterImpl }
   private def testCtorK1OfAliasFixingAParameterImpl(using q: Quotes): Expr[Data] =
     new CtorEngineFixtures(q).testCtorK1OfAliasFixingAParameter

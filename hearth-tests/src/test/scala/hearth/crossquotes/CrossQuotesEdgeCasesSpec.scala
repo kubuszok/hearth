@@ -206,6 +206,14 @@ final class CrossQuotesEdgeCasesSpec extends MacroSuite {
         )
       }
 
+      test("a macro reading its arguments gets the spliced argument, not a placeholder") {
+        CrossQuotesEdgeCasesFixtures.testMacroReadingSplicedArgumentInQuote("abc") <==> "config: abc"
+      }
+
+      test("a macro defined in the same module as the quote expands where the quote is spliced") {
+        CrossQuotesEdgeCasesFixtures.testMacroOfTheSameModuleInQuote[List[Int]] <==> "concrete config: literal"
+      }
+
       test("should use implicit Type.CtorN of the methods around the one with the quote") {
         CrossQuotesEdgeCasesFixtures.testQuotesInNestedMethods[Option, Int](Option(1)) <==> Data.map(
           "type constructor written in the quote" -> Data("Some(1)"),

@@ -7,6 +7,10 @@ package otherpkg
 final class KebsPortingSpec extends MacroSuite {
 
   final case class IntEntry(value: Int) extends crossquotes.Entry[Int]
+  object LabelledIntEntry extends crossquotes.Entry[Int] with crossquotes.LabelledEntry[Int] {
+    def value: Int = 1
+    def label: String = "labelled"
+  }
 
   group("Type.directChildren of a sealed type declared in a trait") {
 
@@ -52,6 +56,13 @@ final class KebsPortingSpec extends MacroSuite {
         .entries
         .isEmpty
         .toString <==> "true"
+    }
+
+    test("an intersection bound of the macro's type parameter is kept inside Expr.quote") {
+      crossquotes.KebsCrossQuotesFixtures
+        .testIntersectionBoundedTypeParamsInQuote[Int, LabelledIntEntry.type](LabelledIntEntry)
+        .labels
+        .mkString <==> "labelled"
     }
   }
 }
