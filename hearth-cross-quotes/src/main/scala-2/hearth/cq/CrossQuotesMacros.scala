@@ -591,12 +591,10 @@ final class CrossQuotesMacros(val c: blackbox.Context) extends ShowCodePrettySca
     val ctx = freshName("ctx")
     val hktSym = HKT.typeSymbol
     val hktExpr =
-      if (hktSym.isType && hktSym.asType.isParameter && hktSym.owner.isMethod) {
+      if (hktSym.isType && (hktSym.asType.isParameter || (hktSym.asType.isAbstract && !hktSym.isClass))) {
         val name = hktSym.name.decodedName.toString
-        (enclosingMethodCtorHKTTypes ++ outerEnclosingMethodImplicitTypes).collectFirst {
-          case (tpe, evidence) if tpe.typeSymbol.name.decodedName.toString == name => evidence
-        } match {
-          case Some(evidence) => q"${Ident(TermName(evidence))}.asUntyped"
+        ctorEvidenceFor(name) match {
+          case Some(evidence) => q"${Ident(TermName(evidence.name))}.asUntyped"
           case None           =>
             fail(
               s"`$name` is a type parameter of `${hktSym.owner.name.decodedName}`, so the type constructor it stands for is unknown here - take its evidence as an implicit parameter of `${hktSym.owner.name.decodedName}` instead"
@@ -909,10 +907,23 @@ final class CrossQuotesMacros(val c: blackbox.Context) extends ShowCodePrettySca
 
     // HKT candidates (type constructors from Type.CtorN) cannot use WeakTypeTag[F], so they are substituted afterwards.
     // Only Type.CtorN.Bounded[..., HKT] implicits qualify - NOT arbitrary HKT types like DirectStyle[F].
-    val hktCandidates: List[(Type, String)] =
-      enclosingMethodCtorHKTTypes.filterNot { case (_, renamed) =>
-        excludingSet(renamed)
-      }
+    val hktCandidates: List[(Type, String)] = {
+      val tpe = weakTypeTagOf.tpe
+      def mentionsConstructor =
+        tpe != null && tpe.exists { part =>
+          val constructor = part.typeConstructor
+          constructor.typeParams.nonEmpty && isSubstitutableConstructor(constructor)
+        }
+      if (!mentionsConstructor) Nil
+      else
+        ctorEvidencesInScope
+          .map(_.hktName)
+          .distinct
+          .filter(name => tpe != null && tpe.exists(_.typeSymbol.name.decodedName.toString == name))
+          .flatMap(ctorEvidenceFor)
+          .filterNot(ev => excludingSet(ev.name))
+          .map(ev => ev.hkt -> ev.name)
+    }
 
     val selfShadowedNames = selfReferenceShadowNames
 
@@ -1024,13 +1035,18 @@ final class CrossQuotesMacros(val c: blackbox.Context) extends ShowCodePrettySca
           val isLabel = Literal(Constant(isConstructorLabel(hktTpe.typeSymbol)))
           val implRef = Ident(TermName(implicitName))
           val symVar = freshName("hktSym")
+          // `substituteTypes` replaces only references without a prefix, which a label (`this.AnyK1`) or an abstract
+          // type member (`this.F`) has.
+          val hasPrefix = hktTpe.typeConstructor match {
+            case TypeRef(NoPrefix, _, _) => false
+            case _                       => true
+          }
           List(
             q"var $symVar: $ctxSub.universe.Symbol = $ctxSub.universe.NoSymbol",
             q"""$rawTpe.foreach { (t: $ctxSub.universe.Type) =>
               if (t.typeSymbol.name.toString == $symName && ($isLabel || !t.typeSymbol.isClass)) $symVar = t.typeSymbol
             }""",
-            // `substituteTypes` replaces only references without a prefix, which a label (`this.AnyK1`) has.
-            if (isConstructorLabel(hktTpe.typeSymbol))
+            if (isConstructorLabel(hktTpe.typeSymbol) || hasPrefix)
               q"""if ($symVar != $ctxSub.universe.NoSymbol) {
                 val ctorTpe = $implRef.asUntyped.asInstanceOf[$ctxSub.universe.Type]
                 $fixedTpe = $fixedTpe.map { (t: $ctxSub.universe.Type) =>
@@ -1423,50 +1439,158 @@ final class CrossQuotesMacros(val c: blackbox.Context) extends ShowCodePrettySca
     result.toList
   } catch { case _: Throwable => Nil }
 
-  /** Collects HKT types from Type.CtorN implicit vals in the enclosing method.
-    *
-    * Returns (hktType, implicitValName) pairs where hktType is the extracted type constructor (e.g. F from
-    * Type.Ctor1[F]) and implicitValName is the val's name (e.g. "FC"). Only includes candidates from Type.CtorN, not
-    * arbitrary HKT types.
-    */
-  private def enclosingMethodCtorHKTTypes: List[(Type, String)] = try {
-    val result = scala.collection.mutable.ListBuffer[(Type, String)]()
-    val expansionPos = c.enclosingPosition
+  /** An implicit value in scope that is an evidence of the type constructor `hkt` (see `extractCtorHKT`). */
+  private case class CtorEvidence(hktName: String, hkt: Type, name: String, builtIn: Boolean)
 
+  // `Type.CtorN[F]` (unbounded) and `Type.CtorK1[F]`: preferred over the other evidences of `F`.
+  private def isBuiltInCtor(tpe: Type): Boolean = tpe.dealias match {
+    case TypeRef(_, sym, args) if sym.name.toString == "Bounded" && sym.owner.name.toString.matches("Ctor\\d+") =>
+      args.init.grouped(2).forall {
+        case List(lower, upper) => lower =:= definitions.NothingTpe && upper =:= definitions.AnyTpe
+        case _                  => false
+      }
+    case TypeRef(_, sym, _) => sym.name.toString == "CtorK1" && sym.owner.name.toString == "Ctors"
+    case _                  => false
+  }
+
+  /** The evidences of type constructors visible where the macro expands, innermost first, without the ones whose name
+    * is shadowed by an inner one: implicit values and parameters of the enclosing method, implicit parameters of the
+    * outer methods, implicit members of the enclosing classes, and imported implicits.
+    */
+  private lazy val ctorEvidencesInScope: List[CtorEvidence] = try {
+    val expansionPos = c.enclosingPosition
     def isBeforeExpansionPoint(pos: Position): Boolean =
       pos != NoPosition &&
-        (pos.line < expansionPos.line ||
-          (pos.line == expansionPos.line && pos.column < expansionPos.column))
+        (pos.line < expansionPos.line || (pos.line == expansionPos.line && pos.column < expansionPos.column))
+    val shadowed = selfReferenceShadowNames
+    def evidence(name: String, tpe: Type): Option[CtorEvidence] =
+      if (shadowed(name)) None
+      else
+        scala.util
+          .Try(extractCtorHKT(tpe).filter(isSubstitutableConstructor))
+          .toOption
+          .flatten
+          .map(hkt => CtorEvidence(hkt.typeSymbol.name.decodedName.toString, hkt, name, isBuiltInCtor(tpe)))
+    def isImplicitValue(sym: Symbol): Boolean =
+      sym.isTerm && sym.isImplicit && (!sym.isMethod || sym.asMethod.isGetter)
 
+    val method = List.newBuilder[(String, Type)]
     @scala.annotation.nowarn
     val enclosingMethod = c.enclosingMethod
-    if (enclosingMethod != EmptyTree) {
-      object finder extends Traverser {
-        override def traverse(tree: Tree): Unit = tree match {
-          case vd: ValDef
-              if vd.mods.hasFlag(Flag.IMPLICIT) &&
-                isBeforeExpansionPoint(vd.pos) &&
-                typedSymbolOf(vd) != NoSymbol =>
-            extractCtorHKT(typedSymbolOf(vd).info)
-              .filter(isSubstitutableConstructor)
-              .foreach { hktTpe =>
-                result += (hktTpe -> vd.name.decodedName.toString)
-              }
-          case _ => super.traverse(tree)
-        }
+    if (enclosingMethod != EmptyTree) new Traverser {
+      override def traverse(tree: Tree): Unit = tree match {
+        case vd: ValDef
+            if vd.mods.hasFlag(Flag.IMPLICIT) && isBeforeExpansionPoint(vd.pos) && typedSymbolOf(vd) != NoSymbol =>
+          method += (vd.name.decodedName.toString -> typedSymbolOf(vd).info)
+        case _ => super.traverse(tree)
       }
-      finder.traverse(enclosingMethod)
-    }
+    }.traverse(enclosingMethod)
 
-    result.toList
+    @scala.annotation.nowarn
+    val nearestMethod: Symbol = enclosingMethod match {
+      case dd: DefDef if dd.symbol != null => dd.symbol
+      case _                               => NoSymbol
+    }
+    val outer = List.newBuilder[(String, Type)]
+    val enclosingClasses = List.newBuilder[Symbol]
+    var owner = c.internal.enclosingOwner
+    while (owner != NoSymbol) {
+      if (owner.isMethod && owner != nearestMethod)
+        for (param <- owner.asMethod.paramLists.flatten if param.isImplicit)
+          outer += (param.name.decodedName.toString -> param.info)
+      if (owner.isClass) enclosingClasses += owner
+      owner = owner.owner
+    }
+    // Implicit members of the enclosing classes, read from their trees: only the ones with a written type, because
+    // asking for an inferred type of a member that is being type-checked breaks the typer.
+    val classes = List.newBuilder[(String, Type)]
+    val classSymbols = enclosingClasses.result()
+    def hasWrittenType(tpt: Tree): Boolean = tpt match {
+      case tt: TypeTree => tt.original != null
+      case other        => !other.isEmpty
+    }
+    @scala.annotation.nowarn // No replacement and it's not going anywhere
+    val unitBody = c.enclosingUnit.body
+    val membersByClass = scala.collection.mutable.Map.empty[Symbol, List[(String, Type)]]
+    new Traverser {
+      override def traverse(tree: Tree): Unit = tree match {
+        case impl: ImplDef if impl.symbol != null && classSymbols.contains(classOf(impl.symbol)) =>
+          membersByClass(classOf(impl.symbol)) = impl.impl.body.collect {
+            case vd: ValDef
+                if vd.mods
+                  .hasFlag(Flag.IMPLICIT) && vd.symbol != null && vd.symbol != NoSymbol && hasWrittenType(vd.tpt) =>
+              vd.name.decodedName.toString.trim -> vd.symbol.info
+            case dd: DefDef
+                if dd.mods.hasFlag(Flag.IMPLICIT) && dd.tparams.isEmpty && dd.vparamss.isEmpty && dd.symbol != null &&
+                  dd.symbol != NoSymbol && hasWrittenType(dd.tpt) =>
+              dd.name.decodedName.toString -> dd.symbol.info.finalResultType
+          }
+          super.traverse(tree)
+        case _ => super.traverse(tree)
+      }
+      private def classOf(sym: Symbol): Symbol = if (sym.isModule) sym.asModule.moduleClass else sym
+    }.traverse(unitBody)
+    classSymbols.foreach(cls => classes ++= membersByClass.getOrElse(cls, Nil))
+
+    val imported = List.newBuilder[(String, Type)]
+    def importsIn(tree: Tree): Unit = new Traverser {
+      override def traverse(tree: Tree): Unit = tree match {
+        case Import(expr, selectors) if isBeforeExpansionPoint(tree.pos) && expr.tpe != null =>
+          selectors.foreach { selector =>
+            if (selector.name == termNames.WILDCARD)
+              expr.tpe.members.filter(isImplicitValue).foreach { member =>
+                scala.util.Try(member.typeSignatureIn(expr.tpe).finalResultType).foreach { tpe =>
+                  imported += (member.name.decodedName.toString.trim -> tpe)
+                }
+              }
+            else {
+              val member = expr.tpe.member(selector.name.toTermName)
+              if (member != NoSymbol && isImplicitValue(member))
+                scala.util.Try(member.typeSignatureIn(expr.tpe).finalResultType).foreach { tpe =>
+                  imported += (Option(selector.rename).getOrElse(selector.name).decodedName.toString -> tpe)
+                }
+            }
+          }
+        case _ => super.traverse(tree)
+      }
+    }.traverse(tree)
+    if (enclosingMethod != EmptyTree) importsIn(enclosingMethod)
+    @scala.annotation.nowarn
+    val enclosingClass = c.enclosingClass
+    if (enclosingClass != EmptyTree) importsIn(enclosingClass)
+
+    // Within the enclosing method a later definition is the inner one (a local value shadowing a parameter).
+    val all = (method.result().reverse ++ outer.result() ++ classes.result() ++ imported.result()).flatMap {
+      case (n, t) =>
+        evidence(n, t)
+    }
+    all.foldLeft(List.empty[CtorEvidence]) { (kept, next) =>
+      if (kept.exists(_.name == next.name)) kept else kept :+ next
+    }
   } catch { case _: Throwable => Nil }
+
+  /** The evidence of the type constructor called `hktName` that Cross-Quotes use: the only built-in one (`Type.CtorN`,
+    * `Type.CtorK1`) in scope, otherwise the only one; with several of them it is ambiguous, which is reported.
+    */
+  private def ctorEvidenceFor(hktName: String): Option[CtorEvidence] = {
+    val all = ctorEvidencesInScope.filter(_.hktName == hktName)
+    val builtIns = all.filter(_.builtIn)
+    def ambiguous(evidences: List[CtorEvidence]): Nothing =
+      c.abort(
+        c.enclosingPosition,
+        s"Cross-Quotes: several type constructor evidences of $hktName are in implicit scope (${evidences.map(_.name).sorted.mkString(", ")}), so it is ambiguous which constructor $hktName stands for - keep only one of them"
+      )
+    if (builtIns.size == 1) builtIns.headOption
+    else if (builtIns.size > 1) ambiguous(builtIns)
+    else if (all.size <= 1) all.headOption
+    else ambiguous(all)
+  }
 
   /** Collects implicit params of type `Type[X]` or `Type.CtorN[F]` from OUTER enclosing methods.
     *
-    * `enclosingMethodImplicitTypes` and `enclosingMethodCtorHKTTypes` only inspect the nearest `c.enclosingMethod`.
-    * When macros are nested (e.g., inner `Expr.quote` inside `Expr.splice` inside outer `Expr.quote`), the inner
-    * macro's nearest enclosing method might not have the relevant implicits — they could be on an outer method higher
-    * up the call chain.
+    * `enclosingMethodImplicitTypes` only inspects the nearest `c.enclosingMethod`. When macros are nested (e.g., inner
+    * `Expr.quote` inside `Expr.splice` inside outer `Expr.quote`), the inner macro's nearest enclosing method might not
+    * have the relevant implicits — they could be on an outer method higher up the call chain.
     *
     * This method walks the owner chain via `c.internal.enclosingOwner` to find implicit params from all enclosing
     * methods, skipping the nearest one (already covered by the other methods).
@@ -1733,7 +1857,16 @@ final class CrossQuotesMacros(val c: blackbox.Context) extends ShowCodePrettySca
       private val caches = scala.collection.mutable.Map.empty[String, Option[Cache]]
 
       def find(name: Name, symbol: Symbol): Option[Cache] =
-        caches.getOrElseUpdate(name.toString, Cache.forTypeName(name.toString).orElse(Cache.forHKTSymbol(symbol)))
+        caches.getOrElseUpdate(
+          name.toString,
+          Cache
+            .forTypeName(name.toString)
+            .orElse {
+              if (symbol == null || symbol == NoSymbol || !symbol.isType || symbol.asType.typeParams.isEmpty) None
+              else ctorEvidenceFor(name.decodedName.toString).flatMap(ev => Cache.forHKTType(ev.name, ev.hkt))
+            }
+            .orElse(Cache.forHKTSymbol(symbol))
+        )
       def find(symbol: Symbol): Option[Cache] = find(symbol.name, symbol)
 
       /** Register an HKT type so that Ident(TypeName("F")) resolves to its stub. */
@@ -1754,8 +1887,10 @@ final class CrossQuotesMacros(val c: blackbox.Context) extends ShowCodePrettySca
       // Same-class implicit vals are only used here (not in TypeWithUnderlyingInjected) because
       // their ThisType prefixes cause issues in the WeakTypeTag workaround mechanism.
       private val caches =
-        (importedUnderlyingTypes ++ enclosingMethodImplicitTypes ++ sameClassImplicitTypes ++ outerEnclosingMethodImplicitTypes).flatMap {
-          case (tpe, name) =>
+        (importedUnderlyingTypes ++ enclosingMethodImplicitTypes ++ sameClassImplicitTypes ++ outerEnclosingMethodImplicitTypes)
+          // type constructors are resolved by `AbstractTypes.find`, only when the quote uses them
+          .filter { case (tpe, _) => tpe.typeParams.isEmpty }
+          .flatMap { case (tpe, name) =>
             def byName = Cache.forTypeName(name)
             def byType = try
               Cache.forTypeName(renderCode(tpe))
@@ -1779,7 +1914,8 @@ final class CrossQuotesMacros(val c: blackbox.Context) extends ShowCodePrettySca
               }
               tpe -> cache
             }
-        }.toMap
+          }
+          .toMap
 
       // It's riddiculous but:
       //  - we have both: someValue.Underlying (type Underlying = ...)
@@ -1808,7 +1944,11 @@ final class CrossQuotesMacros(val c: blackbox.Context) extends ShowCodePrettySca
     locally { ImportedTypes; () }
 
     override def transform(tree: Tree): Tree = tree match {
-      case s: Select if s.symbol != null && isConstructorLabel(s.symbol) =>
+      // A label (`this.AnyK1`) or an abstract type member (`this.F`) that stands for a constructor.
+      case s: Select
+          if s.symbol != null && s.symbol.isType &&
+            (isConstructorLabel(s.symbol) ||
+              (s.symbol.asType.isAbstract && !s.symbol.isClass && s.symbol.asType.typeParams.nonEmpty)) =>
         AbstractTypes.find(s.symbol).map(_.ident).getOrElse(super.transform(s))
       // Transform references like someValue.Underlying to Ident(ImportStub).
       case s: Select =>
