@@ -450,8 +450,82 @@ trait UntypedTypesScala3 extends UntypedTypes { this: MacroCommonsScala3 =>
 
     private lazy val tupleConsSymbol: Symbol = Symbol.requiredClass("scala.*:")
 
-    override private[hearth] def unionOf(members: NonEmptyList[UntypedType]): Option[UntypedType] =
+    override def unionOf(members: NonEmptyList[UntypedType]): Option[UntypedType] =
       Some(members.tail.foldLeft(members.head)(OrType(_, _)))
+
+    override def unionMembers(instanceTpe: UntypedType): Option[List[UntypedType]] = {
+      def members(tpe: TypeRepr): List[TypeRepr] = tpe.dealias match {
+        case OrType(left, right) => members(left) ++ members(right)
+        case _                   => List(tpe)
+      }
+      instanceTpe.dealias match {
+        case union: OrType => Some(members(union))
+        case _             => None
+      }
+    }
+
+    override def intersectionMembers(instanceTpe: UntypedType): Option[List[UntypedType]] = {
+      def members(tpe: TypeRepr): List[TypeRepr] = tpe.dealias match {
+        case AndType(left, right) => members(left) ++ members(right)
+        case _                    => List(tpe)
+      }
+      instanceTpe.dealias match {
+        case intersection: AndType => Some(members(intersection))
+        case _                     => None
+      }
+    }
+
+    override def intersectionOf(members: NonEmptyList[UntypedType]): UntypedType =
+      members.tail.foldLeft(members.head)(AndType(_, _))
+
+    override def typeMember(instanceTpe: UntypedType, name: String): Option[UntypedType] = {
+      // `memberType` reads the member's definition as seen from a prefix, which does not include the refinements of the
+      // prefix itself (`PipeDerivation[F] { type Context = Int }`), so those are read first.
+      val fixedByRefinement = refinementAliases(instanceTpe).reverseIterator.collectFirst { case (`name`, alias) =>
+        alias
+      }
+      fixedByRefinement.orElse {
+        val member = instanceTpe.typeSymbol.typeMember(name)
+        if member.isNoSymbol || member.isClassDef then None
+        else
+          instanceTpe.memberType(member) match {
+            case TypeBounds(low, high) if low =:= high => Some(high)
+            case _                                     => None
+          }
+      }
+    }
+
+    override def symbolFullName(instanceTpe: UntypedType): Option[String] = {
+      def namedSymbol(tpe: TypeRepr): Option[Symbol] = tpe.dealias match {
+        case term: TermRef if term.termSymbol.flags.is(Flags.Module) => Some(term.termSymbol.moduleClass)
+        case term: TermRef if term.termSymbol.flags.is(Flags.Enum)   => Some(term.termSymbol)
+        case singleton @ (_: TermRef | _: ConstantType)              => namedSymbol(singleton.widen)
+        case ThisType(cls)                                           => Some(cls.typeSymbol)
+        case AnnotatedType(underlying, _)                            => namedSymbol(underlying)
+        case Refinement(parent, _, _)                                => namedSymbol(parent)
+        case AppliedType(tycon, _)                                   => namedSymbol(tycon)
+        case ref: TypeRef if !ref.typeSymbol.isNoSymbol && !ref.typeSymbol.flags.is(Flags.Param) =>
+          Some(ref.typeSymbol)
+        case _ => None
+      }
+      def isSkippedOwner(owner: Symbol): Boolean = {
+        val name = owner.name
+        (owner.isTerm && !owner.flags.is(Flags.Module) && !owner.flags.is(Flags.Package)) || name == "package" ||
+        name == "package$" || name.endsWith("$package") || name.endsWith("$package$") || name == "<root>" ||
+        name == "<empty>" || name == "_root_"
+      }
+      def segmentName(sym: Symbol): String = {
+        val name = sym.name
+        if sym.flags.is(Flags.Module) && sym.isClassDef && name.endsWith("$") then name.dropRight(1) else name
+      }
+      def ownerSegments(owner: Symbol): List[String] =
+        if owner.isNoSymbol then Nil
+        else if isSkippedOwner(owner) then ownerSegments(owner.maybeOwner)
+        // A module and its module class are both owners of what is nested in the object: name it once.
+        else if owner.isTerm && owner.flags.is(Flags.Module) then ownerSegments(owner.maybeOwner)
+        else ownerSegments(owner.maybeOwner) :+ segmentName(owner)
+      namedSymbol(instanceTpe).map(sym => (ownerSegments(sym.maybeOwner) :+ segmentName(sym)).mkString("."))
+    }
 
     override private[hearth] def genericTupleElements(instanceTpe: UntypedType): Option[List[UntypedType]] = {
       // `simplified` reduces match types (`Tuple.Concat[...]`).
@@ -1287,34 +1361,11 @@ trait UntypedTypesScala3 extends UntypedTypes { this: MacroCommonsScala3 =>
     override def directChildren(instanceTpe: UntypedType): Option[ListMap[String, UntypedType]] =
       directChildrenList(instanceTpe).map(ListMap.from)
 
-    override def directChildrenList(instanceTpe: UntypedType): Option[List[(String, UntypedType)]] = {
+    override def directChildrenList(instanceTpe: UntypedType): Option[List[(String, UntypedType)]] =
       // See through aliases of aliases (`type P2 = Planet.Planet`): the enum object is the prefix of the DEALIASED
       // type, not of the outermost alias (whose prefix would be an unrelated object).
-      val enumTpe = dealiasRecursive(instanceTpe)
       if isEnumeration(instanceTpe) then {
-        val enumObjectTypeOpt: Option[UntypedType] = if enumTpe.typeSymbol.flags.is(Flags.Module) then {
-          Some(enumTpe)
-        } else {
-          // In Scala 3, WeekDay.Value might be a TypeRef(WeekDay.type, "Value")
-          val fromTypeRef =
-            try
-              enumTpe match {
-                case TypeRef(qual, _) if qual.typeSymbol.flags.is(Flags.Module) =>
-                  Some(qual)
-                case _ => None
-              }
-            catch { case _: ClassCastException => None }
-
-          fromTypeRef.orElse {
-            val owner = enumTpe.typeSymbol.owner
-            if owner.isNoSymbol || !owner.flags.is(Flags.Module) then None
-            else {
-              Some(owner.typeRef)
-            }
-          }
-        }
-
-        enumObjectTypeOpt.flatMap { enumObjectType =>
+        enumerationObjectType(instanceTpe).flatMap { enumObjectType =>
           // Get the Value type as seen from the enum object (like Scala 2's enumObjectType.member(TypeName("Value")))
           // We look for the "Value" type member in the enum object's declarations or inherited members
           val enumType = fromTyped[scala.Enumeration]
@@ -1329,14 +1380,16 @@ trait UntypedTypesScala3 extends UntypedTypes { this: MacroCommonsScala3 =>
             // Instead, we check if the val's type has Value (or a subclass) in its baseClasses.
             // A private value cannot be referred to from the expansion site, and a `var` cannot be matched on as a
             // stable value, so neither can be a child we generate code for.
+            // `declarations` are in declaration order, also for an enumeration read from the classpath, which has no
+            // positions to sort by.
+            // An enumeration compiled by Scala 2 (e.g. `BigDecimal.RoundingMode`) has its values as stable getters.
             val children = enumObjectType.typeSymbol.declarations
-              .filter(_.isValDef)
+              .filter(term => term.isValDef || (term.isDefDef && term.flags.is(Flags.StableRealizable)))
               .filterNot(term => term.flags.is(Flags.Private) || term.flags.is(Flags.Mutable))
               .filter { term =>
-                val termType = safeMemberType(enumObjectType, term)
+                val termType = safeMemberType(enumObjectType, term).widenByName
                 typeReprBaseClasses(termType).contains(valueClassSym)
               }
-              .sorted
               .map { term =>
                 // Use the singleton type (e.g. WeekDay.Mon.type) rather than the declared type (WeekDay.Value)
                 // TermRef gives the properly qualified singleton type
@@ -1384,7 +1437,6 @@ trait UntypedTypesScala3 extends UntypedTypes { this: MacroCommonsScala3 =>
         else None
       }
       else None
-    }
 
     /** The compiler registers a constant of a Java enum read from a class file as the enum's child only once the
       * constant's info is completed, so `children` lists only the constants the compiled code has referred to so far,
@@ -1587,6 +1639,44 @@ trait UntypedTypesScala3 extends UntypedTypes { this: MacroCommonsScala3 =>
               .mkString(", ")
           )
       }
+
+    // The type of the object of an `Enumeration` (or of its `Value` type).
+    private def enumerationObjectType(instanceTpe: UntypedType): Option[UntypedType] = {
+      // See through aliases of aliases (`type P2 = Planet.Planet`): the enum object is the prefix of the DEALIASED
+      // type, not of the outermost alias (whose prefix would be an unrelated object).
+      val enumTpe = dealiasRecursive(instanceTpe)
+      if enumTpe.typeSymbol.flags.is(Flags.Module) then Some(enumTpe)
+      else {
+        val fromTypeRef =
+          try
+            enumTpe match {
+              case TypeRef(qual, _) if qual.typeSymbol.flags.is(Flags.Module) => Some(qual)
+              case _                                                          => None
+            }
+          catch { case _: ClassCastException => None }
+        fromTypeRef.orElse {
+          val owner = enumTpe.typeSymbol.owner
+          if owner.isNoSymbol || !owner.flags.is(Flags.Module) then None
+          else Some(owner.typeRef)
+        }
+      }
+    }
+
+    override def enumerationObject(instanceTpe: UntypedType): Option[(UntypedType, UntypedExpr)] =
+      if !isEnumeration(instanceTpe) then None
+      else
+        enumerationObjectType(instanceTpe).flatMap {
+          case path: TermRef => Some((path, Ref.term(path)))
+          // `Obj.this.Value` (an alias defined in the object) and the object's own class: `Obj.this` compiles only
+          // inside the object, so the object is referred to by its path.
+          case other =>
+            val module = other.typeSymbol.companionModule
+            if module.isNoSymbol then None
+            else {
+              val ref = Ref(module)
+              Some((ref.tpe, ref))
+            }
+        }
 
     override def dealias(untyped: UntypedType): UntypedType =
       untyped.dealias
