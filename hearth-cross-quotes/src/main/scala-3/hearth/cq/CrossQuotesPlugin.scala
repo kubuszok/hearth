@@ -42,7 +42,7 @@ final class CrossQuotesPlugin extends StandardPlugin {
     val crossQuotes =
       if CrossQuotesSettings.parseTypedSettingForScala3(options) then new CrossQuotesTypedPhase(loggingEnabled)
       else new CrossQuotesPhase(loggingEnabled)
-    List(new MacroAdaptersPhase(loggingEnabled), crossQuotes)
+    List(new MacroAdaptersPhase(loggingEnabled), new GenerateCtorPhase(loggingEnabled), crossQuotes)
   }
 }
 
