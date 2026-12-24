@@ -655,22 +655,24 @@ trait ExprsEdgeCasesFixturesImpl { this: MacroCommons =>
       // implicit def foundList[A](implicit a: Found[A]): Found[List[A]]
       _ <- cacheLocal.buildImplicitDef(
         "list",
-        "foundList",
-        List(ValDefs.TypeParameter("A")),
-        signature = { typeParameters =>
-          val a = typeParameters.head
+        ValDefs.ImplicitDef(
+          "foundList",
+          List(ValDefs.TypeParameter("A")),
+          signature = { typeParameters =>
+            val a = typeParameters.head
 
-          (List(found.applyTypeArgs(List(a)).as_??), found.applyTypeArgs(List(list.applyTypeArgs(List(a)))).as_??)
-        },
-        body = { (typeParameters, parameters) =>
-          val a = typeParameters.head
-          val foundA = parameters.head
+            (List(found.applyTypeArgs(List(a)).as_??), found.applyTypeArgs(List(list.applyTypeArgs(List(a)))).as_??)
+          },
+          body = { (typeParameters, parameters) =>
+            val a = typeParameters.head
+            val foundA = parameters.head
 
-          val listA = list.applyTypeArgs(List(a)).as_??
-          import listA.Underlying as ListA
-          val description = Expr.quote("list of " + Expr.splice(valueOf(foundA)))
-          Expr.quote(Found.instance[ListA](Expr.splice(description))).as_??(using Type.of[Found[ListA]])
-        }
+            val listA = list.applyTypeArgs(List(a)).as_??
+            import listA.Underlying as ListA
+            val description = Expr.quote("list of " + Expr.splice(valueOf(foundA)))
+            Expr.quote(Found.instance[ListA](Expr.splice(description))).as_??(using Type.of[Found[ListA]])
+          }
+        )
       )
       built <- cacheLocal.get.map(cache => (cache.hasImplicitDef("list"), cache.isImplicitDefBuilt("list")))
       _ <- cacheLocal.buildCachedWith("int", ValDefBuilder.ofVal[Found[Int]]("foundInt", isImplicit = true))(_ =>

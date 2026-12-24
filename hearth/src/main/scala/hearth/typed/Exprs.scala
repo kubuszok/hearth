@@ -1288,6 +1288,18 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
         body: (List[UntypedType], List[Expr_??]) => Expr_??
     ): ValDefs[Unit]
 
+    /** The arguments of [[createImplicitDef]], to build the `def` later - in a [[ValDefsCache]]
+      * (`ValDefsCache.buildImplicitDef`).
+      *
+      * @since 0.4.8
+      */
+    final case class ImplicitDef(
+        freshName: FreshName,
+        typeParameters: List[TypeParameter],
+        signature: List[UntypedType] => (List[??], ??),
+        body: (List[UntypedType], List[Expr_??]) => Expr_??
+    )
+
     def partition[A, B, C](scoped: ValDefs[A])(f: A => Either[B, C]): Either[ValDefs[B], ValDefs[C]]
 
     def closeScope[A](scoped: ValDefs[Expr[A]]): Expr[A]
@@ -1957,14 +1969,7 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
       *
       * @since 0.4.8
       */
-    def buildImplicitDef(
-        cache: ValDefsCache,
-        key: String,
-        freshName: FreshName,
-        typeParameters: List[ValDefs.TypeParameter],
-        signature: List[UntypedType] => (List[??], ??),
-        body: (List[UntypedType], List[Expr_??]) => Expr_??
-    ): ValDefsCache
+    def buildImplicitDef(cache: ValDefsCache, key: String, definition: ValDefs.ImplicitDef): ValDefsCache
 
     /** Whether the implicit `def` stored under `key` was forward-declared or built.
       *
@@ -1982,13 +1987,8 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
 
     def forwardDeclareImplicitDef(key: String): ValDefsCache = ValDefsCache.forwardDeclareImplicitDef(cache, key)
 
-    def buildImplicitDef(
-        key: String,
-        freshName: FreshName,
-        typeParameters: List[ValDefs.TypeParameter],
-        signature: List[UntypedType] => (List[??], ??),
-        body: (List[UntypedType], List[Expr_??]) => Expr_??
-    ): ValDefsCache = ValDefsCache.buildImplicitDef(cache, key, freshName, typeParameters, signature, body)
+    def buildImplicitDef(key: String, definition: ValDefs.ImplicitDef): ValDefsCache =
+      ValDefsCache.buildImplicitDef(cache, key, definition)
 
     def hasImplicitDef(key: String): Boolean = ValDefsCache.hasImplicitDef(cache, key)
 

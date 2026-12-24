@@ -2468,19 +2468,19 @@ body is computed synchronously, when the definition is created (on Scala 3 the t
 compute anything that can fail before.
 
 Such a `def` can be cached in `ValDefsCache` like the definitions of `ValDefBuilder`, so `toValDefs` emits it with
-them. It is not called by name (implicit searches find it), so there is no `getNAry` for it - `hasImplicitDef` tells
+them: `ValDefs.ImplicitDef` holds the arguments of `createImplicitDef`, for `buildImplicitDef` to build it. It is not called by name (implicit searches find it), so there is no `getNAry` for it - `hasImplicitDef` tells
 whether it was forward-declared or built, e.g. for a recursive derivation not to build it twice:
 
 ```scala
 var cache = ValDefsCache.empty
 if (!cache.hasImplicitDef("showList")) {
   cache = cache.forwardDeclareImplicitDef("showList") // optional: marks it as in progress
-  cache = cache.buildImplicitDef("showList", "showList", typeParameters, signature, body)
+  cache = cache.buildImplicitDef("showList", ValDefs.ImplicitDef("showList", typeParameters, signature, body))
 }
 cache.isImplicitDefBuilt("showList") // true
 cache.toValDefs.use(_ => ...)
 
-// with a shared cache: cacheLocal.forwardDeclareImplicitDef(key), cacheLocal.buildImplicitDef(key, ...): MIO[Unit]
+// with a shared cache: cacheLocal.forwardDeclareImplicitDef(key), cacheLocal.buildImplicitDef(key, implicitDef): MIO[Unit]
 ```
 
 `buildImplicitDef` fails with a `HearthRequirementError` when the key was already built, and `toValDefs` when it

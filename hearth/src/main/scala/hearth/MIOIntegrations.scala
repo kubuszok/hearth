@@ -3,7 +3,7 @@ package hearth
 import hearth.fp.effect.*
 import scala.reflect.{classTag, ClassTag}
 
-trait MIOIntegrations { this: MacroCommons =>
+trait MIOIntegrations { this: MacroTypedCommons =>
 
   implicit final class MioExprOps[A](private val io: MIO[Expr[A]]) {
 
@@ -210,15 +210,9 @@ trait MIOIntegrations { this: MacroCommons =>
       *
       * @since 0.4.8
       */
-    def buildImplicitDef(
-        key: String,
-        freshName: FreshName,
-        typeParameters: List[ValDefs.TypeParameter],
-        signature: List[UntypedType] => (List[??], ??),
-        body: (List[UntypedType], List[Expr_??]) => Expr_??
-    ): MIO[Unit] = for {
+    def buildImplicitDef(key: String, definition: ValDefs.ImplicitDef): MIO[Unit] = for {
       cache1 <- cache.get
-      cache2 <- MIO(cache1.buildImplicitDef(key, freshName, typeParameters, signature, body))
+      cache2 <- MIO(cache1.buildImplicitDef(key, definition))
       _ <- cache.set(cache2)
     } yield ()
 

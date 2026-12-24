@@ -4404,18 +4404,21 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
     override def forwardDeclareImplicitDef(cache: ValDefsCache, key: String): ValDefsCache =
       cache.forwardDeclare(implicitDefKey(key), ())
 
-    override def buildImplicitDef(
-        cache: ValDefsCache,
-        key: String,
-        freshName: FreshName,
-        typeParameters: List[ValDefs.TypeParameter],
-        signature: List[UntypedType] => (List[??], ??),
-        body: (List[UntypedType], List[Expr_??]) => Expr_??
-    ): ValDefsCache =
+    override def buildImplicitDef(cache: ValDefsCache, key: String, definition: ValDefs.ImplicitDef): ValDefsCache =
       if cache.isBuilt(implicitDefKey(key)) then hearthRequirementFailed(
         s"buildImplicitDef('$key'): an implicit def with this key was already built"
       )
-      else cache.set(implicitDefKey(key), (), ValDefs.implicitDef(freshName, typeParameters, signature, body))
+      else
+        cache.set(
+          implicitDefKey(key),
+          (),
+          ValDefs.implicitDef(
+            definition.freshName,
+            definition.typeParameters,
+            definition.signature,
+            definition.body
+          )
+        )
 
     override def hasImplicitDef(cache: ValDefsCache, key: String): Boolean =
       cache.get[Unit](implicitDefKey(key)).isDefined
