@@ -402,6 +402,11 @@ val mimaSettings = Seq(
     // `enclosingMacroExpansions` added to the NESTED trait `Environments#EnvironmentModule`, implemented ONLY by Hearth's
     // own `Environment` object (in EnvironmentsScala2/EnvironmentsScala3), same reasoning as `annotated` above.
     exclude[ReversedMissingMethodProblem]("hearth.Environments#EnvironmentModule.enclosingMacroExpansions"),
+    // `currentExpansionOwner` and `isExpandedInside` added to the NESTED trait `Environments#EnvironmentModule`,
+    // implemented ONLY by Hearth's own `Environment` objects (in EnvironmentsScala2/EnvironmentsScala3), same reasoning
+    // as `annotated` above.
+    exclude[ReversedMissingMethodProblem]("hearth.Environments#EnvironmentModule.currentExpansionOwner"),
+    exclude[ReversedMissingMethodProblem]("hearth.Environments#EnvironmentModule.isExpandedInside"),
     // `byNameUnderlying` - the platform hook behind `Parameter.byNameUnderlying` - added to the NESTED trait
     // `UntypedTypes#UntypedTypeModule`, `private[hearth]` and implemented ONLY by Hearth's own `UntypedType` object (in
     // UntypedTypesScala2/UntypedTypesScala3), same reasoning as `annotated` above.

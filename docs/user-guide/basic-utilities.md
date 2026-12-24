@@ -5531,6 +5531,25 @@ A macro the compiler expands only because another one needs its result type (on 
 ascription defined elsewhere, whose type the other macro reads) is not nested, so it expands as usual. Plain
 (non-macro) `inline` methods and the current expansion are not listed.
 
+To tell whether the current expansion is nested in one particular expansion - the one you keep state for, e.g. your
+macro that started an implicit search and records what that search found - keep the owner of that expansion (the
+definition it is in) with `Environment.currentExpansionOwner` (since 0.4.8; an `ExpansionOwner` handle, equal for the
+same definition, valid during the compilation run), and ask in the later expansion
+`Environment.isExpandedInside(owner)`: true when the current expansion is in that definition or in one nested in it,
+as the expansions caused by its implicit searches are. On Scala 2 only a whitebox implicit macro is expanded by the
+search itself: a blackbox one is expanded after the search has chosen it, when the code using the result is
+type-checked (and your state may be gone by then).
+
+!!! example "Recognizing the expansions caused by one's own implicit search"
+
+    ```scala
+    // in the macro that searches
+    MyLibState.searchingFrom = Some(Environment.currentExpansionOwner)
+    val found = try Expr.summonImplicit[Codec[A]] finally MyLibState.searchingFrom = None
+    // in a macro that the search may expand
+    if (MyLibState.searchingFrom.exists(Environment.isExpandedInside)) ... // expanded by that search
+    ```
+
 ### Enclosing scope
 
 Some macros need to know where they are expanded - not only the file and line, but also the definitions around the

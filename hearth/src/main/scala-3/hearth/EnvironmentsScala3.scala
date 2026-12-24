@@ -262,6 +262,12 @@ trait EnvironmentsScala3 extends Environments { this: MacroCommonsScala3 =>
       }
     }
 
+    override def currentExpansionOwner: ExpansionOwner =
+      new ExpansionOwner(Symbol.spliceOwner, Symbol.spliceOwner.fullName)
+
+    override def isExpandedInside(owner: ExpansionOwner): Boolean =
+      Iterator.iterate(Symbol.spliceOwner)(_.maybeOwner).takeWhile(!_.isNoSymbol).exists(_ == owner.symbol)
+
     override def reportInfo(msg: String): Unit = report.info(msg, currentPosition)
     override def reportInfo(msg: String, position: Position): Unit = report.info(msg, position)
     override def reportWarn(msg: String): Unit = report.warning(msg, currentPosition)
