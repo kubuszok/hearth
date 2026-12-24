@@ -274,19 +274,23 @@ trait ExprsEdgeCasesFixturesImpl { this: MacroCommons =>
       cache = ValDefBuilder.ofLazy[Int]("filler").buildCachedWith(cache, key)(_ => Expr(i))
     }
     cache = ValDefBuilder
-      .ofVal[Found[Int]]("foundInt", isImplicit = true)
+      .ofVal[Found[Int]]("foundInt")
+      .asImplicit
       .buildCachedWith(cache, "val")(_ => Expr.quote(Found.instance[Int]("implicit val")))
     cache = ValDefBuilder
-      .ofLazy[Found[String]]("foundString", isImplicit = true)
+      .ofLazy[Found[String]]("foundString")
+      .asImplicit
       .buildCachedWith(cache, "lazy")(_ => Expr.quote(Found.instance[String]("implicit lazy val")))
     cache = ValDefBuilder
-      .ofDef0[Found[Boolean]]("foundBoolean", isImplicit = true)
+      .ofDef0[Found[Boolean]]("foundBoolean")
+      .asImplicit
       .buildCachedWith(cache, "def")(_ => Expr.quote(Found.instance[Boolean]("implicit def")))
     val sumOfFillers = fillers
       .map(key => cache.get0Ary[Int](key).get)
       .reduce((a, b) => Expr.quote(Expr.splice(a) + Expr.splice(b)))
     val notCached = ValDefBuilder
-      .ofLazy[Found[Long]]("foundLong", isImplicit = true)
+      .ofLazy[Found[Long]]("foundLong")
+      .asImplicit
       .buildWith(_ => Expr.quote(Found.instance[Long]("implicit lazy val, not cached")))
 
     cache.toValDefs.use { _ =>
@@ -328,21 +332,26 @@ trait ExprsEdgeCasesFixturesImpl { this: MacroCommons =>
     implicit val foundListIntType: Type[Found[List[Int]]] = FoundListIntTypeEE
     implicit val foundSetLongType: Type[Found[Set[Long]]] = FoundSetLongTypeEE
 
-    val foundInt = ValDefs.createVal(Expr.quote(Found.instance[Int]("int")), "foundInt", isImplicit = true)
+    val foundInt =
+      ValDefBuilder.ofVal[Found[Int]]("foundInt").asImplicit.buildWith(_ => Expr.quote(Found.instance[Int]("int")))
     val foundString =
-      ValDefs.createLazy(Expr.quote(Found.instance[String]("string")), "foundString", isImplicit = true)
+      ValDefBuilder
+        .ofLazy[Found[String]]("foundString")
+        .asImplicit
+        .buildWith(_ => Expr.quote(Found.instance[String]("string")))
     val foundBoolean =
-      ValDefs.createDef(Expr.quote(Found.instance[Boolean]("boolean")), "foundBoolean", isImplicit = true)
+      ValDefBuilder
+        .ofDef0[Found[Boolean]]("foundBoolean")
+        .asImplicit
+        .buildWith(_ => Expr.quote(Found.instance[Boolean]("boolean")))
     // implicit def foundList[A](implicit a: Found[A]): Found[List[A]]
-    val foundList = ValDefs.createImplicitDef(
-      "foundList",
-      List(ValDefs.TypeParameter("A")),
-      signature = { typeParameters =>
+    val foundList = ValDefBuilder
+      .ofImplicitDef("foundList", List(ValDefs.TypeParameterDefinition("A"))) { typeParameters =>
         val a = typeParameters.head.as_??
         import a.Underlying as A
         (List(Type.of[Found[A]].as_??), Type.of[Found[List[A]]].as_??)
-      },
-      body = { (typeParameters, parameters) =>
+      }
+      .buildWith { (typeParameters, parameters) =>
         val a = typeParameters.head.as_??
         import a.Underlying as A
         val found = parameters.head.value.asInstanceOf[Expr[Found[A]]]
@@ -350,32 +359,25 @@ trait ExprsEdgeCasesFixturesImpl { this: MacroCommons =>
           .quote(Found.instance[List[A]]("list of " + Expr.splice(found).value))
           .as_??(using Type.of[Found[List[A]]])
       }
-    )
     // implicit def foundOption(implicit string: Found[String]): Found[Option[String]]
-    val foundOption = ValDefs.createImplicitDef(
-      "foundOption",
-      Nil,
-      signature = _ => (List(foundStringType.as_??), foundOptionStringType.as_??),
-      body = { (_, parameters) =>
+    val foundOption = ValDefBuilder
+      .ofImplicitDef("foundOption", Nil)(_ => (List(foundStringType.as_??), foundOptionStringType.as_??))
+      .buildWith { (_, parameters) =>
         val found = parameters.head.value.asInstanceOf[Expr[Found[String]]]
         Expr.quote(Found.instance[Option[String]]("option of " + Expr.splice(found).value)).as_??
       }
-    )
     // implicit def foundSet[B]: Found[Set[B]]
-    val foundSet = ValDefs.createImplicitDef(
-      "foundSet",
-      List(ValDefs.TypeParameter("B")),
-      signature = { typeParameters =>
+    val foundSet = ValDefBuilder
+      .ofImplicitDef("foundSet", List(ValDefs.TypeParameterDefinition("B"))) { typeParameters =>
         val b = typeParameters.head.as_??
         import b.Underlying as B
         (Nil, Type.of[Found[Set[B]]].as_??)
-      },
-      body = { (typeParameters, _) =>
+      }
+      .buildWith { (typeParameters, _) =>
         val b = typeParameters.head.as_??
         import b.Underlying as B
         Expr.quote(Found.instance[Set[B]]("set")).as_??(using Type.of[Found[Set[B]]])
       }
-    )
 
     foundInt.use { _ =>
       foundString.use { _ =>
@@ -481,120 +483,149 @@ trait ExprsEdgeCasesFixturesImpl { this: MacroCommons =>
       Expr.quote(Found.instance[A](Expr.splice(description))).as_??(using Type.of[Found[A]])
     }
 
-    val foundInt = ValDefs.createVal(Expr.quote(Found.instance[Int]("int")), "foundInt", isImplicit = true)
+    val foundInt =
+      ValDefBuilder.ofVal[Found[Int]]("foundInt").asImplicit.buildWith(_ => Expr.quote(Found.instance[Int]("int")))
     val foundString =
-      ValDefs.createVal(Expr.quote(Found.instance[String]("string")), "foundString", isImplicit = true)
-    val foundKList = ValDefs.createVal(Expr.quote(FoundK.instance[List]("list")), "foundKList", isImplicit = true)
+      ValDefBuilder
+        .ofVal[Found[String]]("foundString")
+        .asImplicit
+        .buildWith(_ => Expr.quote(Found.instance[String]("string")))
+    val foundKList = ValDefBuilder
+      .ofVal[FoundK[List]]("foundKList")
+      .asImplicit
+      .buildWith(_ => Expr.quote(FoundK.instance[List]("list")))
     val foundKTry =
-      ValDefs.createVal(Expr.quote(FoundK.instance[scala.util.Try]("try")), "foundKTry", isImplicit = true)
+      ValDefBuilder
+        .ofVal[FoundK[scala.util.Try]]("foundKTry")
+        .asImplicit
+        .buildWith(_ => Expr.quote(FoundK.instance[scala.util.Try]("try")))
     val foundKVNumbers =
-      ValDefs.createVal(Expr.quote(FoundKV.instance[Numbers]("numbers")), "foundKVNumbers", isImplicit = true)
+      ValDefBuilder
+        .ofVal[FoundKV[Numbers]]("foundKVNumbers")
+        .asImplicit
+        .buildWith(_ => Expr.quote(FoundKV.instance[Numbers]("numbers")))
     val foundKV = UntypedType.typeConstructor(UntypedType.fromTyped[FoundKV[Numbers]])
     // implicit def foundBoundedConstructor[F[X <: AnyVal]](implicit fk: FoundKV[F]): Found[F[Int]]
-    val foundBoundedConstructor = ValDefs.createImplicitDef(
-      "foundBoundedConstructor",
-      List(
-        ValDefs.TypeParameter(
-          "F",
-          List(ValDefs.TypeParameter("X", upperBound = _ => Some(UntypedType.fromTyped[AnyVal](using AnyValTypeEE))))
+    val foundBoundedConstructor = ValDefBuilder
+      .ofImplicitDef(
+        "foundBoundedConstructor",
+        List(
+          ValDefs
+            .TypeParameterDefinition("F")
+            .withTypeParameters(
+              List(
+                ValDefs
+                  .TypeParameterDefinition("X")
+                  .withUpperBound(_ => UntypedType.fromTyped[AnyVal](using AnyValTypeEE))
+              )
+            )
         )
-      ),
-      signature = { typeParameters =>
+      ) { typeParameters =>
         val f = typeParameters.head
         (List(foundKV.applyTypeArgs(List(f)).as_??), foundOf(f.applyTypeArgs(List(int))))
-      },
-      body = { (typeParameters, parameters) =>
+      }
+      .buildWith { (typeParameters, parameters) =>
         val f = typeParameters.head
         val fk = parameters.head
         instance(Expr.quote("bounded constructor " + Expr.splice(valueOf(fk))), f.applyTypeArgs(List(int)).as_??)
       }
-    )
     val foundTKService =
-      ValDefs.createVal(Expr.quote(FoundTK.instance[Service]("service")), "foundTKService", isImplicit = true)
+      ValDefBuilder
+        .ofVal[FoundTK[Service]]("foundTKService")
+        .asImplicit
+        .buildWith(_ => Expr.quote(FoundTK.instance[Service]("service")))
     // implicit def foundApplied[F[_]](implicit fk: FoundK[F]): Found[F[Int]]
-    val foundApplied = ValDefs.createImplicitDef(
-      "foundApplied",
-      List(ValDefs.TypeParameter("F", List(ValDefs.TypeParameter("X")))),
-      signature = { typeParameters =>
+    val foundApplied = ValDefBuilder
+      .ofImplicitDef(
+        "foundApplied",
+        List(ValDefs.TypeParameterDefinition("F").withTypeParameters(List(ValDefs.TypeParameterDefinition("X"))))
+      ) { typeParameters =>
         val f = typeParameters.head
 
         (List(foundK.applyTypeArgs(List(f)).as_??), foundOf(f.applyTypeArgs(List(int))))
-      },
-      body = { (typeParameters, parameters) =>
+      }
+      .buildWith { (typeParameters, parameters) =>
         val f = typeParameters.head
         val fk = parameters.head
 
         val fInt = f.applyTypeArgs(List(int)).as_??
         instance(Expr.quote("applied to " + Expr.splice(valueOf(fk))), fInt)
       }
-    )
     // implicit def foundAlgebra[Alg[_[_]]](implicit tk: FoundTK[Alg]): Found[Alg[Option]]
-    val foundAlgebra = ValDefs.createImplicitDef(
-      "foundAlgebra",
-      List(ValDefs.TypeParameter("Alg", List(ValDefs.TypeParameter("G", List(ValDefs.TypeParameter("X")))))),
-      signature = { typeParameters =>
+    val foundAlgebra = ValDefBuilder
+      .ofImplicitDef(
+        "foundAlgebra",
+        List(
+          ValDefs
+            .TypeParameterDefinition("Alg")
+            .withTypeParameters(
+              List(ValDefs.TypeParameterDefinition("G").withTypeParameters(List(ValDefs.TypeParameterDefinition("X"))))
+            )
+        )
+      ) { typeParameters =>
         val alg = typeParameters.head
 
         (List(foundTK.applyTypeArgs(List(alg)).as_??), foundOf(alg.applyTypeArgs(List(option))))
-      },
-      body = { (typeParameters, parameters) =>
+      }
+      .buildWith { (typeParameters, parameters) =>
         val alg = typeParameters.head
         val tk = parameters.head
 
         instance(Expr.quote(Expr.splice(valueOf(tk)) + " of option"), alg.applyTypeArgs(List(option)).as_??)
       }
-    )
     // implicit def foundIterable[F[X] <: Iterable[X]](implicit fk: FoundK[F]): Found[F[Boolean]]
-    val foundIterable = ValDefs.createImplicitDef(
-      "foundIterable",
-      List(
-        ValDefs.TypeParameter(
-          "F",
-          List(ValDefs.TypeParameter("X")),
-          upperBound =
-            _ => Some(UntypedType.typeConstructor(UntypedType.fromTyped[Iterable[Int]](using IterableIntTypeEE)))
+    val foundIterable = ValDefBuilder
+      .ofImplicitDef(
+        "foundIterable",
+        List(
+          ValDefs
+            .TypeParameterDefinition("F")
+            .withTypeParameters(List(ValDefs.TypeParameterDefinition("X")))
+            .withUpperBound(_ =>
+              UntypedType.typeConstructor(UntypedType.fromTyped[Iterable[Int]](using IterableIntTypeEE))
+            )
         )
-      ),
-      signature = { typeParameters =>
+      ) { typeParameters =>
         val f = typeParameters.head
         (List(foundK.applyTypeArgs(List(f)).as_??), foundOf(f.applyTypeArgs(List(boolean))))
-      },
-      body = { (typeParameters, parameters) =>
+      }
+      .buildWith { (typeParameters, parameters) =>
         val f = typeParameters.head
         val fk = parameters.head
         instance(Expr.quote("iterable " + Expr.splice(valueOf(fk))), f.applyTypeArgs(List(boolean)).as_??)
       }
-    )
     // implicit def foundUpperBounded[A <: AnyVal](implicit a: Found[A]): Found[Option[A]]
-    val foundUpperBounded = ValDefs.createImplicitDef(
-      "foundUpperBounded",
-      List(ValDefs.TypeParameter("A", upperBound = _ => Some(UntypedType.fromTyped[AnyVal](using AnyValTypeEE)))),
-      signature = { typeParameters =>
+    val foundUpperBounded = ValDefBuilder
+      .ofImplicitDef(
+        "foundUpperBounded",
+        List(
+          ValDefs.TypeParameterDefinition("A").withUpperBound(_ => UntypedType.fromTyped[AnyVal](using AnyValTypeEE))
+        )
+      ) { typeParameters =>
         val a = typeParameters.head
         (List(foundOf(a)), foundOf(option.applyTypeArgs(List(a))))
-      },
-      body = { (typeParameters, parameters) =>
+      }
+      .buildWith { (typeParameters, parameters) =>
         val a = typeParameters.head
         val foundA = parameters.head
 
         instance(Expr.quote("upper bounded " + Expr.splice(valueOf(foundA))), option.applyTypeArgs(List(a)).as_??)
       }
-    )
     // implicit def foundLowerBounded[A >: Null](implicit a: Found[A]): Found[Vector[A]]
-    val foundLowerBounded = ValDefs.createImplicitDef(
-      "foundLowerBounded",
-      List(ValDefs.TypeParameter("A", lowerBound = _ => Some(UntypedType.fromTyped[Null](using NullTypeEE)))),
-      signature = { typeParameters =>
+    val foundLowerBounded = ValDefBuilder
+      .ofImplicitDef(
+        "foundLowerBounded",
+        List(ValDefs.TypeParameterDefinition("A").withLowerBound(_ => UntypedType.fromTyped[Null](using NullTypeEE)))
+      ) { typeParameters =>
         val a = typeParameters.head
         (List(foundOf(a)), foundOf(vector.applyTypeArgs(List(a))))
-      },
-      body = { (typeParameters, parameters) =>
+      }
+      .buildWith { (typeParameters, parameters) =>
         val a = typeParameters.head
         val foundA = parameters.head
 
         instance(Expr.quote("lower bounded " + Expr.splice(valueOf(foundA))), vector.applyTypeArgs(List(a)).as_??)
       }
-    )
 
     allOf(
       foundInt.map(_ => ()),
@@ -647,35 +678,27 @@ trait ExprsEdgeCasesFixturesImpl { this: MacroCommons =>
 
     val found = UntypedType.typeConstructor(UntypedType.fromTyped[Found[Int]])
     val list = UntypedType.typeConstructor(UntypedType.fromTyped[List[Int]](using ListIntTypeEE))
+    // implicit def foundList[A](implicit a: Found[A]): Found[List[A]]
+    val foundList = ValDefBuilder.ofImplicitDef("foundList", List(ValDefs.TypeParameterDefinition("A"))) {
+      typeParameters =>
+        val a = typeParameters.head
+        (List(found.applyTypeArgs(List(a)).as_??), found.applyTypeArgs(List(list.applyTypeArgs(List(a)))).as_??)
+    }
     val cacheLocal = ValDefsCache.mlocal
     val result = for {
-      before <- cacheLocal.get.map(cache => (cache.hasImplicitDef("list"), cache.isImplicitDefBuilt("list")))
-      _ <- cacheLocal.forwardDeclareImplicitDef("list")
-      declared <- cacheLocal.get.map(cache => (cache.hasImplicitDef("list"), cache.isImplicitDefBuilt("list")))
-      // implicit def foundList[A](implicit a: Found[A]): Found[List[A]]
-      _ <- cacheLocal.buildImplicitDef(
-        "list",
-        ValDefs.ImplicitDef(
-          "foundList",
-          List(ValDefs.TypeParameter("A")),
-          signature = { typeParameters =>
-            val a = typeParameters.head
-
-            (List(found.applyTypeArgs(List(a)).as_??), found.applyTypeArgs(List(list.applyTypeArgs(List(a)))).as_??)
-          },
-          body = { (typeParameters, parameters) =>
-            val a = typeParameters.head
-            val foundA = parameters.head
-
-            val listA = list.applyTypeArgs(List(a)).as_??
-            import listA.Underlying as ListA
-            val description = Expr.quote("list of " + Expr.splice(valueOf(foundA)))
-            Expr.quote(Found.instance[ListA](Expr.splice(description))).as_??(using Type.of[Found[ListA]])
-          }
-        )
-      )
-      built <- cacheLocal.get.map(cache => (cache.hasImplicitDef("list"), cache.isImplicitDefBuilt("list")))
-      _ <- cacheLocal.buildCachedWith("int", ValDefBuilder.ofVal[Found[Int]]("foundInt", isImplicit = true))(_ =>
+      before <- cacheLocal.get.map(cache => (foundList.isDeclared(cache, "list"), foundList.isBuilt(cache, "list")))
+      _ <- cacheLocal.forwardDeclare("list", foundList)
+      declared <- cacheLocal.get.map(cache => (foundList.isDeclared(cache, "list"), foundList.isBuilt(cache, "list")))
+      _ <- cacheLocal.buildCachedWith("list", foundList) { (typeParameters, parameters) =>
+        val a = typeParameters.head
+        val foundA = parameters.head
+        val listA = list.applyTypeArgs(List(a)).as_??
+        import listA.Underlying as ListA
+        val description = Expr.quote("list of " + Expr.splice(valueOf(foundA)))
+        Expr.quote(Found.instance[ListA](Expr.splice(description))).as_??(using Type.of[Found[ListA]])
+      }
+      built <- cacheLocal.get.map(cache => (foundList.isDeclared(cache, "list"), foundList.isBuilt(cache, "list")))
+      _ <- cacheLocal.buildCachedWith("int", ValDefBuilder.ofVal[Found[Int]]("foundInt").asImplicit)(_ =>
         Expr.quote(Found.instance[Int]("int"))
       )
       cache <- cacheLocal.get
@@ -685,13 +708,34 @@ trait ExprsEdgeCasesFixturesImpl { this: MacroCommons =>
         val listOfInt = summonedByMacroWhereExpanded[Found[List[Int]]]
         Expr.quote {
           Data.map(
-            "(has, is built)" -> Data(Expr.splice(states)),
+            "(is declared, is built)" -> Data(Expr.splice(states)),
             "cached implicit def (found by a macro)" -> Data(Expr.splice(listOfInt).value)
           )
         }
       }
     }
     result.runToExprOrFail("testImplicitDefinitionsInCache")((_, errors) => errors.toVector.mkString("\n"))
+  }
+
+  /** `asImplicit` accepts only a builder fresh from `ofVal`/`ofLazy`/`ofDef0`: a `var` cannot be implicit, a `def` with
+    * parameters would be an implicit conversion, and a mapped builder may have exposed the non-implicit definition.
+    */
+  def testAsImplicitRejectsOtherBuilders: Expr[Data] = {
+    implicit val intType: Type[Int] = IntTypeEE
+    def rejection(builder: => Any): Data =
+      try Data(if (builder != null) "accepted" else "null")
+      catch {
+        case e: HearthRequirementError =>
+          Data(if (e.getMessage.contains("ValDefBuilder.asImplicit")) "rejected" else e.getMessage)
+      }
+    Expr(
+      Data.map(
+        "ofVar" -> rejection(ValDefBuilder.ofVar[Int]("int").asImplicit),
+        "ofDef1" -> rejection(ValDefBuilder.ofDef1[Int, Int]("int", "a").asImplicit),
+        "mapped ofLazy" -> rejection(ValDefBuilder.ofLazy[Int]("int").map(identity).asImplicit),
+        "ofLazy" -> rejection(ValDefBuilder.ofLazy[Int]("int").asImplicit)
+      )
+    )
   }
 
   // Expr.value / Expr.unapply

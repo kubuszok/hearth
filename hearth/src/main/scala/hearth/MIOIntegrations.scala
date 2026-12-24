@@ -3,7 +3,7 @@ package hearth
 import hearth.fp.effect.*
 import scala.reflect.{classTag, ClassTag}
 
-trait MIOIntegrations { this: MacroTypedCommons =>
+trait MIOIntegrations { this: MacroTypedCommons & MacroUntypedCommons =>
 
   implicit final class MioExprOps[A](private val io: MIO[Expr[A]]) {
 
@@ -198,34 +198,14 @@ trait MIOIntegrations { this: MacroTypedCommons =>
 
   implicit final class MLocalCacheOps(private val cache: MLocal[ValDefsCache]) {
 
-    /** Declares the implicit `def` stored under `key`, see `ValDefsCache.forwardDeclareImplicitDef`.
-      *
-      * @since 0.4.8
-      */
-    def forwardDeclareImplicitDef(key: String): MIO[Unit] = for {
-      cache1 <- cache.get
-      _ <- cache.set(cache1.forwardDeclareImplicitDef(key))
-    } yield ()
-
-    /** Builds the implicit `def` stored under `key`, see `ValDefsCache.buildImplicitDef`. Fails if `key` was already
-      * built.
-      *
-      * @since 0.4.8
-      */
-    def buildImplicitDef(key: String, definition: ValDefs.ImplicitDef): MIO[Unit] = for {
-      cache1 <- cache.get
-      cache2 <- MIO(cache1.buildImplicitDef(key, definition))
-      _ <- cache.set(cache2)
-    } yield ()
-
-    /** Declares `key` in the cache before its body is built, so recursive references from a later [[buildCachedWith]]
+    /** Declares `key` in the cache before its body is built, so recursive references from a later `buildCachedWith`
       * resolve to the declaration instead of looping.
       *
-      * Pairs with [[buildCachedWith]] (which forward-declares internally): use this directly when you need the
+      * Pairs with `buildCachedWith` (which forward-declares internally): use this directly when you need the
       * declaration visible before you start building the body.
       *
       * @see
-      *   [[buildCachedWith]] for the combined declare-then-build operation
+      *   `buildCachedWith` for the combined declare-then-build operation
       *
       * @since 0.3.0
       *
@@ -253,7 +233,7 @@ trait MIOIntegrations { this: MacroTypedCommons =>
       * `getNAry` methods (e.g. [[get0Ary]]) before building.
       *
       * @see
-      *   [[forwardDeclare]] for the forward-declaration step done here internally
+      *   `forwardDeclare` for the forward-declaration step done here internally
       *
       * @since 0.3.0
       *
@@ -289,6 +269,37 @@ trait MIOIntegrations { this: MacroTypedCommons =>
         key: String,
         builder: ValDefBuilder[Signature, Returned, Expr[Returned]]
     ): MIO[Unit] = buildCachedWith(key, builder)(identity)
+
+    /** Declares the implicit `def` stored under `key` before it is built, see `ValDefBuilder.ImplicitDefBuilder`.
+      *
+      * @since 0.4.8
+      */
+    def forwardDeclare(key: String, builder: ValDefBuilder.ImplicitDefBuilder): MIO[Unit] = for {
+      cache1 <- cache.get
+      _ <- cache.set(builder.forwardDeclare(cache1, key))
+    } yield ()
+
+    /** Builds the implicit `def` stored under `key` with `body`, forward-declaring it first, see
+      * `ValDefBuilder.ImplicitDefBuilder`.
+      *
+      * '''Fails''' with a [[HearthRequirementError]] if `key` was already built - check `builder.isBuilt` first.
+      *
+      * @since 0.4.8
+      */
+    def buildCachedWith(key: String, builder: ValDefBuilder.ImplicitDefBuilder)(
+        body: ValDefBuilder.ImplicitDefBody
+    ): MIO[Unit] = for {
+      cache1 <- cache.get
+      _ <-
+        if (builder.isBuilt(cache1, key)) MIO(failBuildCachedWith(key))
+        else
+          for {
+            _ <- cache.set(builder.forwardDeclare(cache1, key))
+            cache2 <- cache.get
+            cache3 <- MIO(builder.buildCachedWith(cache2, key)(body))
+            _ <- cache.set(cache3)
+          } yield ()
+    } yield ()
 
     // format: off
     def get0Ary[Returned: Type](key: String): MIO[Option[Expr[Returned]]] =
