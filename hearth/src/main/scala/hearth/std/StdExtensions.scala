@@ -253,7 +253,7 @@ trait StdExtensions { this: MacroCommons =>
   }
   object CtorLikeOf {
 
-    final case class PlainValue[Input, Output](
+    case class PlainValue[Input, Output](
         ctor: Expr[Input] => Expr[Output],
         method: Option[Method]
     ) extends CtorLikeOf[Input, Output] {
@@ -275,7 +275,7 @@ trait StdExtensions { this: MacroCommons =>
       // $COVERAGE-ON$
     }
 
-    final case class EitherStringOrValue[Input, Output](
+    case class EitherStringOrValue[Input, Output](
         ctor: Expr[Input] => Expr[Either[String, Output]],
         method: Option[Method]
     ) extends CtorLikeOf[Input, Output] {
@@ -291,7 +291,7 @@ trait StdExtensions { this: MacroCommons =>
       val Result: Type.Ctor1[Result] = Type.Ctor2.of[Either].setA[String](using Type.of[String])
     }
 
-    final case class EitherIterableStringOrValue[Input, Output](
+    case class EitherIterableStringOrValue[Input, Output](
         ctor: Expr[Input] => Expr[Either[Iterable[String], Output]],
         method: Option[Method]
     ) extends CtorLikeOf[Input, Output] {
@@ -307,7 +307,7 @@ trait StdExtensions { this: MacroCommons =>
       val Result: Type.Ctor1[Result] = Type.Ctor2.of[Either].setA[Iterable[String]](using Type.of[Iterable[String]])
     }
 
-    final case class EitherThrowableOrValue[Input, Output](
+    case class EitherThrowableOrValue[Input, Output](
         ctor: Expr[Input] => Expr[Either[Throwable, Output]],
         method: Option[Method]
     ) extends CtorLikeOf[Input, Output] {
@@ -323,7 +323,7 @@ trait StdExtensions { this: MacroCommons =>
       val Result: Type.Ctor1[Result] = Type.Ctor2.of[Either].setA[Throwable](using Type.of[Throwable])
     }
 
-    final case class EitherIterableThrowableOrValue[Input, Output](
+    case class EitherIterableThrowableOrValue[Input, Output](
         ctor: Expr[Input] => Expr[Either[Iterable[Throwable], Output]],
         method: Option[Method]
     ) extends CtorLikeOf[Input, Output] {

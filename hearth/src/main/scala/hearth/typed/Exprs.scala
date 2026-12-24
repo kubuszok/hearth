@@ -851,7 +851,7 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
   }
   object SummoningResult {
 
-    final case class Found[A](expr: Expr[A]) extends SummoningResult[A]
+    case class Found[A](expr: Expr[A]) extends SummoningResult[A]
     // Not final, so that the lazily computed `reason` can be attached without changing the constructor and the
     // extractor that code compiled against older versions links to.
     case class Ambiguous[A](tpe: Type[A]) extends SummoningResult[A]
@@ -1106,7 +1106,7 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
   object FreshName {
     case object FromType extends FreshName
     case object FromExpr extends FreshName
-    final case class FromPrefix(prefix: String) extends FreshName
+    case class FromPrefix(prefix: String) extends FreshName
 
     /** Allows passing String instead of `FreshName.FromPrefix(value)`.
       *
@@ -2540,7 +2540,7 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
       * @param position
       *   position of the definition
       */
-    final class LocalBinding private[hearth] (
+    class LocalBinding private[hearth] (
         val name: String,
         val tpe: ??,
         val isMutable: Boolean,
@@ -2556,9 +2556,12 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
       *
       * @since 0.4.3
       */
-    final class Reference private[hearth] (val binding: Binding, val position: Option[Position])
+    class Reference private[hearth] (val binding: Binding, val position: Option[Position])
 
     // --- Node types ---
+    //
+    // The node classes are not `final`: Scala 2 drops the outer reference from a final inner class, and then cannot
+    // check it in a type test (`case call: DestructuredExpr.MethodCall`), which it reports as a warning in user code.
 
     /** A resolved method/field call with its applied arguments.
       *
@@ -2568,7 +2571,7 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
       *
       * @since 0.4.0
       */
-    final class MethodCall private[hearth] (
+    class MethodCall private[hearth] (
         val tpe: ??,
         val method: Method,
         appliedPerClause: List[MethodCall.Applied],
@@ -2649,20 +2652,20 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
         *
         * @since 0.4.0
         */
-      final class AppliedInstance private[hearth] (val value: DestructuredExpr) extends Applied
+      class AppliedInstance private[hearth] (val value: DestructuredExpr) extends Applied
 
       /** Type arguments. Maps to [[Method.ApplyTypes]].
         *
         * @since 0.4.0
         */
-      final class AppliedTypes private[hearth] (val typeArgs: List[??]) extends Applied
+      class AppliedTypes private[hearth] (val typeArgs: List[??]) extends Applied
 
       /** Value arguments of the parameter clauses applied in one [[Method.ApplyValues]] step (see
         * [[MethodExpectation.NeedsValues]]).
         *
         * @since 0.4.0
         */
-      final class AppliedValues private[hearth] (val args: List[DestructuredExpr]) extends Applied
+      class AppliedValues private[hearth] (val args: List[DestructuredExpr]) extends Applied
     }
 
     /** A lambda expression: `(params) => body`, or a Scala 3 polymorphic lambda: `[A] => (a: A) => body` (see
@@ -2670,7 +2673,7 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
       *
       * @since 0.4.0
       */
-    final class Lambda private[hearth] (
+    class Lambda private[hearth] (
         val tpe: ??,
         val params: List[Lambda.Param],
         val body: DestructuredExpr,
@@ -2741,7 +2744,7 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
         * @param upperBound
         *   `Any` unless declared (`[A <: Upper]`)
         */
-      final class TypeParam private[hearth] (
+      class TypeParam private[hearth] (
           val name: String,
           val tpe: ??,
           val lowerBound: ??,
@@ -2768,7 +2771,7 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
         *   this to recover e.g. a selected Java-enum value via `Type.Ctor` matching. On Scala 3 the compiler already
         *   retains the precise type, so `declaredTpe == tpe` there.
         */
-      final class Param private[hearth] (val name: String, val tpe: ??, val declaredTpe: ??) extends Binding {
+      class Param private[hearth] (val name: String, val tpe: ??, val declaredTpe: ??) extends Binding {
         private[hearth] def this(name: String, tpe: ??) = this(name, tpe, tpe)
 
         // Set by the platform parser after construction: a new constructor parameter would break binary compatibility.
@@ -2779,7 +2782,7 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
         *
         * @since 0.4.0
         */
-      final class ParamRef private[hearth] (
+      class ParamRef private[hearth] (
           val tpe: ??,
           val param: Param,
           private[hearth] val rebuild: () => UntypedExpr
@@ -2793,7 +2796,7 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
       *
       * @since 0.4.0
       */
-    final class Literal private[hearth] (
+    class Literal private[hearth] (
         val tpe: ??,
         val value: Any,
         private[hearth] val rebuild: () => UntypedExpr
@@ -2814,7 +2817,7 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
       *
       * @since 0.4.0
       */
-    final class Singleton private[hearth] (
+    class Singleton private[hearth] (
         val tpe: ??,
         val name: String,
         private[hearth] val rebuild: () => UntypedExpr
@@ -2827,7 +2830,7 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
       *
       * @since 0.4.0
       */
-    final class Block private[hearth] (
+    class Block private[hearth] (
         val tpe: ??,
         val statements: List[DestructuredExpr],
         val result: DestructuredExpr,
@@ -2848,7 +2851,7 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
       *
       * @since 0.4.3
       */
-    final class ValDefinition private[hearth] (
+    class ValDefinition private[hearth] (
         val tpe: ??,
         val binding: LocalBinding,
         val rhs: DestructuredExpr,
@@ -2867,7 +2870,7 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
       *
       * @since 0.4.3
       */
-    final class LocalReference private[hearth] (
+    class LocalReference private[hearth] (
         val tpe: ??,
         val binding: LocalBinding,
         private[hearth] val rebuild: () => UntypedExpr
@@ -2890,7 +2893,7 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
       *   normalized to the same spelling on both Scala versions: `"*"` for a wildcard (`_` / `*`), `"name"`,
       *   `"name => renamed"`, `"name => _"` (hidden), `"given"` (Scala 3 given selector)
       */
-    final class Import private[hearth] (
+    class Import private[hearth] (
         val tpe: ??,
         val qualifier: DestructuredExpr,
         val selectors: List[String],
@@ -2916,7 +2919,7 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
       * @param name
       *   the defined name
       */
-    final class LocalDefinition private[hearth] (
+    class LocalDefinition private[hearth] (
         val tpe: ??,
         val kind: String,
         val name: String,
@@ -2944,7 +2947,7 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
       *
       * @since 0.4.0
       */
-    final class Varargs private[hearth] (
+    class Varargs private[hearth] (
         val tpe: ??,
         val elements: List[DestructuredExpr],
         private[hearth] val rebuild: () => UntypedExpr
@@ -2959,7 +2962,7 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
       *
       * @since 0.4.0
       */
-    final class NonDestructurable private[hearth] (
+    class NonDestructurable private[hearth] (
         val tpe: ??,
         val raw: UntypedExpr,
         val description: String
@@ -3119,13 +3122,13 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
     private[hearth] object RawArgument {
 
       /** An argument written in the annotation (the name of a named argument is dropped). */
-      final case class Written(expr: UntypedExpr) extends RawArgument
+      case class Written(expr: UntypedExpr) extends RawArgument
 
       /** The elements passed to a vararg parameter, on Scala 3. */
-      final case class Repeated(elements: List[UntypedExpr]) extends RawArgument
+      case class Repeated(elements: List[UntypedExpr]) extends RawArgument
 
       /** A sequence passed to a vararg parameter as `seq: _*` / `seq*`. */
-      final case class Spread(seq: UntypedExpr) extends RawArgument
+      case class Spread(seq: UntypedExpr) extends RawArgument
 
       /** An argument left to the parameter's default. */
       case object Default extends RawArgument

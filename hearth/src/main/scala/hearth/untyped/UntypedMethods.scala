@@ -21,7 +21,7 @@ trait UntypedMethods { this: MacroCommons =>
     sealed trait WithoutInstance extends Invocation
 
     case object Constructor extends WithoutInstance
-    final case class OnModule(module: UntypedExpr) extends WithoutInstance
+    case class OnModule(module: UntypedExpr) extends WithoutInstance
     case object OnInstance extends Invocation
   }
 
@@ -66,8 +66,8 @@ trait UntypedMethods { this: MacroCommons =>
   sealed trait UntypedMethodExpectation extends Product with Serializable
   object UntypedMethodExpectation {
     case object NeedsInstance extends UntypedMethodExpectation
-    final case class NeedsTypes(typeParams: UntypedTypeParameters) extends UntypedMethodExpectation
-    final case class NeedsValues(params: UntypedParameters) extends UntypedMethodExpectation
+    case class NeedsTypes(typeParams: UntypedTypeParameters) extends UntypedMethodExpectation
+    case class NeedsValues(params: UntypedParameters) extends UntypedMethodExpectation
   }
 
   /** Platform-specific untyped parameter representation (`c.universe.TermSymbol` in 2, `quotes.reflect.Symbol` in 3)

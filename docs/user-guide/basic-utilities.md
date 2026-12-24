@@ -5592,9 +5592,8 @@ from the classpath.
     }
     ```
 
-    Matching on `ExtensionLoadingResult`'s case classes (`AllLoaded`, `SomeFailed`, `LoaderFailed`) works, but on Scala 2
-    it warns that "The outer reference in this type test cannot be checked at run time" - `.toEither`, `.fold` or
-    `.toMIO(...)` avoid the warning.
+    Matching on `ExtensionLoadingResult`'s case classes (`AllLoaded`, `SomeFailed`, `LoaderFailed`) works too (before
+    0.4.8 it warned on Scala 2 that "The outer reference in this type test cannot be checked at run time").
 
     It requires `META-INF/services/example.MyMacroExtension` resource to list each extension's implementation
     on a separate line as a fully qualified class name, e.g.

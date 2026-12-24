@@ -860,6 +860,13 @@ lazy val hearthTests = projectMatrix
       if (scalaVersion.value.startsWith("2."))
         Seq("-Wunused:params", "-Wconf:cat=unused-params:s", "-Wconf:cat=unused-params&msg=[$]macro[$]:e")
       else Seq.empty
+    ),
+    // The library silences this warning, which users get in their macros when they type-test a `final` class nested
+    // in the cake (`case call: DestructuredExpr.MethodCall`), so the fixtures, written as users write macros, check it.
+    scalacOptions ++= (
+      if (scalaVersion.value.startsWith("2."))
+        Seq("-Wconf:msg=The outer reference in this type test cannot be checked at run time&src=.*Fixtures[^/]*:e")
+      else Seq.empty
     )
   )
   .jvmPlatform(Seq(versions.scala3), jvmOnlySettings)

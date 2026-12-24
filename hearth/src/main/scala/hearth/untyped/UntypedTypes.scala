@@ -414,7 +414,7 @@ trait UntypedTypes { this: MacroCommons =>
         *
         * @since 0.4.6
         */
-      final case class AliasTo(name: String, tpe: UntypedType) extends UntypedTypeMemberDefinition
+      case class AliasTo(name: String, tpe: UntypedType) extends UntypedTypeMemberDefinition
 
       /** `type name = source.name` (`type name[X] = source.name[X]` for a type constructor) - the member of an existing
         * instance of the parent, e.g. the instance being wrapped. `source` has to be a stable reference (a `val`, a
@@ -422,7 +422,7 @@ trait UntypedTypes { this: MacroCommons =>
         *
         * @since 0.4.6
         */
-      final case class SameAsIn(name: String, source: UntypedExpr) extends UntypedTypeMemberDefinition
+      case class SameAsIn(name: String, source: UntypedExpr) extends UntypedTypeMemberDefinition
     }
 
     /** As the 5-argument `unsafeNewSubtype`, but also defines the abstract type members listed in `typeMembers`.
