@@ -523,7 +523,14 @@ sbt --client "quick-clean-next ; quick-test-next"         # 3.10.2-RC2
 sbt --client "hearthTestsNextLts/testOnly hearth.demo.allfeatures.FastShowPrettySpec"
 ```
 
-CI runs every tier, so a change is only done when all of them pass.
+CI runs every tier (the Next tier on Scala 3 / JVM / JDK 17 only), so a change is only done when all of them pass.
+
+Scala 3.10 limits how deeply nested an expression it types (`-Xmax-fuel`, introduced by
+[scala/scala3#25937](https://github.com/scala/scala3/pull/25937)) and fails with "Recursion limit exceeded" above it -
+for a left-nested `a0 + a1 + ... + aN` chain, already below N = 300. A fixture that generates such a chain (e.g. by
+`foldLeft` over hundreds of expressions) passes on the LTS and Next-LTS tiers but fails on the Next one: build a
+balanced tree (as `sumOfLazyVals` in `ExprsFixturesImpl` does) or a flat varargs call instead, rather than raising
+the limit, because users of the macro would have to raise it as well.
 
 ## Critical Dependency Chain for Testing
 

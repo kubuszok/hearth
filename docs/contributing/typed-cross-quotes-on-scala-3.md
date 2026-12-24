@@ -114,10 +114,8 @@ They compile `src/test/scalajvm/` too, so they run every test of the LTS JVM row
 tests that only the typed mode can pass (lookalike `Expr.quote`, `Expr.splice` and `Type.of` in a macro bundle and
 outside of macro code), which every other Scala 3 row compiles.
 
-There is no untyped row for the Next tier (3.10): the default Next row cannot compile `ExprsSpec` on 3.10
-("Recursion limit exceeded", a 3.10 limit unrelated to Cross-Quotes) and is not run by CI, the old phase works before
-the typer and so depends on fewer compiler internals than the typed one, and the Next-LTS untyped row already runs the
-LTS-built jar on a later compiler.
+There is no untyped row for the Next tier (3.10): the old phase works before the typer and so depends on fewer
+compiler internals than the typed one, and the Next-LTS untyped row already runs the LTS-built jar on a later compiler.
 
 Results of the opt-in phase, before it became the default (the rows were then called `hearthTestsTypedCq*`), on
 2026-12-23:
@@ -127,7 +125,9 @@ Results of the opt-in phase, before it became the default (the rows were then ca
 - `hearthTestsTypedCqNextLts` (3.9.0, same plugin jar): 2294 tests passed;
 - `hearthTestsTypedCqNext` (3.10.2-RC2, same plugin jar): the main sources compile; the test sources fail with
   "Recursion limit exceeded" in `ExprsSpec` (`testLazyValHolders300`) - **the same failure as the default mode**
-  on that tier. With `ExprsSpec.scala` excluded from both rows, the typed row passes 1517 tests and the default row
+  on that tier. It was the 3.10 fuel limit on deeply nested expressions (see "Running the regression tiers" in
+  [Guidelines for tests](guidelines-for-tests.md)), hit by the fixture's 300-element `+` chain, unrelated to
+  Cross-Quotes; the fixture now builds a balanced sum. With `ExprsSpec.scala` excluded from both rows, the typed row passes 1517 tests and the default row
   1515 (the difference is the 2 typed-only tests);
 - the typed-only tests do not compile in the default mode (`Found: (20 : Int) Required: Expr[A]` for the lookalike
   `Expr.quote(Expr.splice(20))`, `Found: Type[Int] Required: String` for the lookalike `Type.of[Int]`).

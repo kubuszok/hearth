@@ -221,7 +221,8 @@ Agents should:
 - **when the change is visible to users**, update the user guide and the `hearth` agent skills - see
   [User documentation and agent skills](#user-documentation-and-agent-skills)
 - **also run regression tiers**: `sbt --client "quick-clean-next-lts ; quick-test-next-lts"` to verify
-  against Scala 3.9 and 2.13.18. The Next tier (3.10) may have known compilation issues — check before running
+  against Scala 3.9 and 2.13.18, and `sbt --client "quick-clean-next ; quick-test-next"` to verify against Scala 3.10
+  (CI runs both)
 
 If an agent was used to generate the code (e.g. following GitHub issue instructions),
 but an agent was not able to run the compilation and tests (e.g. because GitHub sandboxing

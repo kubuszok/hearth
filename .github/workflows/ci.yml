@@ -129,6 +129,19 @@ jobs:
             jvm: 'temurin:24.0.2'
           - tier: 'next-lts'
             jvm: 'temurin:25.0.0'
+          # Next tier: Scala 3 / JVM only, on a single JDK 17+
+          - tier: 'next'
+            scala: '2_13'
+          - tier: 'next'
+            platform: 'js'
+          - tier: 'next'
+            platform: 'native'
+          - tier: 'next'
+            jvm: 'temurin:11.0.28'
+          - tier: 'next'
+            jvm: 'temurin:24.0.2'
+          - tier: 'next'
+            jvm: 'temurin:25.0.0'
       fail-fast: false
 
     name: "Scala: ${{ matrix.scala == '2_13' && '2.13' || '3' }} / Platform: ${{ matrix.platform }} / JVM: ${{ matrix.jvm }} / Tier: ${{ matrix.tier }}"
@@ -147,6 +160,11 @@ jobs:
             sbt ci-${{ matrix.platform }}-${{ matrix.scala }}
           elif [ "${{ matrix.tier }}" = "next-lts" ]; then
             sbt quick-test-next-lts
+          elif [ "${{ matrix.tier }}" = "next" ]; then
+            sbt quick-test-next
+          else
+            echo "Unknown tier: ${{ matrix.tier }}" >&2
+            exit 1
           fi
       - name: Check that code expanded by macros in tests refers only to packages the FAQ lists as needed at runtime
         if: matrix.tier == 'lts' && matrix.platform == 'jvm'

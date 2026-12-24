@@ -350,6 +350,21 @@ trait ExprsFixturesImpl { this: MacroCommons =>
     Expr.quote(Data(Expr.splice(result)))
   }
 
+  // Scala 3.10 fails with "Recursion limit exceeded" on an expression nested deeper than its `-Xmax-fuel` allows (under
+  // 300 levels of `a + b` by default, https://github.com/scala/scala3/pull/25937), so the sum of hundreds of lazy vals
+  // is built as a balanced tree, not as a left-nested chain.
+  private def sumOfLazyVals(lazyVals: IndexedSeq[Expr[Int]]): Expr[Int] = {
+    implicit val intType: Type[Int] = IntType
+    if (lazyVals.isEmpty) Expr(0)
+    else if (lazyVals.size == 1) lazyVals.head
+    else {
+      val (left, right) = lazyVals.splitAt(lazyVals.size / 2)
+      val leftSum = sumOfLazyVals(left)
+      val rightSum = sumOfLazyVals(right)
+      Expr.quote(Expr.splice(leftSum) + Expr.splice(rightSum))
+    }
+  }
+
   /** Every cached lazy val reads `member` (an expression which might refer to the enclosing class, like `this.field`),
     * so moving the definitions to a holder object must not change what `member` means.
     */
@@ -363,7 +378,7 @@ trait ExprsFixturesImpl { this: MacroCommons =>
     }
     val lazyVals = (0 until count).flatMap(i => cache.get0Ary[Int](s"lazy$i"))
     cache = ValDefBuilder.ofDef1[Int, Int]("sumAll", "k").buildCachedWith(cache, "sumAll") { case (_, k) =>
-      lazyVals.foldLeft(k)((sum, lazyVal) => Expr.quote(Expr.splice(sum) + Expr.splice(lazyVal)))
+      Expr.quote(Expr.splice(k) + Expr.splice(sumOfLazyVals(lazyVals)))
     }
     val sumAll = cache.get1Ary[Int, Int]("sumAll").get
     val result = cache.toValDefs.use(_ => sumAll(Expr(0)))
@@ -379,7 +394,7 @@ trait ExprsFixturesImpl { this: MacroCommons =>
       cache = ValDefBuilder.ofLazy[Int](s"lazy$i").buildCachedWith(cache, s"lazy$i")(_ => Expr(i))
     }
     val lazyVals = (0 until count).flatMap(i => cache.get0Ary[Int](s"lazy$i"))
-    val sum = lazyVals.foldLeft(Expr(0))((acc, lazyVal) => Expr.quote(Expr.splice(acc) + Expr.splice(lazyVal)))
+    val sum = sumOfLazyVals(lazyVals)
     cache.toValDefs.use(_ => Expr.quote(() => Expr.splice(sum)))
   }
 
@@ -397,7 +412,7 @@ trait ExprsFixturesImpl { this: MacroCommons =>
     }
     val lazyVals = (0 until count).flatMap(i => cache.get0Ary[Int](s"lazy$i"))
     cache = ValDefBuilder.ofDef1[Int, Int]("sumAll", "k").buildCachedWith(cache, "sumAll") { case (_, k) =>
-      lazyVals.foldLeft(k)((sum, lazyVal) => Expr.quote(Expr.splice(sum) + Expr.splice(lazyVal)))
+      Expr.quote(Expr.splice(k) + Expr.splice(sumOfLazyVals(lazyVals)))
     }
     val sumAll = cache.get1Ary[Int, Int]("sumAll").get
     val result = cache.toValDefs.use(_ => sumAll(Expr(1000)))
@@ -429,7 +444,7 @@ trait ExprsFixturesImpl { this: MacroCommons =>
     }
     val lazyVals = (0 until count).flatMap(i => cache.get0Ary[Int](s"lazy$i"))
     cache = ValDefBuilder.ofDef1[Int, Int]("sumAll", "k").buildCachedWith(cache, "sumAll") { case (_, k) =>
-      lazyVals.foldLeft(k)((sum, lazyVal) => Expr.quote(Expr.splice(sum) + Expr.splice(lazyVal)))
+      Expr.quote(Expr.splice(k) + Expr.splice(sumOfLazyVals(lazyVals)))
     }
     val sumAll = cache.get1Ary[Int, Int]("sumAll").get
     val result = cache.toValDefs.use(_ => sumAll(Expr(1000)))
