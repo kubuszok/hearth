@@ -160,6 +160,7 @@ Tests (in `hearth-tests`, `hearth-sandwich-tests`):
 | alias reordering / ignoring its parameters                        | ✓ own order / never matches                         | "of aliases ..." |
 | alias fixing a parameter                                          | ✓                                                   | `CtorEngineSpec` (same engine) |
 | a constructor read by one constructor, used in another            | ✓                                                   | "composed" |
+| a constructor from `decompose1`/`decompose2`/`UntypedType.typeConstructor` (an unapplied class) as an argument | ✓                     | "constructors returned by decompose1, ..." |
 | bounded parameters                                                | ✓ apply rejects, unapply does not match             | "with bounded parameters" |
 | type lambdas instead of aliases                                   | ✓ like aliases (shared tests use aliases: the lambda syntax differs between versions) | engine tests |
 | types compiled by the other Scala version                         | ✓                                                   | `UserCtorsSandwichSpec` |

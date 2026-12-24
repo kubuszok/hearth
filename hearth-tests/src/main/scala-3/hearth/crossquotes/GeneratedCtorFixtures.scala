@@ -25,6 +25,10 @@ object GeneratedCtorFixtures {
   private def testUserCtorsMisusedImpl(using q: Quotes): Expr[Data] =
     new GeneratedCtorFixtures(q).testUserCtorsMisused
 
+  inline def testUserCtorsOnDecomposedConstructors: Data = ${ testUserCtorsOnDecomposedConstructorsImpl }
+  private def testUserCtorsOnDecomposedConstructorsImpl(using q: Quotes): Expr[Data] =
+    new GeneratedCtorFixtures(q).testUserCtorsOnDecomposedConstructors
+
   inline def testUserCtorOnType[A, Sub]: Data = ${ testUserCtorOnTypeImpl[A, Sub] }
   private def testUserCtorOnTypeImpl[A: Type, Sub: Type](using q: Quotes): Expr[Data] =
     new GeneratedCtorFixtures(q).testUserCtorOnType[A, Sub]
