@@ -6,7 +6,9 @@ import hearth.data.Data
 import scala.language.experimental.macros
 import scala.reflect.macros.blackbox
 
-final private class GeneratedCtorFixtures(val c: blackbox.Context) extends MacroCommonsScala2 with GeneratedCtorFixturesImpl {
+final private class GeneratedCtorFixtures(val c: blackbox.Context)
+    extends MacroCommonsScala2
+    with GeneratedCtorFixturesImpl {
 
   def testUserCtorsOfEveryKindImpl: c.Expr[Data] = testUserCtorsOfEveryKind
 
