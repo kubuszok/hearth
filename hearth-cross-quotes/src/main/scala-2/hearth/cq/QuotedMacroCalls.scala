@@ -4,15 +4,15 @@ package cq
 import scala.reflect.macros.blackbox
 import scala.tools.nsc.Global
 
-/** Macro calls written in the body of an `Expr.quote` (outside of `Expr.splice`), which should expand where the quote is
-  * spliced - like `inline` calls in Scala 3 quotes.
+/** Macro calls written in the body of an `Expr.quote` (outside of `Expr.splice`), which should expand where the quote
+  * is spliced - like `inline` calls in Scala 3 quotes.
   *
   * The body of a Scala 2 quote is typed before `Expr.quote` expands, so a macro called in it is expanded with the
   * quote's own types and arguments: an `Expr.splice` placeholder instead of the argument it stands for, or a macro
-  * implementation compiled in the same run, which the compiler cannot run at all. `Expr.quote` is a macro returning
-  * the builder that takes the body, so it expands before the body is typed: it marks the body's trees, and a macro
-  * plugin (installed by it) lets the marked macro calls that fail to expand there stay as they are. The calls that
-  * expanded are put back by `Expr.quote`, so both kinds are expanded again at the splice site.
+  * implementation compiled in the same run, which the compiler cannot run at all. `Expr.quote` is a macro returning the
+  * builder that takes the body, so it expands before the body is typed: it marks the body's trees, and a macro plugin
+  * (installed by it) lets the marked macro calls that fail to expand there stay as they are. The calls that expanded
+  * are put back by `Expr.quote`, so both kinds are expanded again at the splice site.
   */
 private[cq] object QuotedMacroCalls {
 
@@ -22,8 +22,8 @@ private[cq] object QuotedMacroCalls {
 
   /** Marks the trees of the arguments of the `Expr.quote` call that `c.macroApplication` (`Expr.quote`) is a part of.
     *
-    * The arguments are found by position in the tree of the enclosing method, which still holds the untyped trees
-    * that the typer is about to type.
+    * The arguments are found by position in the tree of the enclosing method, which still holds the untyped trees that
+    * the typer is about to type.
     */
   def markQuoteBody(c: blackbox.Context): Unit = {
     import c.universe.*
@@ -32,16 +32,16 @@ private[cq] object QuotedMacroCalls {
 
     val quotePos = c.macroApplication.pos
     def isThisQuote(fun: Tree): Boolean = fun match {
-      case TypeApply(inner, _)                => isThisQuote(inner)
-      case Select(inner, TermName("apply"))   => isThisQuote(inner)
+      case TypeApply(inner, _)                  => isThisQuote(inner)
+      case Select(inner, TermName("apply"))     => isThisQuote(inner)
       case quote @ Select(_, TermName("quote")) =>
         quote.pos != NoPosition && quote.pos.point == quotePos.point && quote.pos.source == quotePos.source
       case _ => false
     }
     def isSplice(fun: Tree): Boolean = fun match {
-      case TypeApply(inner, _)                                                   => isSplice(inner)
+      case TypeApply(inner, _)                                                               => isSplice(inner)
       case Select(Ident(TermName("Expr")) | Select(_, TermName("Expr")), TermName("splice")) => true
-      case _                                                                     => false
+      case _                                                                                 => false
     }
     def mark(tree: Tree): Unit = tree match {
       case Apply(fun, _) if isSplice(fun) => ()
@@ -109,10 +109,11 @@ private[cq] object QuotedMacroCalls {
           val attempt = expandee.duplicate
           typer.silent(standardMacroExpand(_, attempt, mode, pt), reportAmbiguousErrors = false) match {
             case SilentResultValue(expanded) if !expanded.isErroneous => Some(expanded)
-            case _                                                     =>
+            case _                                                    =>
               // A macro implementation that cannot be loaded (compiled in the same run) marks the macro itself as
               // erroneous, and then its other calls are not seen as macro calls anymore.
-              if (macroDef != NoSymbol && !macroDefWasErroneous) macroDef.resetFlag(scala.reflect.internal.Flags.IS_ERROR)
+              if (macroDef != NoSymbol && !macroDefWasErroneous)
+                macroDef.resetFlag(scala.reflect.internal.Flags.IS_ERROR)
               Some(expandee)
           }
         }
