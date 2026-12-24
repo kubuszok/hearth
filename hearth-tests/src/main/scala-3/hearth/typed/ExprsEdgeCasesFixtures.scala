@@ -87,6 +87,16 @@ object ExprsEdgeCasesFixtures {
   inline def testImplicitDefinitionsWithParameters: Data = ${ testImplicitDefinitionsWithParametersImpl }
   private def testImplicitDefinitionsWithParametersImpl(using q: Quotes): Expr[Data] =
     new ExprsEdgeCasesFixtures(q).testImplicitDefinitionsWithParameters
+
+  inline def testImplicitDefinitionsWithHigherKindsAndBounds: Data = ${
+    testImplicitDefinitionsWithHigherKindsAndBoundsImpl
+  }
+  private def testImplicitDefinitionsWithHigherKindsAndBoundsImpl(using q: Quotes): Expr[Data] =
+    new ExprsEdgeCasesFixtures(q).testImplicitDefinitionsWithHigherKindsAndBounds
+
+  inline def testImplicitDefinitionsInCache: Data = ${ testImplicitDefinitionsInCacheImpl }
+  private def testImplicitDefinitionsInCacheImpl(using q: Quotes): Expr[Data] =
+    new ExprsEdgeCasesFixtures(q).testImplicitDefinitionsInCache
   private def testSummonedDefinitionsMovedIntoBodiesImpl(using q: Quotes): Expr[Data] =
     new ExprsEdgeCasesFixtures(q).testSummonedDefinitionsMovedIntoBodies
 

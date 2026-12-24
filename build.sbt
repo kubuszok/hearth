@@ -387,6 +387,15 @@ val mimaSettings = Seq(
     exclude[ReversedMissingMethodProblem]("hearth.typed.Exprs#ValDefsModule.createLazy"),
     exclude[ReversedMissingMethodProblem]("hearth.typed.Exprs#ValDefsModule.createDef"),
     exclude[ReversedMissingMethodProblem]("hearth.typed.Exprs#ValDefsModule.createImplicitDef"),
+    // The companion of `ValDefs.TypeParameter`, a case class nested in the same trait (see above).
+    exclude[ReversedMissingMethodProblem]("hearth.typed.Exprs#ValDefsModule.TypeParameter"),
+    exclude[ReversedMissingMethodProblem]("hearth.typed.Exprs#ValDefsModule.ImplicitDef"),
+    // Implicit `def` caching added to the NESTED trait `Exprs#ValDefsCacheModule`, implemented ONLY by Hearth's own
+    // `ValDefsCache` object (in ExprsScala2/ExprsScala3), so the interface and its implementation are evicted together.
+    exclude[ReversedMissingMethodProblem]("hearth.typed.Exprs#ValDefsCacheModule.forwardDeclareImplicitDef"),
+    exclude[ReversedMissingMethodProblem]("hearth.typed.Exprs#ValDefsCacheModule.buildImplicitDef"),
+    exclude[ReversedMissingMethodProblem]("hearth.typed.Exprs#ValDefsCacheModule.hasImplicitDef"),
+    exclude[ReversedMissingMethodProblem]("hearth.typed.Exprs#ValDefsCacheModule.isImplicitDefBuilt"),
     // `destructuredReferences` - the platform hook behind
     // `DestructuredExpr.findReferences` - added to the NESTED trait `Exprs#ExprModule`, `private[hearth]` and
     // implemented ONLY by Hearth's own `Expr` object (in ExprsScala2/ExprsScala3), same reasoning as `annotated` above.

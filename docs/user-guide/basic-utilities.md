@@ -2575,20 +2575,21 @@ cached `lazy val`s (see `-Xmacro-settings:hearth.lazyValHolderThreshold`), where
 A derivation that generates instances for its sibling types sometimes needs a generic instance built from other
 instances - an `implicit def` with type parameters and an implicit parameter list. `ValDefs.createImplicitDef` creates
 one (on Scala 3 too); `signature` gives the types of the implicit parameters and the result type for the type
-parameters, `body` gives the body for the type parameters and the implicit parameters:
+parameters, `body` gives the body for the type parameters and the implicit parameters. The type parameters are given
+as `UntypedType`s: `.as_??` for a proper type, `applyTypeArgs` (or `Type.CtorN.fromUntyped`) for a type constructor:
 
 ```scala
 // implicit def showList[A](implicit a: Show[A]): Show[List[A]] = ...
 val showList: ValDefs[Unit] = ValDefs.createImplicitDef(
   "showList",
-  typeParameters = List("A"),
+  typeParameters = List(ValDefs.TypeParameter("A")),
   signature = { typeParameters =>
-    val a = typeParameters.head
+    val a = typeParameters.head.as_??
     import a.Underlying as A
     (List(Type.of[Show[A]].as_??), Type.of[Show[List[A]]].as_??)
   },
   body = { (typeParameters, parameters) =>
-    val a = typeParameters.head
+    val a = typeParameters.head.as_??
     import a.Underlying as A
     val showA = parameters.head.value.asInstanceOf[Expr[Show[A]]]
     Expr
@@ -2599,12 +2600,49 @@ val showList: ValDefs[Unit] = ValDefs.createImplicitDef(
 showList.use(_ => ...) // implicit searches here find showList (and the instances it needs)
 ```
 
-The type parameters are of kind `*` without bounds, and the parameters are always implicit: a `def` with a
-non-implicit parameter list would be an implicit conversion, which `createImplicitDef` cannot create (nor can the
-`ValDefBuilder.ofDefN` builders mark one as implicit). The body has to conform to the result type: Scala 3 reports
-it when the macro builds it, Scala 2 when the expansion is typed. Combine it with the cached definitions through
-`ValDefs`' applicative (`cache.toValDefs.map2(showList)(...)`, or `use` one inside the other) - `ValDefsCache` caches only
-what `ValDefBuilder` builds.
+`ValDefs.TypeParameter` also describes type constructors and bounds, which may mention the other type parameters:
+
+```scala
+ValDefs.TypeParameter("F", List(ValDefs.TypeParameter("X")))                 // F[_]
+ValDefs.TypeParameter("Alg", List(ValDefs.TypeParameter("F", List(ValDefs.TypeParameter("X"))))) // Alg[_[_]]
+ValDefs.TypeParameter("A", upperBound = _ => Some(UntypedType.fromTyped[AnyVal]))   // A <: AnyVal
+ValDefs.TypeParameter("A", lowerBound = _ => Some(UntypedType.fromTyped[Null]))     // A >: Null
+ValDefs.TypeParameter("B", upperBound = tps => Some(tps.head))                      // B <: A (the first one)
+// F[X] <: Iterable[X] - a type constructor parameter is bounded by a type constructor of the same kind
+ValDefs.TypeParameter("F", List(ValDefs.TypeParameter("X")),
+  upperBound = _ => Some(UntypedType.typeConstructor(UntypedType.fromTyped[Iterable[Int]])))
+```
+
+so e.g. `implicit def functor[F[_]](implicit F: Functor[F]): Functor[Nested[F, *]]` is a `TypeParameter("F",
+List(TypeParameter("X")))` with a `signature` applying `Functor` to `F` and to the type lambda. The type parameters
+of a type constructor parameter can be bounded too (`F[X <: AnyVal]` is `TypeParameter("F", List(TypeParameter("X",
+upperBound = _ => Some(UntypedType.fromTyped[AnyVal])))))`); every bound function gets the type parameters of the
+`def`.
+
+The parameters are always implicit: a `def` with a non-implicit parameter list would be an implicit conversion, which
+`createImplicitDef` cannot create (nor can the `ValDefBuilder.ofDefN` builders mark one as implicit). The body has to
+conform to the result type: Scala 3 reports it when the macro builds it, Scala 2 when the expansion is typed. The
+body is computed synchronously, when the definition is created (on Scala 3 the type parameters exist only then), so
+compute anything that can fail before.
+
+Such a `def` can be cached in `ValDefsCache` like the definitions of `ValDefBuilder`, so `toValDefs` emits it with
+them: `ValDefs.ImplicitDef` holds the arguments of `createImplicitDef`, for `buildImplicitDef` to build it. It is not called by name (implicit searches find it), so there is no `getNAry` for it - `hasImplicitDef` tells
+whether it was forward-declared or built, e.g. for a recursive derivation not to build it twice:
+
+```scala
+var cache = ValDefsCache.empty
+if (!cache.hasImplicitDef("showList")) {
+  cache = cache.forwardDeclareImplicitDef("showList") // optional: marks it as in progress
+  cache = cache.buildImplicitDef("showList", ValDefs.ImplicitDef("showList", typeParameters, signature, body))
+}
+cache.isImplicitDefBuilt("showList") // true
+cache.toValDefs.use(_ => ...)
+
+// with a shared cache: cacheLocal.forwardDeclareImplicitDef(key), cacheLocal.buildImplicitDef(key, implicitDef): MIO[Unit]
+```
+
+`buildImplicitDef` fails with a `HearthRequirementError` when the key was already built, and `toValDefs` when it
+was forward-declared but not built, as for the other cached definitions.
 
 !!! tip "`ValDefBuilder` is useful when you need to build definitions programmatically, especially when you need recursive definitions or error aggregation with effects like `MIO`."
 

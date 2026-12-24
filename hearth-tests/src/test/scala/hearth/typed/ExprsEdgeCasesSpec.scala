@@ -127,6 +127,28 @@ final class ExprsEdgeCasesSpec extends MacroSuite {
         )
       }
 
+      test("implicit defs with higher-kinded and bounded type parameters are found where their bounds allow") {
+        ExprsEdgeCasesFixtures.testImplicitDefinitionsWithHigherKindsAndBounds <==> Data.map(
+          "type constructor parameter (found by a macro)" -> Data("applied to list"),
+          "parameter taking a type constructor" -> Data("service of option"),
+          "within the upper bound" -> Data("upper bounded int"),
+          "outside of the upper bound" -> Data("fallback"),
+          "within the lower bound (found by a macro)" -> Data("lower bounded string"),
+          "outside of the lower bound" -> Data("fallback"),
+          "within the bound of a type constructor" -> Data("iterable list"),
+          "outside of the bound of a type constructor" -> Data("fallback"),
+          "instance for that type constructor" -> Data("try"),
+          "type constructor with a bounded parameter" -> Data("bounded constructor numbers")
+        )
+      }
+
+      test("implicit defs with type and implicit parameters can be forward-declared and built in ValDefsCache") {
+        ExprsEdgeCasesFixtures.testImplicitDefinitionsInCache <==> Data.map(
+          "(has, is built)" -> Data("before: (false,false), declared: (true,false), built: (true,true)"),
+          "cached implicit def (found by a macro)" -> Data("list of int")
+        )
+      }
+
       test("methods Expr.unapply and expr.value return None for expressions that are not compile-time constants") {
         val runtimeInt = List(1).head
         val runtimeString = List("a").head

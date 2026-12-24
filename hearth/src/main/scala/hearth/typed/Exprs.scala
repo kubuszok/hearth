@@ -1235,19 +1235,53 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
       */
     def createDef[A: Type](value: Expr[A], freshName: FreshName, isImplicit: Boolean): ValDefs[Expr[A]]
 
-    /** Creates an `implicit def` which may take type parameters (of kind `*`) and an implicit parameter list - a
-      * generic instance built from other instances, as derivations generate them for their sibling instances:
+    /** A type parameter of a `def` created by [[createImplicitDef]].
+      *
+      * @param name
+      *   name of the type parameter (made fresh)
+      * @param typeParameters
+      *   the type parameters of a type constructor parameter (its kind): `TypeParameter("F", List(TypeParameter("X")))`
+      *   is `F[_]`, `TypeParameter("Alg", List(TypeParameter("F", List(TypeParameter("X")))))` is `Alg[_[_]]`; they can
+      *   have bounds too (their bound functions also get the type parameters of the `def`)
+      * @param lowerBound
+      *   for all the type parameters of the `def` (so it can mention them): the lower bound, if any (`A >: Bound`)
+      * @param upperBound
+      *   for all the type parameters of the `def` (so it can mention them): the upper bound, if any (`A <: Bound`); for
+      *   a type constructor parameter it is a type constructor of the same kind (`F[X] <: Iterable[X]` is `Iterable`)
+      *
+      * @since 0.4.8
+      */
+    final case class TypeParameter(
+        name: String,
+        typeParameters: List[TypeParameter] = Nil,
+        lowerBound: List[UntypedType] => Option[UntypedType] = TypeParameter.unbounded,
+        upperBound: List[UntypedType] => Option[UntypedType] = TypeParameter.unbounded
+    )
+    object TypeParameter {
+
+      /** No bound: `Nothing` as the lower one, `Any` (of the right kind) as the upper one. */
+      val unbounded: List[UntypedType] => Option[UntypedType] = _ => None
+    }
+
+    /** Creates an `implicit def` which may take type parameters (also bounded, also type constructors) and an implicit
+      * parameter list - a generic instance built from other instances, as derivations generate them for their sibling
+      * instances:
       * {{{
       * implicit def codec[A](implicit a: Codec[A]): Codec[List[A]] = ...
+      * implicit def functor[F[_]](implicit F: Functor[F]): Functor[Nested[F, *]] = ...
+      * implicit def num[A <: AnyVal](implicit a: Codec[A]): Codec[Option[A]] = ...
       * }}}
       * (on Scala 3 too). It is found by implicit searches in the code given to `use` (including the ones of macros
       * expanded there). Its parameters are always implicit: a non-implicit parameter list would make it an implicit
       * conversion.
       *
+      * The type parameters are given to `signature` and `body` as [[UntypedType]]s: `.as_??` for a proper type, a type
+      * constructor can be applied with `UntypedType.applyTypeArgs` (or turned into a `Type.CtorN` with `fromUntyped`).
+      *
       * @param freshName
       *   name of the `def`
       * @param typeParameters
-      *   names of the type parameters (made fresh), empty for a `def` without type parameters
+      *   the type parameters, empty for a `def` without type parameters
       * @param signature
       *   for the type parameters: the types of the implicit parameters (empty for a `def` without parameters) and the
       *   result type
@@ -1258,10 +1292,22 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
       */
     def createImplicitDef(
         freshName: FreshName,
-        typeParameters: List[String],
-        signature: List[??] => (List[??], ??),
-        body: (List[??], List[Expr_??]) => Expr_??
+        typeParameters: List[TypeParameter],
+        signature: List[UntypedType] => (List[??], ??),
+        body: (List[UntypedType], List[Expr_??]) => Expr_??
     ): ValDefs[Unit]
+
+    /** The arguments of [[createImplicitDef]], to build the `def` later - in a [[ValDefsCache]]
+      * (`ValDefsCache.buildImplicitDef`).
+      *
+      * @since 0.4.8
+      */
+    final case class ImplicitDef(
+        freshName: FreshName,
+        typeParameters: List[TypeParameter],
+        signature: List[UntypedType] => (List[??], ??),
+        body: (List[UntypedType], List[Expr_??]) => Expr_??
+    )
 
     def partition[A, B, C](scoped: ValDefs[A])(f: A => Either[B, C]): Either[ValDefs[B], ValDefs[C]]
 
@@ -1917,8 +1963,45 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
     // format: on
 
     def toValDefs(cache: ValDefsCache): ValDefs[Unit]
+
+    /** Declares that the implicit `def` stored under `key` will be built (see [[buildImplicitDef]]), so that
+      * [[hasImplicitDef]] tells a recursive derivation not to build it again. `toValDefs` fails if it was not built.
+      *
+      * @since 0.4.8
+      */
+    def forwardDeclareImplicitDef(cache: ValDefsCache, key: String): ValDefsCache
+
+    /** Builds an implicit `def` like `ValDefs.createImplicitDef` and stores it under `key`, to be emitted by
+      * `toValDefs` together with the other cached definitions.
+      *
+      * '''Throws''' a `HearthRequirementError` if `key` was already built - check [[isImplicitDefBuilt]] first.
+      *
+      * @since 0.4.8
+      */
+    def buildImplicitDef(cache: ValDefsCache, key: String, definition: ValDefs.ImplicitDef): ValDefsCache
+
+    /** Whether the implicit `def` stored under `key` was forward-declared or built.
+      *
+      * @since 0.4.8
+      */
+    def hasImplicitDef(cache: ValDefsCache, key: String): Boolean
+
+    /** Whether the implicit `def` stored under `key` was built.
+      *
+      * @since 0.4.8
+      */
+    def isImplicitDefBuilt(cache: ValDefsCache, key: String): Boolean
   }
   implicit final class ValDefsCacheMethods(private val cache: ValDefsCache) {
+
+    def forwardDeclareImplicitDef(key: String): ValDefsCache = ValDefsCache.forwardDeclareImplicitDef(cache, key)
+
+    def buildImplicitDef(key: String, definition: ValDefs.ImplicitDef): ValDefsCache =
+      ValDefsCache.buildImplicitDef(cache, key, definition)
+
+    def hasImplicitDef(key: String): Boolean = ValDefsCache.hasImplicitDef(cache, key)
+
+    def isImplicitDefBuilt(key: String): Boolean = ValDefsCache.isImplicitDefBuilt(cache, key)
 
     // format: off
     def get0Ary[Returned: Type](key: String): Option[Expr[Returned]] = ValDefsCache.get0Ary(cache, key)
