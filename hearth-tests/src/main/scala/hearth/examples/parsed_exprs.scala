@@ -37,6 +37,29 @@ object dsl {
 }
 
 // $COVERAGE-OFF$ analyzed by macros at compile time, never run
+/** A path DSL whose syntax comes from implicit conversions that the imported object inherits from traits. */
+object inherited_dsl extends inherited_dsl_syntax.EachSyntax with inherited_dsl_syntax.SubtypeSyntax
+
+object inherited_dsl_syntax {
+  import scala.language.implicitConversions
+
+  final class EachOps[F[_], A](private val fa: F[A]) {
+    def eachOne: A = { val _ = fa; throw new NotImplementedError }
+  }
+  trait EachSyntax {
+    implicit def toEachOps[F[_]: PathEvidence, A](fa: F[A]): EachOps[F, A] = new EachOps(fa)
+  }
+
+  final class SubtypeOps[A](private val a: A) {
+    def subtype[B <: A]: B = { val _ = a; throw new NotImplementedError }
+  }
+  trait SubtypeSyntax {
+    implicit def toSubtypeOps[A](a: A): SubtypeOps[A] = new SubtypeOps(a)
+  }
+}
+// $COVERAGE-ON$
+
+// $COVERAGE-OFF$ analyzed by macros at compile time, never run
 /** A block-shaped DSL in the style of a parser generator:
   * `g => { import g._; val x = nonTerminal[Int]; x ::= ...; x }`. Reading it requires local `val` definitions,
   * references to them, and `import` statements.

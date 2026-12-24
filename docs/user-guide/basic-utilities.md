@@ -3591,7 +3591,9 @@ receiver is extracted from the first argument of the extension method call.
 
 The same DSL is often written with an `implicit class` (Scala 2 and 3) and with `extension` methods (Scala 3), and
 those desugar differently: `x.each` is `EachOps(x).each` for an implicit class. `MethodCall.receiver` normalizes
-both - it returns `x` in either case - so the DSL can be read with one piece of code:
+both - it returns `x` in either case - so the DSL can be read with one piece of code. The same holds for a plain
+implicit conversion (`implicit def toEachOps[A](a: A): EachOps[A]`), also when the object it is imported from inherits
+it from a trait (`object syntax extends EachSyntax`, since 0.4.8):
 
 ```scala
 def path(node: DestructuredExpr): List[String] = node match {

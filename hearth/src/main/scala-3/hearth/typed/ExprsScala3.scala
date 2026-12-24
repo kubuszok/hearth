@@ -6130,8 +6130,39 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
             dstrBuildAppliedSteps(steps, lambdaParams, applied)
             new DestructuredExpr.MethodCall(dstrTpeOf(term), method, applied.result(), () => term)
           }
-        } else None
+        } else
+          // A member that an object inherits from a trait (`object syntax extends Conversions`) is owned by the trait,
+          // so only the prefix of the reference's type says which object it was imported from.
+          dstrInheritedMemberPrefix(core).flatMap { prefixAny =>
+            val prefixRef = prefixAny.asInstanceOf[Term]
+            dstrResolveMethod(prefixRef.tpe, methodSym).map { method =>
+              val applied = List.newBuilder[DestructuredExpr.MethodCall.Applied]
+              if dstrIsSynthesizedReference(core) then applied += new DestructuredExpr.MethodCall.AppliedInstance(
+                dstrImpl(prefixRef, lambdaParams)
+              )
+              dstrBuildAppliedSteps(steps, lambdaParams, applied)
+              new DestructuredExpr.MethodCall(dstrTpeOf(term), method, applied.result(), () => term)
+            }
+          }
 
+      case _ => None
+    }
+  }
+
+  /** The object (or other stable value) whose member an `Ident` refers to, when the member was declared in one of its
+    * parents.
+    */
+  private def dstrInheritedMemberPrefix(identAny: Any): Option[Any] = {
+    import quotes.reflect.*
+    def isStableValue(sym: Symbol): Boolean =
+      sym.isTerm && !sym.isNoSymbol && !sym.flags.is(Flags.Mutable) && !sym.flags.is(Flags.Package) &&
+        (sym.flags.is(Flags.Module) || sym.isValDef)
+    identAny.asInstanceOf[Term].tpe match {
+      case TermRef(prefix @ TermRef(_, _), _) if isStableValue(prefix.termSymbol) =>
+        scala.util.Try(Ref.term(prefix.asInstanceOf[TermRef])).toOption
+      case TermRef(ThisType(classRef), _) if classRef.typeSymbol.flags.is(Flags.Module) =>
+        val module = classRef.typeSymbol.companionModule
+        if module.isNoSymbol || module.flags.is(Flags.Package) then None else Some(Ref(module))
       case _ => None
     }
   }
