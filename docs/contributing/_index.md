@@ -38,6 +38,15 @@ It documents the code generation architecture, naming conventions, build wiring,
 
 [Instruction for developing type constructors](instruction-for-developing-type-constructors.md).
 
+### User-defined type constructors: design and edge cases
+
+How users define type constructors of kinds Hearth does not ship (`Type.Ctor`, `Type.Ctor.applyArguments`,
+`unapplyArguments`, `Type.Ctor.Of`), why they are not generated from annotated signatures, and the edge-case matrix
+(kinds, forms of constructors, use sites, several constructors in scope, platforms, mistakes with their messages) that
+the tests follow.
+
+[User-defined type constructors](user-defined-type-constructors.md).
+
 ### Instruction for developing documentation snippets
 
 Ideally, all utilities should have a section/subsection with examples showing how they can be used with a macro code.
