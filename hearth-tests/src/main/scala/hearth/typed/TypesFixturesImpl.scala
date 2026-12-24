@@ -2,6 +2,7 @@ package hearth
 package typed
 
 import hearth.data.Data
+import hearth.fp.data.NonEmptyList
 
 trait TypesFixturesImpl { this: MacroCommons =>
 
@@ -1040,6 +1041,93 @@ trait TypesFixturesImpl { this: MacroCommons =>
   /** Applies a `Type.Ctor1` / `Type.CtorK1` that the platform bridge built with `.of` from the macro's OWN type
     * parameter (`F` / `Alg`), as derivation entry points (`Functor.derived[F]`, `FunctorK.derived[Alg]`) do.
     */
+  def testTypeMembers[A: Type]: Expr[Data] = {
+    def proper(name: String): Data = Type.typeMember[A](name).fold(Data("<none>"))(member => Data(member.plainPrint))
+    def appliedToInt(name: String): Data = Type.typeMember[A](name).fold(Data("<none>")) { member =>
+      Data(Type.Ctor1.fromUntyped[AnyK1](member.Underlying.asUntyped).apply[Int](using Type.of[Int]).plainPrint)
+    }
+    Expr(
+      Data.map(
+        "Context" -> proper("Context"),
+        "Result[Int]" -> appliedToInt("Result"),
+        "Bounded" -> proper("Bounded"),
+        "Inner" -> proper("Inner"),
+        "Missing" -> proper("Missing")
+      )
+    )
+  }
+
+  def testSymbolFullName[A: Type]: Expr[String] = Expr(Type.symbolFullName[A].getOrElse("<none>"))
+
+  def testIntersectionAndUnionMembers[A: Type]: Expr[Data] = {
+    def members(types: Option[List[??]]): Data =
+      types.fold(Data("<none>"))(ts => Data.list(ts.map(t => Data(t.plainPrint))*))
+    def rebuilt(types: Option[List[??]], build: NonEmptyList[??] => Option[??]): Data =
+      types
+        .flatMap(ts => NonEmptyList.fromList(ts))
+        .flatMap(build)
+        .fold(Data("<none>"))(built => Data(built.Underlying =:= Type[A]))
+    Expr(
+      Data.map(
+        "Type.isIntersectionType" -> Data(Type.isIntersectionType[A]),
+        "Type.intersectionMembers" -> members(Type.intersectionMembers[A]),
+        "Type.intersectionOf(members) =:= A" -> rebuilt(
+          Type.intersectionMembers[A],
+          ms => Some(Type.intersectionOf(ms))
+        ),
+        "Type.isUnionType" -> Data(Type.isUnionType[A]),
+        "Type.unionMembers" -> members(Type.unionMembers[A]),
+        "Type.unionOf(members) =:= A" -> rebuilt(Type.unionMembers[A], Type.unionOf)
+      )
+    )
+  }
+
+  def testIntersectionOf[A: Type, B: Type, AAndB: Type]: Expr[Data] = Expr(
+    Data.map(
+      "Type.intersectionOf(A, B) =:= A & B" -> Data(
+        Type.intersectionOf(NonEmptyList(Type[A].as_??, List(Type[B].as_??))).Underlying =:= Type[AAndB]
+      ),
+      "Type.intersectionOf(A) =:= A" -> Data(
+        Type.intersectionOf(NonEmptyList(Type[A].as_??, Nil)).Underlying =:= Type[A]
+      )
+    )
+  )
+
+  def testUnionOf[A: Type, B: Type, AOrB: Type]: Expr[Data] = Expr(
+    Data.map(
+      "Type.unionOf(A, B) =:= A | B" -> Type
+        .unionOf(NonEmptyList(Type[A].as_??, List(Type[B].as_??)))
+        .fold(Data("<none>"))(union => Data(union.Underlying =:= Type[AOrB])),
+      "Type.unionOf(A) =:= A" -> Type
+        .unionOf(NonEmptyList(Type[A].as_??, Nil))
+        .fold(Data("<none>"))(union => Data(union.Underlying =:= Type[A]))
+    )
+  )
+
+  def testEnumerationObject[A: Type]: Expr[Data] = Expr(
+    Data.map(
+      "Type.enumerationObject" -> Data(Type.enumerationObject[A].fold("<none>")(_.Underlying.plainPrint)),
+      "Type.directChildrenList" -> Type
+        .directChildrenList[A]
+        .fold(Data("<none>"))(children => Data.list(children.map { case (name, _) => Data(name) }*))
+    )
+  )
+
+  def testEnumerationObjectValues[A: Type]: Expr[List[String]] = Type.enumerationObject[A] match {
+    case Some(obj) =>
+      val enumeration = obj.value.upcast[Enumeration](using obj.Underlying, Type.of[Enumeration])
+      // `values` is typed with the path of the enumeration (`e.ValueSet`), which has no name outside of the quote.
+      Expr.quote((Expr.splice(enumeration).values: Iterable[Any]).toList.map(_.toString))
+    case None => Environment.reportErrorAndAbort(s"${Type.prettyPrint[A]} has no enumeration object")
+  }
+
+  def testJvmEnum[A: Type]: Expr[Data] = Expr(
+    Data.map(
+      "Type.isJavaEnum" -> Data(Type.isJavaEnum[A]),
+      "Type.isJvmEnum" -> Data(Type.isJvmEnum[A])
+    )
+  )
+
   def testCtor1OfOwnTypeParameter[F[_]](ctor: Type.Ctor1[F]): Expr[String] = {
     implicit val IntType: Type[Int] = intType
     Expr(ctor.apply[Int].plainPrint)

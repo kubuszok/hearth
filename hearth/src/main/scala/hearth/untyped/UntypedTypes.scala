@@ -221,9 +221,106 @@ trait UntypedTypes { this: MacroCommons =>
       */
     private[hearth] def genericTupleElements(instanceTpe: UntypedType): Option[List[UntypedType]] = None
 
-    /** `A | B | ...`, or `None` when the language has no union types (Scala 2). */
-    private[hearth] def unionOf(members: NonEmptyList[UntypedType]): Option[UntypedType] = None
+    /** The union `A | B | ...` of `members`, or `None` on Scala 2, which has no union types.
+      *
+      * A single member gives the member itself (on Scala 3). The members are not simplified: `A | A` stays as is, and
+      * the compiler may simplify it when the type is used.
+      *
+      * @see
+      *   [[unionMembers]] for the inverse
+      *
+      * @since 0.4.8
+      */
+    def unionOf(members: NonEmptyList[UntypedType]): Option[UntypedType] = None
     def isUnionType(instanceTpe: UntypedType): Boolean = false
+
+    /** The members of a union type (after dealiasing): `List(A, B, C)` for `A | B | C` (nested unions are flattened),
+      * or `None` when the type is not a union - always on Scala 2, which has no union types.
+      *
+      * Unlike [[directChildren]], which treats a union as an enum and refuses one whose members cannot be told apart at
+      * runtime, this lists the members as written, including `Null` (`T | Null`).
+      *
+      * @see
+      *   [[unionOf]] for the inverse
+      *
+      * @since 0.4.8
+      */
+    def unionMembers(instanceTpe: UntypedType): Option[List[UntypedType]] = None
+
+    /** The members of an intersection type (after dealiasing): `List(A, B, C)` for `A & B & C` (Scala 3) and
+      * `A with B with C` (Scala 2), nested intersections flattened. `None` when the type is not an intersection.
+      *
+      * A refinement is not an intersection: `A { type T = Int }` and `(A with B) { def x: Int }` give `None` (their
+      * refined members would be lost), and so does a single-parent compound type.
+      *
+      * @see
+      *   [[intersectionOf]] for the inverse
+      *
+      * @since 0.4.8
+      */
+    def intersectionMembers(instanceTpe: UntypedType): Option[List[UntypedType]]
+
+    /** Whether the type is an intersection type - see [[intersectionMembers]].
+      *
+      * @since 0.4.8
+      */
+    final def isIntersectionType(instanceTpe: UntypedType): Boolean = intersectionMembers(instanceTpe).isDefined
+
+    /** The intersection of `members`: `A & B & ...` on Scala 3, `A with B with ...` on Scala 2. A single member gives
+      * the member itself.
+      *
+      * @see
+      *   [[intersectionMembers]] for the inverse
+      *
+      * @since 0.4.8
+      */
+    def intersectionOf(members: NonEmptyList[UntypedType]): UntypedType
+
+    /** The type member `name` of `instanceTpe`, as seen from `instanceTpe` - what `instanceTpe#name` (or `x.name` for a
+      * value `x: instanceTpe`) is an alias for.
+      *
+      * Members are looked up among the declared and inherited ones, so an abstract member fixed by a subclass, a
+      * refinement (`PipeDerivation[F] { type Context = Int }`) or a type argument (`type Out = A` in `Box[A]`) gives
+      * the type it is fixed to there:
+      * {{{
+      * trait Derivation { type Context; type Result[A] }
+      * object MyDerivation extends Derivation { type Context = String; type Result[A] = Either[String, A] }
+      *
+      * UntypedType.typeMember(UntypedType.fromTyped[MyDerivation.type], "Context") // Some(String)
+      * UntypedType.typeMember(UntypedType.fromTyped[MyDerivation.type], "Result")  // Some([A] =>> Either[String, A])
+      * }}}
+      * A member with type parameters gives a type constructor (a type lambda), which can be wrapped with
+      * `Type.CtorN.fromUntyped` to apply it to arguments.
+      *
+      * Returns `None` when `instanceTpe` has no such type member, or when it is abstract (or only bounded) as seen from
+      * `instanceTpe` - then there is no type it stands for. A class member (`class Inner` declared in the type) is not
+      * a type member here.
+      *
+      * @since 0.4.8
+      */
+    def typeMember(instanceTpe: UntypedType, name: String): Option[UntypedType]
+
+    /** The fully-qualified name of the type's symbol, in the form it is written in sources:
+      * `"scala.collection.immutable.List"` for `List[Int]`, `"com.example.Outer.Inner"` for a class nested in an object
+      * or in a class (also when it is referred to through an instance: `outer.Inner`), `"com.example.Obj"` for the type
+      * of an object `Obj.type`.
+      *
+      * Unlike `fqcn`, which is read from the printed type (and so prints `outer.Inner` for a path-dependent type), this
+      * is computed from the symbol and its owners:
+      *   - type aliases are dealiased, opaque types and abstract type members keep their own name,
+      *   - singleton types of objects, of Scala 3 `enum` cases and of Java enum constants give the name of the object
+      *     or the value (`"com.example.Color.Red"`), other singleton and literal types are widened (`1` gives
+      *     `"scala.Int"`),
+      *   - package objects (and the synthetic objects holding Scala 3 top-level definitions) are skipped, so a type
+      *     defined in one is named as if it was defined in the package,
+      *   - owners that are methods or values are skipped, as in `Symbol.fullName` of both compilers.
+      *
+      * `None` for types without a single symbol of a named type: type parameters, wildcards, unions, intersections,
+      * refinements of several types, type lambdas.
+      *
+      * @since 0.4.8
+      */
+    def symbolFullName(instanceTpe: UntypedType): Option[String]
 
     /** The parameter types and the result type of a function type: `(List(A, B), C)` for `(A, B) => C`.
       *
@@ -298,7 +395,30 @@ trait UntypedTypes { this: MacroCommons =>
     def isSealed(instanceTpe: UntypedType): Boolean
     def isJavaEnum(instanceTpe: UntypedType): Boolean
     def isJavaEnumValue(instanceTpe: UntypedType): Boolean
+
+    /** Whether the type compiles to a JVM enum class: a Java `enum` ([[isJavaEnum]]) or a Scala 3 `enum` extending
+      * `java.lang.Enum` (`enum Color extends java.lang.Enum[Color]`), which [[isJavaEnum]] does not count, because it
+      * is a Scala `enum` (decomposed and constructed like one). Both have `values()`, `valueOf(String)`, `name()` and
+      * `ordinal()`, and work with `EnumSet`/`EnumMap`. `false` for the types of their values.
+      *
+      * @since 0.4.8
+      */
+    final def isJvmEnum(instanceTpe: UntypedType): Boolean =
+      isJavaEnum(instanceTpe) || (isSealed(instanceTpe) && !isBottomType(instanceTpe) &&
+        instanceTpe <:< javaLangEnumUntypedType && !isVal(instanceTpe) && !isObject(instanceTpe))
+    private lazy val javaLangEnumUntypedType: UntypedType = fromTyped(using Type.of[java.lang.Enum[?]])
+
     def isEnumeration(instanceTpe: UntypedType): Boolean
+
+    /** The `scala.Enumeration` object of a type for which [[isEnumeration]] is `true`: `WeekDay` for `WeekDay.Value`,
+      * for an alias of it (`type WeekDay = Value` defined in the object, also seen through other aliases) and for
+      * `WeekDay.type` itself. Returns the object's (singleton) type and a reference to it.
+      *
+      * The values of the enumeration are the children of the type ([[directChildrenList]]), in declaration order.
+      *
+      * @since 0.4.8
+      */
+    def enumerationObject(instanceTpe: UntypedType): Option[(UntypedType, UntypedExpr)]
 
     def isCase(instanceTpe: UntypedType): Boolean
     def isObject(instanceTpe: UntypedType): Boolean
@@ -726,6 +846,11 @@ trait UntypedTypes { this: MacroCommons =>
     def isProperType: Boolean = UntypedType.isProperType(untyped)
     def isNamedTuple: Boolean = UntypedType.isNamedTuple(untyped)
     def isUnionType: Boolean = UntypedType.isUnionType(untyped)
+    def unionMembers: Option[List[UntypedType]] = UntypedType.unionMembers(untyped)
+    def isIntersectionType: Boolean = UntypedType.isIntersectionType(untyped)
+    def intersectionMembers: Option[List[UntypedType]] = UntypedType.intersectionMembers(untyped)
+    def typeMember(name: String): Option[UntypedType] = UntypedType.typeMember(untyped, name)
+    def symbolFullName: Option[String] = UntypedType.symbolFullName(untyped)
     def isFunction: Boolean = UntypedType.isFunction(untyped)
     def isContextFunction: Boolean = UntypedType.isContextFunction(untyped)
     def isPolyFunction: Boolean = UntypedType.isPolyFunction(untyped)
@@ -745,7 +870,9 @@ trait UntypedTypes { this: MacroCommons =>
     def isSealed: Boolean = UntypedType.isSealed(untyped)
     def isJavaEnum: Boolean = UntypedType.isJavaEnum(untyped)
     def isJavaEnumValue: Boolean = UntypedType.isJavaEnumValue(untyped)
+    def isJvmEnum: Boolean = UntypedType.isJvmEnum(untyped)
     def isEnumeration: Boolean = UntypedType.isEnumeration(untyped)
+    def enumerationObject: Option[(UntypedType, UntypedExpr)] = UntypedType.enumerationObject(untyped)
 
     def isCase: Boolean = UntypedType.isCase(untyped)
     def isObject: Boolean = UntypedType.isObject(untyped)

@@ -72,7 +72,9 @@ trait Types extends TypeConstructors with TypesCrossQuotes with TypesCompat { th
       * only in their type arguments (`Box[Int]` vs `Box[String]`) share an `fqcn`, and it is not normalized beyond what
       * [[plainPrint]] does (e.g. a singleton type `x.type` is printed as such, and refinements/intersections are not a
       * class name). To compare or key by type use `=:=` / [[Cache]]; to compare constructors use
-      * [[hasSameTypeConstructor]] / `Type.CtorN`; to recognize function types use [[isFunction]].
+      * [[hasSameTypeConstructor]] / `Type.CtorN`; to recognize function types use [[isFunction]]; for the name of the
+      * type's symbol (e.g. `com.example.Outer.Inner` for a path-dependent `outer.Inner`, which is printed as such) use
+      * [[symbolFullName]].
       *
       * A refinement (`Parent { type T = String }`) has the `fqcn` of the type it refines, and a Scala 3 polymorphic
       * function type (see [[isPolyFunction]]) has `"scala.PolyFunction"`.
@@ -89,6 +91,20 @@ trait Types extends TypeConstructors with TypesCrossQuotes with TypesCompat { th
         val refinementStart = name.indexOf(" {")
         if (refinementStart >= 0) name.take(refinementStart) else name
       }
+
+    /** The fully-qualified name of `A`'s symbol, in the form it is written in sources, e.g. `"com.example.Outer.Inner"`
+      * for a class nested in an object or in a class - also when `A` is the path-dependent `outer.Inner`, which
+      * [[fqcn]] (read from the printed type) prints as `outer.Inner`.
+      *
+      * Aliases are dealiased (opaque types and abstract type members keep their own name), the singleton type of an
+      * object, of a Scala 3 `enum` case or of a Java enum constant gives its name, other singleton and literal types
+      * are widened, package objects are skipped. `None` for type parameters, wildcards, unions, intersections,
+      * refinements of several types and type lambdas. See `UntypedType.symbolFullName` for the details.
+      *
+      * @since 0.4.8
+      */
+    final def symbolFullName[A: Type]: Option[String] = UntypedType.fromTyped[A].symbolFullName
+
     def plainPrint[A: Type]: String
     def prettyPrint[A: Type]: String
 
@@ -416,6 +432,61 @@ trait Types extends TypeConstructors with TypesCrossQuotes with TypesCompat { th
     final def isNamedTuple[A: Type]: Boolean = UntypedType.fromTyped[A].isNamedTuple
     final def isUnionType[A: Type]: Boolean = UntypedType.fromTyped[A].isUnionType
 
+    /** The members of the union type `A` (after dealiasing, nested unions flattened, `Null` included), or `None` when
+      * `A` is not a union - always on Scala 2, which has no union types.
+      *
+      * @see
+      *   [[unionOf]] for the inverse, [[directChildren]] for the members as the cases of an enum
+      *
+      * @since 0.4.8
+      */
+    final def unionMembers[A: Type]: Option[List[??]] = UntypedType.fromTyped[A].unionMembers.map(_.map(_.as_??))
+
+    /** The union of `members` (`A | B | ...`), or `None` on Scala 2, which has no union types. A single member gives
+      * the member itself (on Scala 3).
+      *
+      * @since 0.4.8
+      */
+    final def unionOf(members: NonEmptyList[??]): Option[??] =
+      UntypedType.unionOf(members.map(_.Underlying.asUntyped)).map(_.as_??)
+
+    /** Whether `A` is an intersection type: `A & B` (Scala 3), `A with B` (Scala 2) - see [[intersectionMembers]].
+      *
+      * @since 0.4.8
+      */
+    final def isIntersectionType[A: Type]: Boolean = UntypedType.fromTyped[A].isIntersectionType
+
+    /** The members of the intersection type `A` (after dealiasing, nested intersections flattened): `A & B` (Scala 3)
+      * and `A with B` (Scala 2) give `List(A, B)`. `None` when `A` is not an intersection, including refinements (`A {
+      * type T = Int }`), whose refined members would be lost.
+      *
+      * @see
+      *   [[intersectionOf]] for the inverse
+      *
+      * @since 0.4.8
+      */
+    final def intersectionMembers[A: Type]: Option[List[??]] =
+      UntypedType.fromTyped[A].intersectionMembers.map(_.map(_.as_??))
+
+    /** The intersection of `members`: `A & B & ...` on Scala 3, `A with B with ...` on Scala 2. A single member gives
+      * the member itself.
+      *
+      * @since 0.4.8
+      */
+    final def intersectionOf(members: NonEmptyList[??]): ?? =
+      UntypedType.intersectionOf(members.map(_.Underlying.asUntyped)).as_??
+
+    /** The type member `name` of `A`, as seen from `A`: what `A#name` is an alias for.
+      *
+      * An abstract member fixed by a subclass, a refinement or a type argument gives the type it is fixed to there
+      * (e.g. `Context` of `PipeDerivation[F] { type Context = Int }` is `Int`). A member with type parameters gives a
+      * type constructor, which `Type.CtorN.fromUntyped(member.Underlying.asUntyped)` can apply. `None` when `A` has no
+      * such type member or when it is abstract as seen from `A`. See `UntypedType.typeMember` for the details.
+      *
+      * @since 0.4.8
+      */
+    final def typeMember[A: Type](name: String): Option[??] = UntypedType.fromTyped[A].typeMember(name).map(_.as_??)
+
     /** Whether `A` is a function type: `A => B`, `(A, B) => C`, ..., but also a class extending one (`class P extends
       * (Int => Boolean)`), an alias or a singleton type of a function value. Scala 3 context functions are not
       * included, see [[isContextFunction]].
@@ -502,6 +573,15 @@ trait Types extends TypeConstructors with TypesCrossQuotes with TypesCompat { th
     final def isJavaEnum[A: Type]: Boolean = UntypedType.fromTyped[A].isJavaEnum
     final def isJavaEnumValue[A: Type]: Boolean = UntypedType.fromTyped[A].isJavaEnumValue
 
+    /** Whether `A` compiles to a JVM enum class: a Java `enum` ([[isJavaEnum]]) or a Scala 3 `enum` extending
+      * `java.lang.Enum`, which [[isJavaEnum]] does not count (it is a Scala `enum`, decomposed and constructed like
+      * one). Both have `values()`, `valueOf(String)`, `name()` and `ordinal()`, e.g. for libraries that name the values
+      * the way Java enums are named.
+      *
+      * @since 0.4.8
+      */
+    final def isJvmEnum[A: Type]: Boolean = UntypedType.fromTyped[A].isJvmEnum
+
     /** Whether `A` is a member of a `scala.Enumeration` (the pre-`enum` Scala 2 `Enumeration#Value` pattern).
       *
       * This is NOT a Scala 3 `enum` (whose cases are decomposable via [[directChildren]]/[[isCaseVal]]) and NOT a Java
@@ -513,6 +593,19 @@ trait Types extends TypeConstructors with TypesCrossQuotes with TypesCompat { th
       * @since 0.1.0
       */
     final def isEnumeration[A: Type]: Boolean = UntypedType.fromTyped[A].isEnumeration
+
+    /** The `scala.Enumeration` object of `A` (when [[isEnumeration]] is `true`): `WeekDay` for `WeekDay.Value`, an
+      * alias of it, or `WeekDay.type`. The expression's type is the object's singleton type, and it can be upcast to
+      * `Expr[Enumeration]` to call `withName`/`values` in the generated code. The values themselves are the children of
+      * `A` (`Enum.parse`, [[directChildrenList]]), in declaration order.
+      *
+      * @since 0.4.8
+      */
+    final def enumerationObject[A: Type]: Option[Expr_??<:[Enumeration]] =
+      UntypedType.fromTyped[A].enumerationObject.map { case (tpe, expr) =>
+        val O = tpe.asTyped[Enumeration]
+        expr.asTyped[Enumeration](using O).as_??<:[Enumeration](using O)
+      }
 
     /** Whether `A` carries the raw `case` flag (a `case class`, `case object`, or `enum` case).
       *
@@ -1340,6 +1433,11 @@ trait Types extends TypeConstructors with TypesCrossQuotes with TypesCompat { th
     def isProperType: Boolean = Type.isProperType(using tpe)
     def isNamedTuple: Boolean = Type.isNamedTuple(using tpe)
     def isUnionType: Boolean = Type.isUnionType(using tpe)
+    def unionMembers: Option[List[??]] = Type.unionMembers(using tpe)
+    def isIntersectionType: Boolean = Type.isIntersectionType(using tpe)
+    def intersectionMembers: Option[List[??]] = Type.intersectionMembers(using tpe)
+    def typeMember(name: String): Option[??] = Type.typeMember(name)(using tpe)
+    def symbolFullName: Option[String] = Type.symbolFullName(using tpe)
     def isFunction: Boolean = Type.isFunction(using tpe)
     def isContextFunction: Boolean = Type.isContextFunction(using tpe)
     def isPolyFunction: Boolean = Type.isPolyFunction(using tpe)
@@ -1361,7 +1459,9 @@ trait Types extends TypeConstructors with TypesCrossQuotes with TypesCompat { th
     def isSealed: Boolean = Type.isSealed(using tpe)
     def isJavaEnum: Boolean = Type.isJavaEnum(using tpe)
     def isJavaEnumValue: Boolean = Type.isJavaEnumValue(using tpe)
+    def isJvmEnum: Boolean = Type.isJvmEnum(using tpe)
     def isEnumeration: Boolean = Type.isEnumeration(using tpe)
+    def enumerationObject: Option[Expr_??<:[Enumeration]] = Type.enumerationObject(using tpe)
 
     def isCase: Boolean = Type.isCase(using tpe)
     def isObject: Boolean = Type.isObject(using tpe)
