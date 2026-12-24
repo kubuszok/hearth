@@ -84,13 +84,27 @@ final private class MacroAdaptersTreeMap(loggingEnabled: (Option[JFile], Int, In
 
   private object Marker {
     def unapply(tree: Tree): Option[(Tree, Tree)] = tree match {
-      case Apply(TypeApply(Select(qualifier, name), List(bundle)), List(method))
+      // `whitebox = ...` only matters on Scala 2: on Scala 3 a `transparent inline def` is what makes a macro whitebox.
+      case Apply(TypeApply(Select(qualifier, name), List(bundle)), method :: (Nil | List(_)))
           if name.toString == markerName && isAnnotationName(qualifier) =>
         Some((bundle, method))
       case Parens(inner)     => unapply(inner)
       case Block(Nil, inner) => unapply(inner)
       case _                 => None
     }
+  }
+
+  private def whiteboxArgument(tree: Tree): Option[Tree] = tree match {
+    case Apply(_, List(_, whitebox)) => Some(whitebox)
+    case Parens(inner)               => whiteboxArgument(inner)
+    case Block(Nil, inner)           => whiteboxArgument(inner)
+    case _                           => None
+  }
+
+  private def isBooleanLiteral(tree: Tree): Boolean = tree match {
+    case Literal(Constant(_: Boolean)) => true
+    case NamedArg(name, value)         => name.toString == "whitebox" && isBooleanLiteral(value)
+    case _                             => false
   }
 
   private def isAnnotationName(tree: Tree): Boolean = tree match {
@@ -236,6 +250,9 @@ final private class MacroAdaptersTreeMap(loggingEnabled: (Option[JFile], Int, In
             case Literal(Constant(_: String)) => None
             case _                            =>
               Some(s"the method name passed to MacroAdapters.forward in $name has to be a string literal" -> methodTree)
+          },
+          whiteboxArgument(dd.rhs).filterNot(isBooleanLiteral).map { tree =>
+            s"whitebox passed to MacroAdapters.forward in $name has to be a Boolean literal" -> tree
           }
         ).flatten ++ vparams.collect {
           case param if isRepeated(param.tpt) =>
