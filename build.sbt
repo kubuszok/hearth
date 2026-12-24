@@ -445,14 +445,13 @@ val mimaSettings = Seq(
     // `UntypedTypes#UntypedTypeModule`, `private[hearth]` and implemented ONLY by Hearth's own `UntypedType` object (in
     // UntypedTypesScala3), same reasoning as `annotated` above.
     exclude[ReversedMissingMethodProblem]("hearth.untyped.UntypedTypes#UntypedTypeModule.unionOf"),
-    // `intersectionMembers`, `intersectionOf`, `typeMember`, `symbolFullName` and `enumerationObject` added to the
-    // NESTED trait `UntypedTypes#UntypedTypeModule`, implemented ONLY by Hearth's own `UntypedType` object (in
+    // `intersectionMembers`, `intersectionOf`, `typeMember` and `symbolFullName` added to the NESTED trait
+    // `UntypedTypes#UntypedTypeModule`, implemented ONLY by Hearth's own `UntypedType` object (in
     // UntypedTypesScala2/UntypedTypesScala3), same reasoning as `annotated` above.
     exclude[ReversedMissingMethodProblem]("hearth.untyped.UntypedTypes#UntypedTypeModule.intersectionMembers"),
     exclude[ReversedMissingMethodProblem]("hearth.untyped.UntypedTypes#UntypedTypeModule.intersectionOf"),
     exclude[ReversedMissingMethodProblem]("hearth.untyped.UntypedTypes#UntypedTypeModule.typeMember"),
     exclude[ReversedMissingMethodProblem]("hearth.untyped.UntypedTypes#UntypedTypeModule.symbolFullName"),
-    exclude[ReversedMissingMethodProblem]("hearth.untyped.UntypedTypes#UntypedTypeModule.enumerationObject"),
     // `anyOf` added to the NESTED trait `Exprs#MatchCaseModule`, implemented ONLY by Hearth's own `MatchCase` object (in
     // ExprsScala2/ExprsScala3), same reasoning as `annotated` above.
     exclude[ReversedMissingMethodProblem]("hearth.typed.Exprs#MatchCaseModule.anyOf"),
@@ -564,7 +563,10 @@ val mimaSettings = Seq(
     exclude[ReversedMissingMethodProblem]("hearth.typed.Exprs#ExprModule.summoning"),
     exclude[ReversedMissingMethodProblem]("hearth.typed.Exprs#ExprModule.summonFor"),
     exclude[ReversedMissingMethodProblem]("hearth.typed.Exprs#ExprModule.summonWithGivensFor"),
-    exclude[ReversedMissingMethodProblem]("hearth.typed.Exprs#ExprModule.SummoningConfig")
+    exclude[ReversedMissingMethodProblem]("hearth.typed.Exprs#ExprModule.SummoningConfig"),
+    // `prefixObject` added to the NESTED trait `UntypedTypes#UntypedTypeModule`, implemented ONLY by Hearth's own
+    // `UntypedType` object (in UntypedTypesScala2/UntypedTypesScala3), same reasoning as `annotated` above.
+    exclude[ReversedMissingMethodProblem]("hearth.untyped.UntypedTypes#UntypedTypeModule.prefixObject")
   )
 )
 

@@ -185,13 +185,17 @@ object TypesFixtures {
   private def testUnionOfImpl[A: Type, B: Type, AOrB: Type](using q: Quotes): Expr[Data] =
     new TypesFixtures(q).testUnionOf[A, B, AOrB]
 
-  inline def testEnumerationObject[A]: Data = ${ testEnumerationObjectImpl[A] }
-  private def testEnumerationObjectImpl[A: Type](using q: Quotes): Expr[Data] =
-    new TypesFixtures(q).testEnumerationObject[A]
+  inline def testPrefixObject[A]: Data = ${ testPrefixObjectImpl[A] }
+  private def testPrefixObjectImpl[A: Type](using q: Quotes): Expr[Data] =
+    new TypesFixtures(q).testPrefixObject[A]
 
-  inline def testEnumerationObjectValues[A]: List[String] = ${ testEnumerationObjectValuesImpl[A] }
-  private def testEnumerationObjectValuesImpl[A: Type](using q: Quotes): Expr[List[String]] =
-    new TypesFixtures(q).testEnumerationObjectValues[A]
+  inline def testPrefixObjectClassName[A]: String = ${ testPrefixObjectClassNameImpl[A] }
+  private def testPrefixObjectClassNameImpl[A: Type](using q: Quotes): Expr[String] =
+    new TypesFixtures(q).testPrefixObjectClassName[A]
+
+  inline def testPrefixObjectEnumerationValues[A]: List[String] = ${ testPrefixObjectEnumerationValuesImpl[A] }
+  private def testPrefixObjectEnumerationValuesImpl[A: Type](using q: Quotes): Expr[List[String]] =
+    new TypesFixtures(q).testPrefixObjectEnumerationValues[A]
 
   inline def testJvmEnum[A]: Data = ${ testJvmEnumImpl[A] }
   private def testJvmEnumImpl[A: Type](using q: Quotes): Expr[Data] = new TypesFixtures(q).testJvmEnum[A]

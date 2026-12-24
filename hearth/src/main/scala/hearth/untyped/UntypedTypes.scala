@@ -410,16 +410,6 @@ trait UntypedTypes { this: MacroCommons =>
 
     def isEnumeration(instanceTpe: UntypedType): Boolean
 
-    /** The `scala.Enumeration` object of a type for which [[isEnumeration]] is `true`: `WeekDay` for `WeekDay.Value`,
-      * for an alias of it (`type WeekDay = Value` defined in the object, also seen through other aliases) and for
-      * `WeekDay.type` itself. Returns the object's (singleton) type and a reference to it.
-      *
-      * The values of the enumeration are the children of the type ([[directChildrenList]]), in declaration order.
-      *
-      * @since 0.4.8
-      */
-    def enumerationObject(instanceTpe: UntypedType): Option[(UntypedType, UntypedExpr)]
-
     def isCase(instanceTpe: UntypedType): Boolean
     def isObject(instanceTpe: UntypedType): Boolean
     def isVal(instanceTpe: UntypedType): Boolean
@@ -613,6 +603,28 @@ trait UntypedTypes { this: MacroCommons =>
       * @since 0.4.4
       */
     def pseudoCompanionObject(untyped: UntypedType): Option[(UntypedType, UntypedExpr)]
+
+    /** The object of which the type is a member: the prefix of the fully dealiased type, when that prefix is a stable
+      * path to an object (not a package, not a package object, not a Java class's statics). Returns the object's
+      * (singleton) type and a reference to it.
+      *
+      * {{{
+      * object WeekDay extends Enumeration { type WeekDay = Value; val Mon, Tue = Value }
+      * WeekDay.Value, WeekDay.WeekDay, an alias of either    // -> WeekDay (the object, not Enumeration, which owns Value)
+      * object UserName extends Newtype[String]; UserName.Type // -> UserName (also for a type member inherited by it)
+      * object Outer { class Inner; object Deep { class C } }  // Outer.Inner -> Outer, Outer.Deep.C -> Outer.Deep
+      * Outer.Deep.type                                        // -> Outer
+      * }}}
+      *
+      * `None` when the prefix is a package (a top-level class, `WeekDay.type`, `List[Int]` - also as the dealiased form
+      * of `Outer.F[Int]` with `type F[X] = List[X]`), a value that is not an object (`holder.Inner` where `val holder:
+      * Holder`) or not a path at all (`Holder#Inner`).
+      *
+      * For a `scala.Enumeration` it is the enumeration's object: `if (tpe.isEnumeration) tpe.prefixObject`.
+      *
+      * @since 0.4.8
+      */
+    def prefixObject(untyped: UntypedType): Option[(UntypedType, UntypedExpr)]
 
     /** Direct subtypes of a sealed hierarchy or enum, keyed by the subtype's SIMPLE name, or `None` when the type is
       * not decomposable.
@@ -872,7 +884,6 @@ trait UntypedTypes { this: MacroCommons =>
     def isJavaEnumValue: Boolean = UntypedType.isJavaEnumValue(untyped)
     def isJvmEnum: Boolean = UntypedType.isJvmEnum(untyped)
     def isEnumeration: Boolean = UntypedType.isEnumeration(untyped)
-    def enumerationObject: Option[(UntypedType, UntypedExpr)] = UntypedType.enumerationObject(untyped)
 
     def isCase: Boolean = UntypedType.isCase(untyped)
     def isObject: Boolean = UntypedType.isObject(untyped)
@@ -920,6 +931,7 @@ trait UntypedTypes { this: MacroCommons =>
 
     def companionObject: Option[(UntypedType, UntypedExpr)] = UntypedType.companionObject(untyped)
     def pseudoCompanionObject: Option[(UntypedType, UntypedExpr)] = UntypedType.pseudoCompanionObject(untyped)
+    def prefixObject: Option[(UntypedType, UntypedExpr)] = UntypedType.prefixObject(untyped)
 
     def directChildren: Option[ListMap[String, UntypedType]] = UntypedType.directChildren(untyped)
     def directChildrenList: Option[List[(String, UntypedType)]] = UntypedType.directChildrenList(untyped)

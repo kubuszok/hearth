@@ -1679,21 +1679,30 @@ trait UntypedTypesScala3 extends UntypedTypes { this: MacroCommonsScala3 =>
       }
     }
 
-    override def enumerationObject(instanceTpe: UntypedType): Option[(UntypedType, UntypedExpr)] =
-      if !isEnumeration(instanceTpe) then None
-      else
-        enumerationObjectType(instanceTpe).flatMap {
-          case path: TermRef => Some((path, Ref.term(path)))
-          // `Obj.this.Value` (an alias defined in the object) and the object's own class: `Obj.this` compiles only
-          // inside the object, so the object is referred to by its path.
-          case other =>
-            val module = other.typeSymbol.companionModule
-            if module.isNoSymbol then None
-            else {
-              val ref = Ref(module)
-              Some((ref.tpe, ref))
-            }
-        }
+    override def prefixObject(untyped: UntypedType): Option[(UntypedType, UntypedExpr)] = {
+      def isObjectModule(module: Symbol): Boolean =
+        module.flags.is(Flags.Module) && !module.flags.is(Flags.Package) && !module.flags.is(Flags.JavaDefined) &&
+          module.name != "package" && !module.name.endsWith("$package")
+      val prefix = dealiasRecursive(untyped) match {
+        case AppliedType(tycon: TypeRef, _) => Some(tycon.qualifier)
+        case tpe: TypeRef                   => Some(tpe.qualifier)
+        case tpe: TermRef                   => Some(tpe.qualifier)
+        case _                              => None
+      }
+      prefix.flatMap {
+        case path: TermRef if isObjectModule(path.termSymbol) => Some((path, Ref.term(path)))
+        // `Obj.this` (the prefix of a type written inside `Obj`) compiles only inside the object, and the dealiased type
+        // can end up outside of it, so the object is referred to by its path.
+        case self: ThisType if self.typeSymbol.flags.is(Flags.Module) =>
+          val module = self.typeSymbol.companionModule
+          if module.isNoSymbol || !isObjectModule(module) then None
+          else {
+            val ref = Ref(module)
+            Some((ref.tpe, ref))
+          }
+        case _ => None
+      }
+    }
 
     override def dealias(untyped: UntypedType): UntypedType =
       untyped.dealias

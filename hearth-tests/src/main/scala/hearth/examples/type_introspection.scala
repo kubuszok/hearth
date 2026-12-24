@@ -47,4 +47,26 @@ package typeintrospection {
     type Rounding = Value
     val Up, Down, Ceiling, Floor = Value
   }
+
+  object PrefixOuter {
+    class Inner
+    type F[X] = java.util.ArrayList[X]
+    type G[X] <: AnyRef
+    object Deep {
+      class C
+    }
+  }
+  trait PrefixNewtype[A] {
+    type Type
+  }
+  object UserName extends PrefixNewtype[String]
+  trait HasT {
+    type T
+  }
+  object InheritsT extends HasT
+  object PrefixAliases {
+    type ToRounding = Roundings.Value
+    type ToInner = PrefixOuter.Inner
+    type ToUserName = UserName.Type
+  }
 }

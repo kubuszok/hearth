@@ -37,8 +37,10 @@ final private class TypesFixtures(val c: blackbox.Context) extends MacroCommonsS
   def testIntersectionOfImpl[A: c.WeakTypeTag, B: c.WeakTypeTag, AAndB: c.WeakTypeTag]: c.Expr[Data] =
     testIntersectionOf[A, B, AAndB]
   def testUnionOfImpl[A: c.WeakTypeTag, B: c.WeakTypeTag, AOrB: c.WeakTypeTag]: c.Expr[Data] = testUnionOf[A, B, AOrB]
-  def testEnumerationObjectImpl[A: c.WeakTypeTag]: c.Expr[Data] = testEnumerationObject[A]
-  def testEnumerationObjectValuesImpl[A: c.WeakTypeTag]: c.Expr[List[String]] = testEnumerationObjectValues[A]
+  def testPrefixObjectImpl[A: c.WeakTypeTag]: c.Expr[Data] = testPrefixObject[A]
+  def testPrefixObjectClassNameImpl[A: c.WeakTypeTag]: c.Expr[String] = testPrefixObjectClassName[A]
+  def testPrefixObjectEnumerationValuesImpl[A: c.WeakTypeTag]: c.Expr[List[String]] =
+    testPrefixObjectEnumerationValues[A]
   def testJvmEnumImpl[A: c.WeakTypeTag]: c.Expr[Data] = testJvmEnum[A]
 
   def testChildrenNamesImpl[A: c.WeakTypeTag]: c.Expr[Data] = testChildrenNames[A]
@@ -169,8 +171,9 @@ object TypesFixtures {
   def testIntersectionAndUnionMembers[A]: Data = macro TypesFixtures.testIntersectionAndUnionMembersImpl[A]
   def testIntersectionOf[A, B, AAndB]: Data = macro TypesFixtures.testIntersectionOfImpl[A, B, AAndB]
   def testUnionOf[A, B, AOrB]: Data = macro TypesFixtures.testUnionOfImpl[A, B, AOrB]
-  def testEnumerationObject[A]: Data = macro TypesFixtures.testEnumerationObjectImpl[A]
-  def testEnumerationObjectValues[A]: List[String] = macro TypesFixtures.testEnumerationObjectValuesImpl[A]
+  def testPrefixObject[A]: Data = macro TypesFixtures.testPrefixObjectImpl[A]
+  def testPrefixObjectClassName[A]: String = macro TypesFixtures.testPrefixObjectClassNameImpl[A]
+  def testPrefixObjectEnumerationValues[A]: List[String] = macro TypesFixtures.testPrefixObjectEnumerationValuesImpl[A]
   def testJvmEnum[A]: Data = macro TypesFixtures.testJvmEnumImpl[A]
 
   def testChildrenNames[A]: Data = macro TypesFixtures.testChildrenNamesImpl[A]

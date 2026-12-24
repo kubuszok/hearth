@@ -1049,18 +1049,34 @@ trait UntypedTypesScala2 extends UntypedTypes { this: MacroCommonsScala2 =>
         }
     }
 
-    override def enumerationObject(instanceTpe: UntypedType): Option[(UntypedType, UntypedExpr)] =
-      if (!isEnumeration(instanceTpe)) None
-      else
-        enumerationObjectType(instanceTpe).map {
-          case path @ SingleType(_, _) => (path, c.internal.gen.mkAttributedQualifier(path))
-          // `Obj.this.Value` (an alias defined in the object) and the object's own class: `Obj.this` compiles only
-          // inside the object, so the object is referred to by its path.
-          case other =>
-            val module = other.typeSymbol.asClass.module
-            val ref = c.internal.gen.mkAttributedRef(module)
-            (c.internal.singleType(c.internal.thisType(module.owner), module), ref)
-        }
+    override def prefixObject(untyped: UntypedType): Option[(UntypedType, UntypedExpr)] = {
+      def dealiasAll(tpe: UntypedType): UntypedType = {
+        val d = tpe.dealias
+        if (d eq tpe) tpe else dealiasAll(d)
+      }
+      def isObjectModule(module: Symbol): Boolean =
+        module.isModule && !module.isPackage && !module.isJava && module.name.decodedName.toString != "package"
+      val prefix = dealiasAll(untyped) match {
+        case TypeRef(prefix, _, _) => Some(prefix)
+        case SingleType(prefix, _) => Some(prefix)
+        case _                     => None
+      }
+      prefix.flatMap {
+        case path @ SingleType(_, module) if isObjectModule(module) =>
+          Some((path, c.internal.gen.mkAttributedQualifier(path)))
+        // `Obj.this` (the prefix of a type written inside `Obj`) compiles only inside the object, and the dealiased type
+        // can end up outside of it, so the object is referred to by its path.
+        case ThisType(moduleClass) if moduleClass.isModuleClass && isObjectModule(moduleClass.asClass.module) =>
+          val module = moduleClass.asClass.module
+          Some(
+            (
+              c.internal.singleType(c.internal.thisType(module.owner), module),
+              c.internal.gen.mkAttributedRef(module)
+            )
+          )
+        case _ => None
+      }
+    }
 
     override def dealias(untyped: UntypedType): UntypedType =
       untyped.dealias

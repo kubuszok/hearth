@@ -876,7 +876,7 @@ Return `Some(expr)` to override the printing for that type, or `None` to use the
 | `Type.exhaustiveChildren[MyClass]`        | `Type[MyClass].exhaustiveChildren`        | `Option[NonEmptyMap[String, ??<:[MyClass]]]` | all subtypes (1)                        |
 | `Type.symbolFullName[MyClass]`            | `Type[MyClass].symbolFullName`            | `Option[String]`                             | full name of the type's symbol (9)      |
 | `Type.typeMember[MyType]("T")`            | `Type[MyType].typeMember("T")`            | `Option[??]`                                 | type member `T` seen from `MyType` (10) |
-| `Type.enumerationObject[MyType]`          | `Type[MyType].enumerationObject`          | `Option[Expr_??<:[Enumeration]]`             | `Obj` of `Obj.Value` (11)               |
+| `Type.prefixObject[MyType]`               | `Type[MyType].prefixObject`               | `Option[Expr_??]`                            | `Obj` of `Obj.Value`, `Obj.Inner` (11)  |
 
 1. `directChildren` and `exhaustiveChildren` work for sealed traits, Scala 3 enums, Java enums (all constants in
    declaration order, also for an enum read from a class file), Scala `Enumeration`s (the non-private `val`s), and
@@ -932,9 +932,24 @@ Return `Some(expr)` to override the printing for that type, or `None` to use the
     `Derivation { type Context = Int }`). A member with type parameters gives a type constructor - wrap it with
     `Type.Ctor1.fromUntyped[F](member.Underlying.asUntyped)` (or `Ctor2`, ...) to apply it. `None` when there is no such
     member or it is still abstract (or only bounded) there.
-11. `enumerationObject` (since 0.4.8) returns the `scala.Enumeration` object of `Obj.Value`, of an alias of it, or of
-    `Obj.type`, typed with the object's singleton type, e.g. to call `withName`/`values` in the generated code. Its
-    values are `directChildrenList` (or `Enum.parse`'s children), in declaration order.
+11. `prefixObject` (since 0.4.8) returns the object of which the type is a member: the prefix of the fully dealiased
+    type, when it is a stable path to an object (not a package or a package object), typed with the object's singleton
+    type. `Obj` for `Obj.Value` (of a `scala.Enumeration`, whose `Value` is declared in `Enumeration`), for an alias of
+    it, for a type member `Obj.Type` (also one inherited by `Obj`), for a nested class `Obj.Inner` and for `Obj.Nested.type`.
+    `None` when the prefix is a package (a top-level class, `Obj.type`, an alias dealiasing to `List[Int]`), a value that
+    is not an object (`holder.Inner`) or not a path (`Holder#Inner`). Both Scala versions give the same answers. For a
+    `scala.Enumeration` it is the object to call `withName`/`values` on in the generated code, and the values are
+    `directChildrenList` (or `Enum.parse`'s children), in declaration order:
+
+    ```scala
+    implicit val EnumerationType: Type[Enumeration] = Type.of[Enumeration]
+    val enumeration: Option[Expr[Enumeration]] =
+      if (Type[A].isEnumeration) Type.prefixObject[A].map { obj =>
+        import obj.Underlying as O
+        obj.value.upcast[Enumeration]
+      }
+      else None
+    ```
 
 **Intersection and union types** (since 0.4.8):
 

@@ -212,6 +212,25 @@ trait Types extends TypeConstructors with TypesCrossQuotes with TypesCompat { th
         Existential(expr.asTyped[Any](using O))(using O)
       }
 
+    /** The object of which `A` is a member: the prefix of the fully dealiased `A`, when it is a stable path to an
+      * object - `WeekDay` for `WeekDay.Value` (and its aliases), `UserName` for a newtype's `UserName.Type`, `Outer`
+      * for `Outer.Inner`. `None` for a prefix that is a package, a value that is not an object, or not a path. The
+      * expression's type is the object's singleton type. See [[UntypedTypeModule.prefixObject]].
+      *
+      * For a `scala.Enumeration`, it is the object to call `withName`/`values` on in the generated code:
+      * {{{
+      * if (Type[A].isEnumeration) Type.prefixObject[A].map(_.upcast[Enumeration])
+      * }}}
+      * The values themselves are the children of `A` (`Enum.parse`, [[directChildrenList]]), in declaration order.
+      *
+      * @since 0.4.8
+      */
+    final def prefixObject[A: Type]: Option[Expr_??] =
+      UntypedType.fromTyped[A].prefixObject.map { case (tpe, expr) =>
+        val O = tpe.asTyped[Any]
+        Existential(expr.asTyped[Any](using O))(using O)
+      }
+
     /** Direct subtypes of a sealed hierarchy or enum `A`, keyed by the subtype's SIMPLE name, or `None` when `A` is not
       * decomposable.
       *
@@ -593,19 +612,6 @@ trait Types extends TypeConstructors with TypesCrossQuotes with TypesCompat { th
       * @since 0.1.0
       */
     final def isEnumeration[A: Type]: Boolean = UntypedType.fromTyped[A].isEnumeration
-
-    /** The `scala.Enumeration` object of `A` (when [[isEnumeration]] is `true`): `WeekDay` for `WeekDay.Value`, an
-      * alias of it, or `WeekDay.type`. The expression's type is the object's singleton type, and it can be upcast to
-      * `Expr[Enumeration]` to call `withName`/`values` in the generated code. The values themselves are the children of
-      * `A` (`Enum.parse`, [[directChildrenList]]), in declaration order.
-      *
-      * @since 0.4.8
-      */
-    final def enumerationObject[A: Type]: Option[Expr_??<:[Enumeration]] =
-      UntypedType.fromTyped[A].enumerationObject.map { case (tpe, expr) =>
-        val O = tpe.asTyped[Enumeration]
-        expr.asTyped[Enumeration](using O).as_??<:[Enumeration](using O)
-      }
 
     /** Whether `A` carries the raw `case` flag (a `case class`, `case object`, or `enum` case).
       *
@@ -1404,6 +1410,7 @@ trait Types extends TypeConstructors with TypesCrossQuotes with TypesCompat { th
 
     def companionObject: Option[Expr_??] = Type.companionObject(using tpe)
     def pseudoCompanionObject: Option[Expr_??] = Type.pseudoCompanionObject(using tpe)
+    def prefixObject: Option[Expr_??] = Type.prefixObject(using tpe)
 
     def directChildren: Option[ListMap[String, ??<:[A]]] = Type.directChildren(using tpe)
     def directChildrenList: Option[List[(String, ??<:[A])]] = Type.directChildrenList(using tpe)
@@ -1461,7 +1468,6 @@ trait Types extends TypeConstructors with TypesCrossQuotes with TypesCompat { th
     def isJavaEnumValue: Boolean = Type.isJavaEnumValue(using tpe)
     def isJvmEnum: Boolean = Type.isJvmEnum(using tpe)
     def isEnumeration: Boolean = Type.isEnumeration(using tpe)
-    def enumerationObject: Option[Expr_??<:[Enumeration]] = Type.enumerationObject(using tpe)
 
     def isCase: Boolean = Type.isCase(using tpe)
     def isObject: Boolean = Type.isObject(using tpe)

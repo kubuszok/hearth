@@ -1104,21 +1104,36 @@ trait TypesFixturesImpl { this: MacroCommons =>
     )
   )
 
-  def testEnumerationObject[A: Type]: Expr[Data] = Expr(
+  def testPrefixObject[A: Type]: Expr[Data] = Expr(
     Data.map(
-      "Type.enumerationObject" -> Data(Type.enumerationObject[A].fold("<none>")(_.Underlying.plainPrint)),
+      "Type.prefixObject" -> Data(Type.prefixObject[A].fold("<none>")(_.Underlying.plainPrint)),
       "Type.directChildrenList" -> Type
         .directChildrenList[A]
         .fold(Data("<none>"))(children => Data.list(children.map { case (name, _) => Data(name) }*))
     )
   )
 
-  def testEnumerationObjectValues[A: Type]: Expr[List[String]] = Type.enumerationObject[A] match {
+  /** The runtime class of the object that [[Type.prefixObject]] refers to - proves that the reference compiles. */
+  def testPrefixObjectClassName[A: Type]: Expr[String] = Type.prefixObject[A] match {
     case Some(obj) =>
-      val enumeration = obj.value.upcast[Enumeration](using obj.Underlying, Type.of[Enumeration])
+      val prefix = obj.value.upcast[Any](using obj.Underlying, Type.of[Any])
+      Expr.quote(Expr.splice(prefix).getClass.getName)
+    case None => Expr("<none>")
+  }
+
+  def testPrefixObjectEnumerationValues[A: Type]: Expr[List[String]] = {
+    implicit val EnumerationType: Type[Enumeration] = Type.of[Enumeration]
+    val enumeration =
+      if (Type[A].isEnumeration) Type.prefixObject[A].map { obj =>
+        import obj.Underlying as O
+        obj.value.upcast[Enumeration]
+      }
+      else None
+    enumeration match {
       // `values` is typed with the path of the enumeration (`e.ValueSet`), which has no name outside of the quote.
-      Expr.quote((Expr.splice(enumeration).values: Iterable[Any]).toList.map(_.toString))
-    case None => Environment.reportErrorAndAbort(s"${Type.prettyPrint[A]} has no enumeration object")
+      case Some(enumeration) => Expr.quote((Expr.splice(enumeration).values: Iterable[Any]).toList.map(_.toString))
+      case None              => Environment.reportErrorAndAbort(s"${Type.prettyPrint[A]} has no enumeration object")
+    }
   }
 
   def testJvmEnum[A: Type]: Expr[Data] = Expr(

@@ -146,22 +146,29 @@ final class TypeIntrospectionSpec extends MacroSuite {
       }
     }
 
-    group("methods: Type.enumerationObject, expected behavior") {
-      import TypesFixtures.{testEnumerationObject, testEnumerationObjectValues}
+    group("methods: Type.prefixObject, expected behavior") {
+      import TypesFixtures.{testPrefixObject, testPrefixObjectClassName, testPrefixObjectEnumerationValues}
 
-      test("for an enumeration value type, its alias and the enumeration object") {
+      def prefix(objectType: String): Data = Data.map(
+        "Type.prefixObject" -> Data(objectType),
+        "Type.directChildrenList" -> Data("<none>")
+      )
+      val roundings = "hearth.examples.typeintrospection.Roundings.type"
+      val noPrefix = prefix("<none>")
+
+      test("for an enumeration value type and its aliases, the enumeration object") {
         val expected = Data.map(
-          "Type.enumerationObject" -> Data("hearth.examples.typeintrospection.Roundings.type"),
+          "Type.prefixObject" -> Data(roundings),
           "Type.directChildrenList" -> Data.list(Data("Up"), Data("Down"), Data("Ceiling"), Data("Floor"))
         )
-        testEnumerationObject[Roundings.Value] <==> expected
-        testEnumerationObject[Roundings.Rounding] <==> expected
-        testEnumerationObject[Roundings.type] <==> expected
+        testPrefixObject[Roundings.Value] <==> expected
+        testPrefixObject[Roundings.Rounding] <==> expected
+        testPrefixObject[PrefixAliases.ToRounding] <==> expected
       }
 
-      test("for an enumeration read from the classpath, with its values in declaration order") {
-        testEnumerationObject[scala.math.BigDecimal.RoundingMode.RoundingMode] <==> Data.map(
-          "Type.enumerationObject" -> Data("scala.math.BigDecimal.RoundingMode.type"),
+      test("for an enumeration read from the classpath") {
+        testPrefixObject[scala.math.BigDecimal.RoundingMode.RoundingMode] <==> Data.map(
+          "Type.prefixObject" -> Data("scala.math.BigDecimal.RoundingMode.type"),
           "Type.directChildrenList" -> Data.list(
             Data("UP"),
             Data("DOWN"),
@@ -175,15 +182,65 @@ final class TypeIntrospectionSpec extends MacroSuite {
         )
       }
 
-      test("for other types") {
-        testEnumerationObject[TopLevel] <==> Data.map(
-          "Type.enumerationObject" -> Data("<none>"),
-          "Type.directChildrenList" -> Data("<none>")
+      test("for a type member of an object, also an inherited one and through an alias") {
+        testPrefixObject[UserName.Type] <==> prefix("hearth.examples.typeintrospection.UserName.type")
+        testPrefixObject[PrefixAliases.ToUserName] <==> prefix("hearth.examples.typeintrospection.UserName.type")
+        testPrefixObject[InheritsT.T] <==> prefix("hearth.examples.typeintrospection.InheritsT.type")
+        testPrefixObject[PrefixOuter.G[Int]] <==> prefix("hearth.examples.typeintrospection.PrefixOuter.type")
+      }
+
+      test("for a class nested in an object, also through an alias") {
+        testPrefixObject[PrefixOuter.Inner] <==> prefix("hearth.examples.typeintrospection.PrefixOuter.type")
+        testPrefixObject[PrefixAliases.ToInner] <==> prefix("hearth.examples.typeintrospection.PrefixOuter.type")
+        testPrefixObject[PrefixOuter.Deep.C] <==> prefix("hearth.examples.typeintrospection.PrefixOuter.Deep.type")
+      }
+
+      test("for an object nested in an object, the outer object") {
+        testPrefixObject[PrefixOuter.Deep.type] <==> prefix("hearth.examples.typeintrospection.PrefixOuter.type")
+      }
+
+      test("for a type written inside the object, the object referred to by its path") {
+        PrefixFromInside.prefixOfKind <==> Data.map(
+          "Type.prefixObject" -> Data("hearth.typed.PrefixFromInside.type"),
+          "Type.directChildrenList" -> Data.list(Data("First"), Data("Second"))
+        )
+        PrefixFromInside.prefixOfInner <==> prefix("hearth.typed.PrefixFromInside.type")
+      }
+
+      test("for a type whose prefix is a package") {
+        testPrefixObject[TopLevel] <==> noPrefix
+        testPrefixObject[java.util.ArrayList[Int]] <==> noPrefix
+      }
+
+      test("for the enumeration object itself, whose prefix is a package") {
+        testPrefixObject[Roundings.type] <==> Data.map(
+          "Type.prefixObject" -> Data("<none>"),
+          "Type.directChildrenList" -> Data.list(Data("Up"), Data("Down"), Data("Ceiling"), Data("Floor"))
         )
       }
 
-      test("the enumeration object can be used in the generated code") {
-        testEnumerationObjectValues[Roundings.Rounding] ==> List("Up", "Down", "Ceiling", "Floor")
+      test("for an alias that dealiases to a type whose prefix is a package") {
+        testPrefixObject[PrefixOuter.F[Int]] <==> noPrefix
+      }
+
+      test("for a type whose prefix is not an object") {
+        val outer = new Outer
+        @unused val inner = new outer.Inner
+        testPrefixObject[outer.Inner] <==> noPrefix
+        testPrefixObject[Outer#Inner] <==> noPrefix
+        testPrefixObject[java.util.Map.Entry[String, Int]] <==> noPrefix
+      }
+
+      test("the object can be used in the generated code") {
+        testPrefixObjectClassName[PrefixOuter.Deep.C] <==> "hearth.examples.typeintrospection.PrefixOuter$Deep$"
+        testPrefixObjectClassName[UserName.Type] <==> "hearth.examples.typeintrospection.UserName$"
+        PrefixFromInside.classNameOfKindPrefix <==> "hearth.typed.PrefixFromInside$"
+        testPrefixObjectClassName[TopLevel] <==> "<none>"
+      }
+
+      test("the enumeration object can be upcast to Enumeration and used in the generated code") {
+        testPrefixObjectEnumerationValues[Roundings.Rounding] ==> List("Up", "Down", "Ceiling", "Floor")
+        PrefixFromInside.valuesOfKind ==> List("First", "Second")
       }
     }
 
@@ -202,4 +259,16 @@ final class TypeIntrospectionSpec extends MacroSuite {
       }
     }
   }
+}
+
+/** Types written inside an object have its `this` as their prefix. */
+object PrefixFromInside extends Enumeration {
+  type Kind = Value
+  val First, Second = Value
+  class Inner
+
+  val prefixOfKind: Data = TypesFixtures.testPrefixObject[Kind]
+  val prefixOfInner: Data = TypesFixtures.testPrefixObject[Inner]
+  val classNameOfKindPrefix: String = TypesFixtures.testPrefixObjectClassName[Kind]
+  val valuesOfKind: List[String] = TypesFixtures.testPrefixObjectEnumerationValues[Kind]
 }
