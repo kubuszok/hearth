@@ -374,28 +374,21 @@ val mimaSettings = Seq(
     // is implemented ONLY by Hearth's own `Expr` object (in ExprsScala2/ExprsScala3), so the interface and its
     // implementation are always evicted together - no user has a standalone `ExprModule` implementation to break.
     exclude[ReversedMissingMethodProblem]("hearth.typed.Exprs#ExprModule.annotated"),
-    // `ofVal`/`ofLazy`/`ofDef0` overloads taking `isImplicit` added to the NESTED trait `Exprs#ValDefBuilderModule`.
-    // That trait is part of the MacroCommons cake and is implemented ONLY by Hearth's own `ValDefBuilder` object (in
-    // ExprsScala2/ExprsScala3), so the interface and its implementation are always evicted together.
-    exclude[ReversedMissingMethodProblem]("hearth.typed.Exprs#ValDefBuilderModule.ofVal"),
-    exclude[ReversedMissingMethodProblem]("hearth.typed.Exprs#ValDefBuilderModule.ofLazy"),
-    exclude[ReversedMissingMethodProblem]("hearth.typed.Exprs#ValDefBuilderModule.ofDef0"),
-    // `createVal`/`createLazy`/`createDef` overloads taking `isImplicit`, and `createImplicitDef`, added to the NESTED
-    // trait `Exprs#ValDefsModule`, implemented ONLY by Hearth's own `ValDefs` object (in ExprsScala2/ExprsScala3), so the
-    // interface and its implementation are always evicted together.
-    exclude[ReversedMissingMethodProblem]("hearth.typed.Exprs#ValDefsModule.createVal"),
-    exclude[ReversedMissingMethodProblem]("hearth.typed.Exprs#ValDefsModule.createLazy"),
-    exclude[ReversedMissingMethodProblem]("hearth.typed.Exprs#ValDefsModule.createDef"),
-    exclude[ReversedMissingMethodProblem]("hearth.typed.Exprs#ValDefsModule.createImplicitDef"),
-    // The companion of `ValDefs.TypeParameter`, a case class nested in the same trait (see above).
-    exclude[ReversedMissingMethodProblem]("hearth.typed.Exprs#ValDefsModule.TypeParameter"),
-    exclude[ReversedMissingMethodProblem]("hearth.typed.Exprs#ValDefsModule.ImplicitDef"),
-    // Implicit `def` caching added to the NESTED trait `Exprs#ValDefsCacheModule`, implemented ONLY by Hearth's own
-    // `ValDefsCache` object (in ExprsScala2/ExprsScala3), so the interface and its implementation are evicted together.
-    exclude[ReversedMissingMethodProblem]("hearth.typed.Exprs#ValDefsCacheModule.forwardDeclareImplicitDef"),
-    exclude[ReversedMissingMethodProblem]("hearth.typed.Exprs#ValDefsCacheModule.buildImplicitDef"),
-    exclude[ReversedMissingMethodProblem]("hearth.typed.Exprs#ValDefsCacheModule.hasImplicitDef"),
-    exclude[ReversedMissingMethodProblem]("hearth.typed.Exprs#ValDefsCacheModule.isImplicitDefBuilt"),
+    // `asImplicit`, `ofImplicitDef` and the `private[typed]` hooks behind `ImplicitDefBuilder` added to the NESTED trait
+    // `Exprs#ValDefBuilderModule`. That trait is part of the MacroCommons cake and is implemented ONLY by Hearth's own
+    // `ValDefBuilder` object (in ExprsScala2/ExprsScala3), so the interface and its implementation are always evicted
+    // together.
+    exclude[ReversedMissingMethodProblem]("hearth.typed.Exprs#ValDefBuilderModule.asImplicit"),
+    exclude[ReversedMissingMethodProblem]("hearth.typed.Exprs#ValDefBuilderModule.ofImplicitDef"),
+    exclude[ReversedMissingMethodProblem]("hearth.typed.Exprs#ValDefBuilderModule.buildImplicitDef"),
+    exclude[ReversedMissingMethodProblem]("hearth.typed.Exprs#ValDefBuilderModule.buildCachedImplicitDef"),
+    exclude[ReversedMissingMethodProblem]("hearth.typed.Exprs#ValDefBuilderModule.forwardDeclareImplicitDef"),
+    exclude[ReversedMissingMethodProblem]("hearth.typed.Exprs#ValDefBuilderModule.isImplicitDefDeclared"),
+    exclude[ReversedMissingMethodProblem]("hearth.typed.Exprs#ValDefBuilderModule.isImplicitDefBuilt"),
+    // The accessor of the NEW nested `object TypeParameterDefinition` inside the NESTED trait `Exprs#ValDefsModule`
+    // (a trait-nested-module artifact), implemented ONLY by Hearth's own `ValDefs` object (in ExprsScala2/ExprsScala3),
+    // so the interface and its implementation are always evicted together.
+    exclude[ReversedMissingMethodProblem]("hearth.typed.Exprs#ValDefsModule.TypeParameterDefinition"),
     // `destructuredReferences` - the platform hook behind
     // `DestructuredExpr.findReferences` - added to the NESTED trait `Exprs#ExprModule`, `private[hearth]` and
     // implemented ONLY by Hearth's own `Expr` object (in ExprsScala2/ExprsScala3), same reasoning as `annotated` above.

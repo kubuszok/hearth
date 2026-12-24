@@ -97,6 +97,10 @@ object ExprsEdgeCasesFixtures {
   inline def testImplicitDefinitionsInCache: Data = ${ testImplicitDefinitionsInCacheImpl }
   private def testImplicitDefinitionsInCacheImpl(using q: Quotes): Expr[Data] =
     new ExprsEdgeCasesFixtures(q).testImplicitDefinitionsInCache
+
+  inline def testAsImplicitRejectsOtherBuilders: Data = ${ testAsImplicitRejectsOtherBuildersImpl }
+  private def testAsImplicitRejectsOtherBuildersImpl(using q: Quotes): Expr[Data] =
+    new ExprsEdgeCasesFixtures(q).testAsImplicitRejectsOtherBuilders
   private def testSummonedDefinitionsMovedIntoBodiesImpl(using q: Quotes): Expr[Data] =
     new ExprsEdgeCasesFixtures(q).testSummonedDefinitionsMovedIntoBodies
 

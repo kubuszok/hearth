@@ -144,8 +144,17 @@ final class ExprsEdgeCasesSpec extends MacroSuite {
 
       test("implicit defs with type and implicit parameters can be forward-declared and built in ValDefsCache") {
         ExprsEdgeCasesFixtures.testImplicitDefinitionsInCache <==> Data.map(
-          "(has, is built)" -> Data("before: (false,false), declared: (true,false), built: (true,true)"),
+          "(is declared, is built)" -> Data("before: (false,false), declared: (true,false), built: (true,true)"),
           "cached implicit def (found by a macro)" -> Data("list of int")
+        )
+      }
+
+      test("asImplicit accepts only a builder fresh from ofVal, ofLazy or ofDef0") {
+        ExprsEdgeCasesFixtures.testAsImplicitRejectsOtherBuilders <==> Data.map(
+          "ofVar" -> Data("rejected"),
+          "ofDef1" -> Data("rejected"),
+          "mapped ofLazy" -> Data("rejected"),
+          "ofLazy" -> Data("accepted")
         )
       }
 

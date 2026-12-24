@@ -2419,13 +2419,8 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
   object ValDefs extends ValDefsModule {
     import quotes.*, quotes.reflect.*
 
-    private def withImplicit(isImplicit: Boolean, flags: Flags): Flags =
-      if isImplicit then flags | Flags.Implicit else flags
-
-    override def createVal[A: Type](value: Expr[A], freshName: FreshName): ValDefs[Expr[A]] =
-      createVal[A](value, freshName, isImplicit = false)
-    override def createVal[A: Type](value: Expr[A], freshName: FreshName, isImplicit: Boolean): ValDefs[Expr[A]] = {
-      val name = freshTerm.valdef[A](freshName, value, withImplicit(isImplicit, Flags.EmptyFlags))
+    override def createVal[A: Type](value: Expr[A], freshName: FreshName): ValDefs[Expr[A]] = {
+      val name = freshTerm.valdef[A](freshName, value, Flags.EmptyFlags)
       new ValDefs[Expr[A]](
         Vector(ValDef(name, Some(value.asTerm.changeOwner(name)))),
         Ref(name).asExprOf[A]
@@ -2441,49 +2436,24 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
         (Ref(name).asExprOf[A], expr => Assign(Ref(name), expr.asTerm).asExprOf[Unit])
       )
     }
-    override def createLazy[A: Type](value: Expr[A], freshName: FreshName): ValDefs[Expr[A]] =
-      createLazy[A](value, freshName, isImplicit = false)
-    override def createLazy[A: Type](value: Expr[A], freshName: FreshName, isImplicit: Boolean): ValDefs[Expr[A]] = {
-      val name = freshTerm.valdef[A](freshName, value, withImplicit(isImplicit, Flags.Lazy))
+    override def createLazy[A: Type](value: Expr[A], freshName: FreshName): ValDefs[Expr[A]] = {
+      val name = freshTerm.valdef[A](freshName, value, Flags.Lazy)
       new ValDefs[Expr[A]](
         Vector(ValDef(name, Some(value.asTerm.changeOwner(name)))),
         Ref(name).asExprOf[A]
       )
     }
-    override def createDef[A: Type](value: Expr[A], freshName: FreshName): ValDefs[Expr[A]] =
-      createDef[A](value, freshName, isImplicit = false)
-    override def createDef[A: Type](value: Expr[A], freshName: FreshName, isImplicit: Boolean): ValDefs[Expr[A]] =
-      if !isImplicit then {
-        val name = freshTerm.defdef[A](freshName, value)
-        new ValDefs[Expr[A]](
-          Vector(DefDef(name, _ => Some(value.asTerm.changeOwner(name)))),
-          Ref(name).appliedToArgss(List(Nil)).asExprOf[A]
-        )
-      } else {
-        // An implicit search does not consider a method with an empty parameter list, only a parameterless one.
-        val name = Symbol.newMethod(
-          currentSpliceOwner,
-          freshTerm[A](freshName, value),
-          ByNameType(TypeRepr.of[A]),
-          Flags.Implicit,
-          Symbol.noSymbol
-        )
-        new ValDefs[Expr[A]](
-          Vector(DefDef(name, _ => Some(value.asTerm.changeOwner(name)))),
-          Ref(name).asExprOf[A]
-        )
-      }
-
-    override def createImplicitDef(
-        freshName: FreshName,
-        typeParameters: List[TypeParameter],
-        signature: List[UntypedType] => (List[??], ??),
-        body: (List[UntypedType], List[Expr_??]) => Expr_??
-    ): ValDefs[Unit] = new ValDefs[Unit](Vector(implicitDef(freshName, typeParameters, signature, body)), ())
+    override def createDef[A: Type](value: Expr[A], freshName: FreshName): ValDefs[Expr[A]] = {
+      val name = freshTerm.defdef[A](freshName, value)
+      new ValDefs[Expr[A]](
+        Vector(DefDef(name, _ => Some(value.asTerm.changeOwner(name)))),
+        Ref(name).appliedToArgss(List(Nil)).asExprOf[A]
+      )
+    }
 
     private[typed] def implicitDef(
         freshName: FreshName,
-        typeParameters: List[TypeParameter],
+        typeParameters: List[TypeParameterDefinition],
         signature: List[UntypedType] => (List[??], ??),
         body: (List[UntypedType], List[Expr_??]) => Expr_??
     ): Statement = {
@@ -2510,15 +2480,15 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
               val typeParameterTypes = typeParameters.indices.toList.map(polyType.param)
               // A type constructor parameter is bounded by type lambdas of its kind: by default `[X] =>> Any` for `F[_]`,
               // and a type constructor bounding `F[X]` is applied to `X` (`F <: [X] =>> Iterable[X]`).
-              def lambdaOfKind(kind: List[TypeParameter], body: List[TypeRepr] => TypeRepr): TypeRepr =
+              def lambdaOfKind(kind: List[TypeParameterDefinition], body: List[TypeRepr] => TypeRepr): TypeRepr =
                 TypeLambda(
                   kind.map(param => freshTerm(param.name)),
                   _ => kind.map(boundsOf),
                   lambda => body(kind.indices.toList.map(lambda.param))
                 )
-              def ofKind(kind: List[TypeParameter], bound: TypeRepr): TypeRepr =
+              def ofKind(kind: List[TypeParameterDefinition], bound: TypeRepr): TypeRepr =
                 if kind.isEmpty then bound else lambdaOfKind(kind, bound.appliedTo)
-              def boundsOf(param: TypeParameter): TypeBounds = TypeBounds(
+              def boundsOf(param: TypeParameterDefinition): TypeBounds = TypeBounds(
                 param.lowerBound(typeParameterTypes).fold(TypeRepr.of[Nothing])(ofKind(param.typeParameters, _)),
                 param
                   .upperBound(typeParameterTypes)
@@ -2770,7 +2740,12 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
   final class ValDefBuilder[Signature, Returned, Value] private (
       private val mk: ValDefBuilder.Mk[Signature, Returned],
       private val value: Value
-  )
+  ) {
+
+    // Set only on a builder fresh from `ofVal`/`ofLazy`/`ofDef0`: the definition's symbol is created eagerly (the value
+    // refers to it), with its flags, so the implicit one is created anew rather than derived from this one.
+    private var implicitVariant: () => ValDefBuilder[Signature, Returned, Value] = null
+  }
 
   object ValDefBuilder extends ValDefBuilderModule {
     import quotes.*, quotes.reflect.*
@@ -2869,10 +2844,27 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
     private def withImplicit(isImplicit: Boolean, flags: Flags): Flags =
       if isImplicit then flags | Flags.Implicit else flags
 
+    private def withImplicitVariant[Signature, Returned, Value](
+        mkBuilder: Boolean => ValDefBuilder[Signature, Returned, Value]
+    ): ValDefBuilder[Signature, Returned, Value] = {
+      val builder = mkBuilder(false)
+      builder.implicitVariant = () => mkBuilder(true)
+      builder
+    }
+
+    override def asImplicit[Signature, Returned, Value](
+        builder: ValDefBuilder[Signature, Returned, Value]
+    ): ValDefBuilder[Signature, Returned, Value] =
+      if builder.implicitVariant != null then builder.implicitVariant()
+      else
+        hearthRequirementFailed(
+          "ValDefBuilder.asImplicit can only be called on a builder created by ofVal, ofLazy or ofDef0, before it is mapped or traversed"
+        )
+
     override def ofVal[Returned: Type](
         freshName: FreshName
-    ): ValDefBuilder[Expr[Returned], Returned, Unit] = ofVal[Returned](freshName, isImplicit = false)
-    override def ofVal[Returned: Type](
+    ): ValDefBuilder[Expr[Returned], Returned, Unit] = withImplicitVariant(ofValBuilder[Returned](freshName, _))
+    private def ofValBuilder[Returned: Type](
         freshName: FreshName,
         isImplicit: Boolean
     ): ValDefBuilder[Expr[Returned], Returned, Unit] = {
@@ -2911,8 +2903,10 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
     }
     override def ofLazy[Returned: Type](
         freshName: FreshName
-    ): ValDefBuilder[Expr[Returned], Returned, Expr[Returned]] = ofLazy[Returned](freshName, isImplicit = false)
-    override def ofLazy[Returned: Type](
+    ): ValDefBuilder[Expr[Returned], Returned, Expr[Returned]] = withImplicitVariant(
+      ofLazyBuilder[Returned](freshName, _)
+    )
+    private def ofLazyBuilder[Returned: Type](
         freshName: FreshName,
         isImplicit: Boolean
     ): ValDefBuilder[Expr[Returned], Returned, Expr[Returned]] = {
@@ -2936,8 +2930,8 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
     // format: off
     override def ofDef0[Returned: Type](
         freshName: FreshName
-    ): ValDefBuilder[Expr[Returned], Returned, Expr[Returned]] = ofDef0[Returned](freshName, isImplicit = false)
-    override def ofDef0[Returned: Type](
+    ): ValDefBuilder[Expr[Returned], Returned, Expr[Returned]] = withImplicitVariant(ofDef0Builder[Returned](freshName, _))
+    private def ofDef0Builder[Returned: Type](
         freshName: FreshName,
         isImplicit: Boolean
     ): ValDefBuilder[Expr[Returned], Returned, Expr[Returned]] = {
@@ -4323,6 +4317,37 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
     ): Boolean =
       builder.mk.isBuilt(cache, key)
 
+    override private[typed] def buildImplicitDef(
+        builder: ImplicitDefBuilder,
+        body: (List[UntypedType], List[Expr_??]) => Expr_??
+    ): ValDefs[Unit] =
+      new ValDefs[Unit](Vector(implicitDefStatement(builder, body)), ())
+
+    override private[typed] def buildCachedImplicitDef(
+        cache: ValDefsCache,
+        key: String,
+        builder: ImplicitDefBuilder,
+        body: (List[UntypedType], List[Expr_??]) => Expr_??
+    ): ValDefsCache =
+      if cache.isBuilt(ValDefsCache.implicitDefKey(key)) then hearthRequirementFailed(
+        s"buildCachedWith('$key'): an implicit def with this key was already built"
+      )
+      else cache.set(ValDefsCache.implicitDefKey(key), (), implicitDefStatement(builder, body))
+
+    override private[typed] def forwardDeclareImplicitDef(cache: ValDefsCache, key: String): ValDefsCache =
+      cache.forwardDeclare(ValDefsCache.implicitDefKey(key), ())
+
+    override private[typed] def isImplicitDefDeclared(cache: ValDefsCache, key: String): Boolean =
+      cache.get[Unit](ValDefsCache.implicitDefKey(key)).isDefined
+
+    override private[typed] def isImplicitDefBuilt(cache: ValDefsCache, key: String): Boolean =
+      cache.isBuilt(ValDefsCache.implicitDefKey(key))
+
+    private def implicitDefStatement(
+        builder: ImplicitDefBuilder,
+        body: (List[UntypedType], List[Expr_??]) => Expr_??
+    ): Statement = ValDefs.implicitDef(builder.freshName, builder.typeParameters, builder.signature, body)
+
     override def partition[Signature, Returned, A, B, C](
         builder: ValDefBuilder[Signature, Returned, A]
     )(f: A => Either[B, C]): Either[ValDefBuilder[Signature, Returned, B], ValDefBuilder[Signature, Returned, C]] =
@@ -4414,31 +4439,7 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
     import quotes.*, quotes.reflect.*
 
     // Implicit `def`s are not called by name, so they are told apart from the other definitions by their key alone.
-    private def implicitDefKey(key: String): Key = new Key(key, Seq.empty, TypeRepr.of[Nothing])
-
-    override def forwardDeclareImplicitDef(cache: ValDefsCache, key: String): ValDefsCache =
-      cache.forwardDeclare(implicitDefKey(key), ())
-
-    override def buildImplicitDef(cache: ValDefsCache, key: String, definition: ValDefs.ImplicitDef): ValDefsCache =
-      if cache.isBuilt(implicitDefKey(key)) then hearthRequirementFailed(
-        s"buildImplicitDef('$key'): an implicit def with this key was already built"
-      )
-      else
-        cache.set(
-          implicitDefKey(key),
-          (),
-          ValDefs.implicitDef(
-            definition.freshName,
-            definition.typeParameters,
-            definition.signature,
-            definition.body
-          )
-        )
-
-    override def hasImplicitDef(cache: ValDefsCache, key: String): Boolean =
-      cache.get[Unit](implicitDefKey(key)).isDefined
-
-    override def isImplicitDefBuilt(cache: ValDefsCache, key: String): Boolean = cache.isBuilt(implicitDefKey(key))
+    private[typed] def implicitDefKey(key: String): Key = new Key(key, Seq.empty, TypeRepr.of[Nothing])
 
     final private[typed] case class Key(name: String, args: Seq[UntypedType], returned: UntypedType) {
 
