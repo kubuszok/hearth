@@ -6,36 +6,44 @@ import hearth.data.Data
 /** Macro implementation is in [[FlatCodeFixturesImpl]] */
 final class FlatCodeSpec extends MacroSuite {
 
-  group("MatchCase.matchOnString") {
-    import FlatCodeFixtures.{testMatchOnString, testMatchOnStringOfMany}
+  group("MatchCase.matchOnValues") {
+    import FlatCodeFixtures.*
 
-    test("dispatches on literal names, the first case of a repeated name wins, other names fall to the default") {
-      testMatchOnString("a", "d", 32) <==> Data(1)
-      testMatchOnString("b", "d", 32) <==> Data(2)
-      testMatchOnString("c", "d", 32) <==> Data(5)
-      testMatchOnString("x", "d", 32) <==> Data("no match")
+    test("dispatches on literal keys, the first case of a repeated key wins, other values fall to the default") {
+      testMatchOnValues("a", "d") <==> Data(1)
+      testMatchOnValues("b", "d") <==> Data(2)
+      testMatchOnValues("c", "d") <==> Data(5)
+      testMatchOnValues("x", "d") <==> Data("no match")
     }
 
-    test("compares a name that is not a literal in a guard, in the order of the cases") {
-      testMatchOnString("d", "d", 32) <==> Data(4)
-      // a literal case before the computed name wins
-      testMatchOnString("b", "b", 32) <==> Data(2)
+    test("compares a key that is not a literal in a guard, in the order of the cases") {
+      testMatchOnValues("d", "d") <==> Data(4)
+      // a literal case before the computed key wins
+      testMatchOnValues("b", "b") <==> Data(2)
     }
 
     test("gives the same results with the cases cut into chunks") {
-      testMatchOnString("a", "d", 2) <==> Data(1)
-      testMatchOnString("b", "d", 2) <==> Data(2)
-      testMatchOnString("d", "d", 2) <==> Data(4)
-      testMatchOnString("c", "d", 2) <==> Data(5)
-      testMatchOnString("x", "d", 2) <==> Data("no match")
-      testMatchOnString("d", "d", 1) <==> Data(4)
+      testMatchOnValuesInChunks("a", "d") <==> Data(1)
+      testMatchOnValuesInChunks("b", "d") <==> Data(2)
+      testMatchOnValuesInChunks("d", "d") <==> Data(4)
+      testMatchOnValuesInChunks("c", "d") <==> Data(5)
+      testMatchOnValuesInChunks("filler10", "d") <==> Data(110)
+      testMatchOnValuesInChunks("x", "d") <==> Data("no match")
     }
 
-    test("dispatches over hundreds of names") {
-      testMatchOnStringOfMany("name0", 400) <==> Data(0)
-      testMatchOnStringOfMany("name250", 400) <==> Data(250)
-      testMatchOnStringOfMany("name399", 400) <==> Data(399)
-      testMatchOnStringOfMany("name400", 400) <==> Data("no match")
+    test("dispatches over hundreds of keys") {
+      testMatchOnValuesOfMany("name0", 400) <==> Data(0)
+      testMatchOnValuesOfMany("name250", 400) <==> Data(250)
+      testMatchOnValuesOfMany("name399", 400) <==> Data(399)
+      testMatchOnValuesOfMany("name400", 400) <==> Data("no match")
+    }
+
+    test("dispatches on Int and Char keys") {
+      testMatchOnIntValues(0, 400) <==> Data(-1)
+      testMatchOnIntValues(2500, 400) <==> Data(250)
+      testMatchOnIntValues(2501, 400) <==> Data("no match")
+      testMatchOnCharValues('b') <==> Data(2)
+      testMatchOnCharValues('z') <==> Data("no match")
     }
   }
 
@@ -52,29 +60,33 @@ final class FlatCodeSpec extends MacroSuite {
     }
 
     test("tests the items in order and only as far as needed, with or without chunks") {
-      val expected = Data.map("result" -> Data(5), "tested" -> Data.list((0 to 5).map(Data(_))*))
-      run(5)(testFoldRightChunked(_, 10, 16)) <==> expected
-      run(5)(testFoldRightChunked(_, 10, 2)) <==> expected
-      run(5)(testFoldRightChunked(_, 10, 3)) <==> expected
+      run(5)(testFoldRightChunked(_, 10)) <==> Data.map(
+        "result" -> Data(5),
+        "tested" -> Data.list((0 to 5).map(Data(_))*)
+      )
+      run(37)(testFoldRightChunked(_, 40)) <==> Data.map(
+        "result" -> Data(37),
+        "tested" -> Data.list((0 to 37).map(Data(_))*)
+      )
     }
 
     test("ends with the last expression when no item matches") {
-      run(-1)(testFoldRightChunked(_, 7, 3)) <==> Data.map(
+      run(-1)(testFoldRightChunked(_, 40)) <==> Data.map(
         "result" -> Data("no match"),
-        "tested" -> Data.list((0 until 7).map(Data(_))*)
+        "tested" -> Data.list((0 until 40).map(Data(_))*)
       )
     }
 
     test("folds hundreds of items") {
-      run(350)(testFoldRightChunked(_, 400, 16)) <==> Data.map(
+      run(350)(testFoldRightChunked(_, 400)) <==> Data.map(
         "result" -> Data(350),
         "tested" -> Data.list((0 to 350).map(Data(_))*)
       )
     }
   }
 
-  group("Expr.concatLists and Expr.listOf") {
-    import FlatCodeFixtures.{testConcatLists, testListOf}
+  group("Expr.concatLists and List(VarArgs.from(items)*)") {
+    import FlatCodeFixtures.{testConcatLists, testListOfVarArgs}
 
     def asData(list: List[Int]): Data = Data.list(list.map(Data(_))*)
 
@@ -86,9 +98,9 @@ final class FlatCodeSpec extends MacroSuite {
     }
 
     test("build a list of the items in order") {
-      asData(testListOf(0)) <==> asData(Nil)
-      asData(testListOf(5)) <==> asData((0 until 5).toList)
-      asData(testListOf(400)) <==> asData((0 until 400).toList)
+      asData(testListOfVarArgs(0)) <==> asData(Nil)
+      asData(testListOfVarArgs(5)) <==> asData((0 until 5).toList)
+      asData(testListOfVarArgs(400)) <==> asData((0 until 400).toList)
     }
   }
 }

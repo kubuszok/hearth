@@ -17,9 +17,10 @@ trait FlatCodeFixturesImpl { this: MacroCommons =>
 
   private def noMatch: Expr[Data] = Expr.quote(hearth.data.Data("no match"))
 
-  def testMatchOnString(name: Expr[String], dynamic: Expr[String], chunkSize: Expr[Int]): Expr[Data] = {
+  def testMatchOnValues(name: Expr[String], dynamic: Expr[String]): Expr[Data] = {
     implicit val DataType: Type[Data] = Type.of[Data]
-    MatchCase.matchOnString[Data](
+    implicit val StringType: Type[String] = Type.of[String]
+    MatchCase.matchOnValues[String, Data](
       name,
       List(
         Expr("a") -> dataOf(1),
@@ -28,21 +29,51 @@ trait FlatCodeFixturesImpl { this: MacroCommons =>
         dynamic -> dataOf(4),
         Expr("c") -> dataOf(5)
       ),
-      noMatch,
-      literal(chunkSize, "chunkSize")
+      noMatch
     )
   }
 
-  def testMatchOnStringOfMany(name: Expr[String], count: Expr[Int]): Expr[Data] = {
+  /** Like [[testMatchOnValues]], but with fillers between the cases, so that they end up in different chunks. */
+  def testMatchOnValuesInChunks(name: Expr[String], dynamic: Expr[String]): Expr[Data] = {
     implicit val DataType: Type[Data] = Type.of[Data]
-    val cases = (0 until literal(count, "count")).toList.map(i => Expr(s"name$i") -> dataOf(i))
-    MatchCase.matchOnString[Data](name, cases, noMatch)
+    implicit val StringType: Type[String] = Type.of[String]
+    val fillers = (0 until 40).toList.map(i => Expr(s"filler$i") -> dataOf(100 + i))
+    MatchCase.matchOnValues[String, Data](
+      name,
+      (Expr("a") -> dataOf(1)) :: fillers ++ List(
+        Expr("b") -> dataOf(2),
+        Expr("a") -> dataOf(3),
+        dynamic -> dataOf(4),
+        Expr("c") -> dataOf(5)
+      ),
+      noMatch
+    )
   }
 
-  def testFoldRightChunked(isTarget: Expr[Int => Boolean], count: Expr[Int], chunkSize: Expr[Int]): Expr[Data] = {
+  def testMatchOnValuesOfMany(name: Expr[String], count: Expr[Int]): Expr[Data] = {
+    implicit val DataType: Type[Data] = Type.of[Data]
+    implicit val StringType: Type[String] = Type.of[String]
+    val cases = (0 until literal(count, "count")).toList.map(i => Expr(s"name$i") -> dataOf(i))
+    MatchCase.matchOnValues[String, Data](name, cases, noMatch)
+  }
+
+  def testMatchOnIntValues(key: Expr[Int], count: Expr[Int]): Expr[Data] = {
+    implicit val DataType: Type[Data] = Type.of[Data]
+    implicit val IntType: Type[Int] = Type.of[Int]
+    val cases = (0 until literal(count, "count")).toList.map(i => Expr(i * 10) -> dataOf(i))
+    MatchCase.matchOnValues[Int, Data](key, (Expr(0) -> dataOf(-1)) :: cases, noMatch)
+  }
+
+  def testMatchOnCharValues(key: Expr[Char]): Expr[Data] = {
+    implicit val DataType: Type[Data] = Type.of[Data]
+    implicit val CharType: Type[Char] = Type.of[Char]
+    MatchCase.matchOnValues[Char, Data](key, List(Expr('a') -> dataOf(1), Expr('b') -> dataOf(2)), noMatch)
+  }
+
+  def testFoldRightChunked(isTarget: Expr[Int => Boolean], count: Expr[Int]): Expr[Data] = {
     implicit val DataType: Type[Data] = Type.of[Data]
     val items = (0 until literal(count, "count")).toList
-    Expr.foldRightChunked[Int, Data](items, noMatch, literal(chunkSize, "chunkSize")) { (i, rest) =>
+    Expr.foldRightChunked[Int, Data](items, noMatch) { (i, rest) =>
       val index = Expr(i)
       val result = dataOf(i)
       Expr.quote(if (Expr.splice(isTarget)(Expr.splice(index))) Expr.splice(result) else Expr.splice(rest))
@@ -58,8 +89,10 @@ trait FlatCodeFixturesImpl { this: MacroCommons =>
     Expr.concatLists[Int](parts)
   }
 
-  def testListOf(count: Expr[Int]): Expr[List[Int]] = {
+  /** `List(xs*)` with `VarArgs.from`: one call, flat for any number of items. */
+  def testListOfVarArgs(count: Expr[Int]): Expr[List[Int]] = {
     implicit val IntType: Type[Int] = Type.of[Int]
-    Expr.listOf[Int]((0 until literal(count, "count")).toList.map(Expr(_)))
+    val items = (0 until literal(count, "count")).toList.map(Expr(_))
+    Expr.quote(List[Int](Expr.splice(VarArgs.from[Int](items))*))
   }
 }
