@@ -200,6 +200,29 @@ trait EnvironmentCrossQuotesSupport { this: Environments =>
       arg.asInstanceOf[c.Type].typeParams.size
     }
 
+    /** The first argument of `args` outside of the bounds of its parameter of the type constructor `hkt` (`Type`s of
+      * the current macro context): its index and the bounds (with the other arguments substituted). Parameters that are
+      * type constructors themselves, and wildcard arguments, are not checked.
+      */
+    private[hearth] def typeConstructorBoundsViolation(hkt: Any, args: List[Any]): Option[(Int, Any, Any)] = {
+      val c = ctx[scala.reflect.macros.blackbox.Context]
+      import c.universe.*
+      val params = hkt.asInstanceOf[Type].typeParams
+      val arguments = args.asInstanceOf[List[Type]]
+      params
+        .zip(arguments)
+        .zipWithIndex
+        .collectFirst(_root_.scala.Function.unlift { case ((param, arg), index) =>
+          val isWildcard = arg.typeSymbol.isType && arg.typeSymbol.asType.isExistential
+          if (param.asType.typeParams.nonEmpty || isWildcard) None
+          else
+            param.typeSignature.substituteTypes(params, arguments) match {
+              case TypeBounds(lower, upper) if !(lower <:< arg && arg <:< upper) => Some((index, lower, upper))
+              case _                                                             => None
+            }
+        })
+    }
+
     /** The engine of the type constructor `hkt` (a `Type` of the current macro context), without bounds. */
     private[hearth] def ctorEngineOf(hkt: Any): CtorEngine =
       new CtorEngine(typeConstructorArity(hkt), hkt, () => Nil)

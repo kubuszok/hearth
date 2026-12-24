@@ -101,6 +101,61 @@ trait EnvironmentCrossQuotesSupport { this: Environments =>
       }
     }
 
+    /** The first argument of `args` outside of the bounds of its parameter of the type constructor `hkt` (`TypeRepr`s
+      * of the current context): its index and the bounds (with the other arguments substituted). Parameters that are
+      * type constructors themselves, and wildcard arguments, are not checked.
+      */
+    final private[hearth] def typeConstructorBoundsViolation(hkt: Any, args: List[Any]): Option[(Int, Any, Any)] = {
+      given q: scala.quoted.Quotes = currentCtx
+      import q.reflect.*
+      val arguments = args.asInstanceOf[List[TypeRepr]]
+      val bounds: List[Option[TypeBounds]] = hkt.asInstanceOf[TypeRepr].dealias match {
+        case lambda: TypeLambda =>
+          val instantiated = instantiatedParamBounds(lambda, arguments)
+          lambda.paramBounds.zipWithIndex.map { case (declared, index) =>
+            val isConstructor = declared.hi match {
+              case _: TypeLambda => true
+              case _             => false
+            }
+            if isConstructor then None else instantiated.map(_(index))
+          }
+        case other =>
+          // `Symbol.info` is experimental on Scala 3.3, so a parameter's bounds are read as a member of the class.
+          val cls = other.typeSymbol
+          val params = cls.declaredTypes.filter(_.isTypeParam)
+          params.map { param =>
+            scala.util.Try(cls.typeRef.memberType(param)).toOption.flatMap {
+              case TypeBounds(_, _: TypeLambda) => None
+              case TypeBounds(lower, upper)     =>
+                Some(TypeBounds(lower.substituteTypes(params, arguments), upper.substituteTypes(params, arguments)))
+              case _ => None
+            }
+          }
+      }
+      arguments
+        .zip(bounds)
+        .zipWithIndex
+        .collectFirst(Function.unlift {
+          case ((_: TypeBounds, _), _)                                                             => None
+          case ((arg, Some(TypeBounds(lower, upper))), index) if !(lower <:< arg && arg <:< upper) =>
+            Some((index, lower, upper))
+          case _ => None
+        })
+    }
+
+    // The bounds of a type lambda's parameters refer to its other parameters, which `TypeRepr.substituteTypes` cannot
+    // replace (they are not symbols), so the compiler's own instantiation is called reflectively.
+    private def instantiatedParamBounds(using
+        q: scala.quoted.Quotes
+    )(lambda: q.reflect.TypeLambda, args: List[q.reflect.TypeRepr]): Option[List[q.reflect.TypeBounds]] =
+      scala.util.Try {
+        val compilerCtx = q.getClass.getMethod("ctx").invoke(q)
+        val method =
+          lambda.getClass.getMethods.find(m => m.getName == "instantiateParamInfos" && m.getParameterCount == 2).get
+        val thunk: Function0[List[q.reflect.TypeRepr]] = () => args
+        method.invoke(lambda, thunk, compilerCtx).asInstanceOf[List[q.reflect.TypeBounds]]
+      }.toOption
+
     /** The engine of the type constructor `hkt` (a `TypeRepr` of the current context), without bounds. */
     final private[hearth] def ctorEngineOf(hkt: Any): CtorEngine =
       new CtorEngine(typeConstructorArity(hkt), () => hkt, () => Nil, None)
