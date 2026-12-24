@@ -171,6 +171,9 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
 
     override def summonImplicitIgnoring[A: Type](excluded: UntypedMethod*): SummoningResult[A] =
       parseImplicitSearchResult(searchIgnoring("summonImplicitIgnoring", TypeRepr.of[A], excluded))
+    // The compiler's ignoring search already excludes them only as the candidate.
+    override def summonImplicitIgnoringOnlyCandidates[A: Type](excluded: UntypedMethod*): SummoningResult[A] =
+      parseImplicitSearchResult(searchIgnoring("summonImplicitIgnoringOnlyCandidates", TypeRepr.of[A], excluded))
 
     private def searchIgnoring(
         apiName: String,

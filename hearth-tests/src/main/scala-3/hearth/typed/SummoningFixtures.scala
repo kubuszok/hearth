@@ -51,6 +51,13 @@ object SummoningFixtures {
   ): Expr[Data] =
     new SummoningFixtures(q).testSummonImplicitIgnoring[A, Companion](excludedName)
 
+  inline def testSummonImplicitIgnoringOnlyCandidates[A, Companion](inline excludedName: String): Data =
+    ${ testSummonImplicitIgnoringOnlyCandidatesImpl[A, Companion]('excludedName) }
+  private def testSummonImplicitIgnoringOnlyCandidatesImpl[A: Type, Companion: Type](excludedName: Expr[String])(using
+      q: Quotes
+  ): Expr[Data] =
+    new SummoningFixtures(q).testSummonImplicitIgnoringOnlyCandidates[A, Companion](excludedName)
+
   inline def summonWithGivenExcluding[A, G, Companion](inline excludedName: String)(inline value: G): A =
     ${ summonWithGivenExcludingImpl[A, G, Companion]('excludedName, 'value) }
   private def summonWithGivenExcludingImpl[A: Type, G: Type, Companion: Type](

@@ -32,6 +32,10 @@ final private class SummoningFixtures(val c: blackbox.Context) extends MacroComm
       excludedName: c.Expr[String]
   ): c.Expr[Data] = testSummonImplicitIgnoring[A, Companion](excludedName)
 
+  def testSummonImplicitIgnoringOnlyCandidatesImpl[A: c.WeakTypeTag, Companion: c.WeakTypeTag](
+      excludedName: c.Expr[String]
+  ): c.Expr[Data] = testSummonImplicitIgnoringOnlyCandidates[A, Companion](excludedName)
+
   def summonWithGivenExcludingImpl[A: c.WeakTypeTag, G: c.WeakTypeTag, Companion: c.WeakTypeTag](
       excludedName: c.Expr[String]
   )(value: c.Expr[G]): c.Expr[A] = summonWithGivenExcluding[A, G, Companion](excludedName, value)
@@ -74,6 +78,8 @@ object SummoningFixtures {
 
   def testSummonImplicitIgnoring[A, Companion](excludedName: String): Data =
     macro SummoningFixtures.testSummonImplicitIgnoringImpl[A, Companion]
+  def testSummonImplicitIgnoringOnlyCandidates[A, Companion](excludedName: String): Data =
+    macro SummoningFixtures.testSummonImplicitIgnoringOnlyCandidatesImpl[A, Companion]
 
   def summonWithGivenExcluding[A, G, Companion](excludedName: String)(value: G): A =
     macro SummoningFixtures.summonWithGivenExcludingImpl[A, G, Companion]

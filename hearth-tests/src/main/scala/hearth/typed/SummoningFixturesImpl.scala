@@ -46,6 +46,13 @@ trait SummoningFixturesImpl { this: MacroCommons =>
     Expr(Data.map("found" -> Data(result.isDefined)))
   }
 
+  def testSummonImplicitIgnoringOnlyCandidates[A: Type, Companion: Type](excludedName: Expr[String]): Expr[Data] = {
+    val name = Expr.unapply(excludedName).getOrElse(Environment.reportErrorAndAbort("excludedName must be a literal"))
+    val excluded = Type[Companion].asUntyped.methods.filter(_.name == name)
+    val result = Expr.summonImplicitIgnoringOnlyCandidates[A](excluded*)
+    Expr(Data.map("found" -> Data(result.isDefined)))
+  }
+
   /** An auto-derivation that looks for a user's `Describe[Page[A]]` while excluding itself - with itself imported, a
     * nested search finding it would expand it again for the same `A`, without end.
     */
