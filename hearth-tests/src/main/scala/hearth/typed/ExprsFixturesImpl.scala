@@ -272,6 +272,33 @@ trait ExprsFixturesImpl { this: MacroCommons =>
         Expr(Data("<no children>"))
     }
 
+  def testSingletonOfTypes[A: Type]: Expr[Data] = {
+    def typeOfSingleton[B](singleton: Option[Expr[B]]): Data = singleton.fold(Data("none")) { expr =>
+      Data.map("type" -> Data(expr.tpe.plainPrint), "isSingletonType" -> Data(expr.tpe =:= Type[A]))
+    }
+    Expr(
+      Data.map(
+        "Expr.singletonOf" -> typeOfSingleton(Expr.singletonOf[A]),
+        "SingletonValue.parse" -> typeOfSingleton(SingletonValue.parse[A].toOption.map(_.singletonExpr))
+      )
+    )
+  }
+
+  def testChildrenSingletonOfTypes[A: Type]: Expr[Data] =
+    Type[A].directChildren match {
+      case Some(children) =>
+        val entries = children.map { case (name, child) =>
+          import child.Underlying as Child
+          name -> Expr.singletonOf[Child].fold(Data("none"))(singleton => Data(singleton.tpe =:= Type[Child]))
+        }
+        Expr(Data(entries.toMap))
+      case None =>
+        Expr(Data("<no children>"))
+    }
+
+  def testSingletonOfExpr[A: Type]: Expr[A] =
+    Expr.singletonOf[A].getOrElse(Environment.reportErrorAndAbort(s"No singleton of ${Type[A].prettyPrint}"))
+
   def testMatchCaseEqValuePartition[A: Type, B: Type](expr: Expr[A]): Expr[B] = {
     val matched = MatchCase.typeMatch[B]("matched")
     val either = MatchCase.eqValue[A](expr).partition { a =>

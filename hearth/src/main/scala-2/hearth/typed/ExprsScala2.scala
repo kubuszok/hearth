@@ -530,7 +530,9 @@ trait ExprsScala2 extends Exprs { this: MacroCommonsScala2 =>
       val name = c.internal.reificationSupport.freshTermName("annotated$macro$")
       val argTrees = arguments.map(argument => c.untypecheck(argument.duplicate))
       val annotation = atPos(c.enclosingPosition.focus)(q"new ${Type[Ann]}(..$argTrees)")
-      c.Expr[A](q"""@$annotation val $name = $expr
+      // Without the ascription scalac would widen the val's inferred type (`1024` to `Int`, `WeekDay.Mon.type` to
+      // `WeekDay.Value`), so the reference would no longer be an `A`.
+      c.Expr[A](q"""@$annotation val $name: ${Type[A]} = $expr
       $name""")
     }
 
@@ -559,7 +561,9 @@ trait ExprsScala2 extends Exprs { this: MacroCommonsScala2 =>
       else {
         // For singleton types of stable terms (e.g. Enumeration values like WeekDay.Mon.type)
         val termSym = tpe.termSymbol
-        if (termSym != NoSymbol) Some(c.Expr[A](refThroughPrefix(termSym)))
+        // A reference to a val is typed with the val's declared type (`Enum.Value`), which the expansion keeps; only
+        // the typer would narrow it to the singleton type, and only when the expected type asks for it.
+        if (termSym != NoSymbol) Some(c.Expr[A](c.internal.setType(refThroughPrefix(termSym), tpe)))
         // For Java enum value types like ExampleJavaEnum(VALUE1) from directChildren
         else if (UntypedType.isJavaEnumValue(tpe)) {
           import Type.platformSpecific.javaEnumRegexpFormat

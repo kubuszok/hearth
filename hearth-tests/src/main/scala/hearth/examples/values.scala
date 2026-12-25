@@ -43,3 +43,8 @@ object Username {
     if (errs.isEmpty) Right(Username(s)) else Left(errs)
   }
 }
+
+/** A stable val whose singleton type (`StableValues.text.type`) is not the type of an object. */
+object StableValues {
+  val text: String = "stable"
+}

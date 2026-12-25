@@ -1571,7 +1571,7 @@ Expr.summoning[T].resolveAsOption.map(_.asUntyped)
 |-------------------------------------------|------------------------------|-------------------------------------|----------------------------------------------------------------------------------------------------------|
 | `Expr.upcast[String, AnyRef](stringExpr)` | `stringExpr.upcast[AnyRef]`  | `Expr[...]`                         | safe upcast to a supertype                                                                               |
 | `Expr.suppressUnused[A](expr)`            | `expr.suppressUnused`        | `Expr[Unit]`                        | prevents "unused value" warnings                                                                         |
-| `Expr.singletonOf[A]`                     | —                            | `Option[Expr[A]]`                   | returns singleton reference if `A` is a case object, Java enum value, or Scala 3 parameterless enum case |
+| `Expr.singletonOf[A]`                     | —                            | `Option[Expr[A]]`                   | returns singleton reference if `A` is a singleton type (see below)                                       |
 | `Expr.semiEval[A](expr)`                  | `expr.semiEval`              | `Either[NonEmptyVector[String], A]` | reconstructs a runtime value from expression AST using reflection                                        |
 | `Expr.semiEval[A](expr, overrides)`       | `expr.semiEval(overrides)`   | `Either[NonEmptyVector[String], A]` | like `semiEval` but with custom per-type evaluation dispatch via `EvalOverride`                          |
 | `Expr.semiQuote[A](value)`                | —                            | `Either[String, Expr[A]]`           | converts a runtime value to an expression tree (inverse of `semiEval`)                                   |
@@ -1587,8 +1587,14 @@ Expr.summoning[T].resolveAsOption.map(_.asUntyped)
     the expression tree carries `String`, `expr.tpe` returns `Type[String]` (typed as `Type[A]`). Use this only when
     you need the exact type the compiler inferred for the expression — not when you need the declared type parameter.
 
+`Expr.singletonOf[A]` returns the reference to the only value of `A` when `A` is the type of an object (`case object`
+or plain `object`), a Java enum value, a Scala 2 `Enumeration` value (`WeekDay.Mon.type`), a stable `val`
+(`Config.default.type`) or a Scala 3 parameterless enum case; for any other type (including literal types like `1024`,
+which have no reference to point to) it returns `None`. The reference is typed with `A` itself, so it can be used
+where `A` is expected without a cast (on Scala 2 before Hearth 0.4.8 a reference to an `Enumeration` value or a `val`
+was typed with the declared type of the `val`, e.g. `WeekDay.Value`).
 
-`expr.annotated[Ann](args*)` generates the equivalent of `{ @Ann(args...) val fresh = expr; fresh }`. It takes the
+`expr.annotated[Ann](args*)` generates the equivalent of `{ @Ann(args...) val fresh: A = expr; fresh }`. It takes the
 annotation *type* (and its constructor arguments as `UntypedExpr`s), so it also works for Java annotations, which
 cannot be created in expression position. Use it e.g. to silence warnings in generated code with an annotation your
 user configured:
@@ -1600,6 +1606,9 @@ expr.annotated[java.lang.SuppressWarnings](                       // @SuppressWa
   Expr.quote(scala.Array("org.wartremover.warts.All")).asUntyped
 )
 ```
+
+The `val` has the type `A`, so singleton and literal types are kept (`Expr[1024]` stays a `1024`, not an `Int`); on
+Scala 2 before Hearth 0.4.8 the `val` had no type and the compiler widened them.
 
 On Scala 2 the annotation has the position of the macro call, so the result can also be typed inside the macro (e.g.
 with `c.typecheck`). Before Hearth 0.4.8 it had no position, and a second such `@nowarn` in a file crashed scalac with

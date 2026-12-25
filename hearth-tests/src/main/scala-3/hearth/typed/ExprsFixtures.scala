@@ -103,6 +103,18 @@ object ExprsFixtures {
   private def testMatchCaseEqValueSingletonImpl[A: Type](using q: Quotes): Expr[Data] =
     new ExprsFixtures(q).testMatchCaseEqValueSingleton[A]
 
+  inline def testSingletonOfTypes[A]: Data = ${ testSingletonOfTypesImpl[A] }
+  private def testSingletonOfTypesImpl[A: Type](using q: Quotes): Expr[Data] =
+    new ExprsFixtures(q).testSingletonOfTypes[A]
+
+  inline def testChildrenSingletonOfTypes[A]: Data = ${ testChildrenSingletonOfTypesImpl[A] }
+  private def testChildrenSingletonOfTypesImpl[A: Type](using q: Quotes): Expr[Data] =
+    new ExprsFixtures(q).testChildrenSingletonOfTypes[A]
+
+  inline def testSingletonOfExpr[A]: A = ${ testSingletonOfExprImpl[A] }
+  private def testSingletonOfExprImpl[A: Type](using q: Quotes): Expr[A] =
+    new ExprsFixtures(q).testSingletonOfExpr[A]
+
   inline def testChildrenSingletonOf[A]: Data = ${ testChildrenSingletonOfImpl[A] }
   private def testChildrenSingletonOfImpl[A: Type](using q: Quotes): Expr[Data] =
     new ExprsFixtures(q).testChildrenSingletonOf[A]

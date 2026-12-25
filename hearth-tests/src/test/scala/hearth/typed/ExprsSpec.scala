@@ -636,6 +636,67 @@ final class ExprsSpec extends MacroSuite {
         )
       }
 
+      test("method Expr.singletonOf should type the reference with the singleton type, not the declared type") {
+        import ExprsFixtures.testSingletonOfTypes
+        import examples.enums.{ExampleSealedTrait, WeekDay}
+        import examples.StableValues
+
+        def typedWith(tpe: String) = {
+          val typed = Data.map("type" -> Data(tpe), "isSingletonType" -> Data(true))
+          Data.map("Expr.singletonOf" -> typed, "SingletonValue.parse" -> typed)
+        }
+
+        testSingletonOfTypes[WeekDay.Mon.type] <==> typedWith("hearth.examples.enums.WeekDay.Mon.type")
+        testSingletonOfTypes[ExampleSealedTrait.ExampleSealedTraitObject.type] <==> typedWith(
+          "hearth.examples.enums.ExampleSealedTrait.ExampleSealedTraitObject.type"
+        )
+        testSingletonOfTypes[StableValues.text.type] <==> typedWith("hearth.examples.StableValues.text.type")
+        testSingletonOfTypes[1024] <==> Data.map(
+          "Expr.singletonOf" -> Data("none"),
+          "SingletonValue.parse" -> Data("none")
+        )
+      }
+
+      test("method Expr.singletonOf should type the references to children with their singleton types") {
+        import ExprsFixtures.testChildrenSingletonOfTypes
+        import examples.enums.{ExampleSealedTrait, WeekDay}
+
+        testChildrenSingletonOfTypes[WeekDay.Value] <==> Data.map(
+          "Fri" -> Data(true),
+          "Mon" -> Data(true),
+          "Sat" -> Data(true),
+          "Sun" -> Data(true),
+          "Thu" -> Data(true),
+          "Tue" -> Data(true),
+          "Wed" -> Data(true)
+        )
+        testChildrenSingletonOfTypes[ExampleSealedTrait] <==> Data.map(
+          "ExampleSealedTraitClass" -> Data("none"),
+          "ExampleSealedTraitObject" -> Data(true)
+        )
+      }
+
+      test("method Expr.singletonOf should be assignable to a val of the singleton type") {
+        import ExprsFixtures.testSingletonOfExpr
+        import examples.enums.{ExampleSealedTrait, WeekDay}
+        import examples.StableValues
+
+        val enumerationValue: WeekDay.Mon.type = testSingletonOfExpr[WeekDay.Mon.type]
+        val obj: ExampleSealedTrait.ExampleSealedTraitObject.type =
+          testSingletonOfExpr[ExampleSealedTrait.ExampleSealedTraitObject.type]
+        val stableVal: StableValues.text.type = testSingletonOfExpr[StableValues.text.type]
+
+        Data.map(
+          "enumerationValue" -> Data(enumerationValue.toString),
+          "obj" -> Data(obj.toString),
+          "stableVal" -> Data(stableVal)
+        ) <==> Data.map(
+          "enumerationValue" -> Data("Mon"),
+          "obj" -> Data("ExampleSealedTraitObject"),
+          "stableVal" -> Data("stable")
+        )
+      }
+
       test("method MatchCase.eqValue should work with partition") {
         import ExprsFixtures.testMatchCaseEqValuePartition
 

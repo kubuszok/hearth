@@ -441,7 +441,8 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
     def suppressUnused[A: Type](expr: Expr[A]): Expr[Unit]
 
     /** Attaches the annotation `@Ann(arguments...)` to `expr` by binding it to a fresh, annotated `val`, producing the
-      * equivalent of `{ @Ann(arguments...) val fresh = expr; fresh }`.
+      * equivalent of `{ @Ann(arguments...) val fresh: A = expr; fresh }` - the `val` has the type `A`, so a singleton
+      * or a literal type (`Expr[1024]`) is not widened.
       *
       * `Ann` is the annotation TYPE and `arguments` its constructor arguments (empty for a parameterless annotation).
       * The annotation is built in annotation position, so this works uniformly for Scala annotations
@@ -489,6 +490,15 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
         annotationType: UntypedType
     ): Option[(UntypedType, UntypedMethod, List[Annotations.RawArgument])]
 
+    /** Returns the reference to the only value of `A`, when `A` is the type of an object, of a Java enum value, of a
+      * Scala 2 `Enumeration` value (`WeekDay.Mon.type`), of a stable `val` (`Config.default.type`) or of a Scala 3
+      * parameterless enum case. The reference is typed with `A` itself (not with the declared type of the value), so it
+      * can be used where `A` is expected.
+      *
+      * Returns `None` for any other type, including literal types (`1024`).
+      *
+      * @since 0.3.0
+      */
     def singletonOf[A: Type]: Option[Expr[A]]
 
     /** Returns the type of an expression as seen by the compiler.

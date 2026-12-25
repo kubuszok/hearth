@@ -42,6 +42,12 @@ final private class ExprsFixtures(val c: blackbox.Context) extends MacroCommonsS
   def testChildrenSingletonOfImpl[A: c.WeakTypeTag]: c.Expr[Data] =
     testChildrenSingletonOf[A]
 
+  def testSingletonOfTypesImpl[A: c.WeakTypeTag]: c.Expr[Data] = testSingletonOfTypes[A]
+
+  def testChildrenSingletonOfTypesImpl[A: c.WeakTypeTag]: c.Expr[Data] = testChildrenSingletonOfTypes[A]
+
+  def testSingletonOfExprImpl[A: c.WeakTypeTag]: c.Expr[A] = testSingletonOfExpr[A]
+
   def testMatchCaseEqValuePartitionImpl[A: c.WeakTypeTag, B: c.WeakTypeTag](expr: c.Expr[A]): c.Expr[B] =
     testMatchCaseEqValuePartition[A, B](expr)
 
@@ -220,6 +226,12 @@ object ExprsFixtures {
   def testMatchCaseEqValueSingleton[A]: Data = macro ExprsFixtures.testMatchCaseEqValueSingletonImpl[A]
 
   def testChildrenSingletonOf[A]: Data = macro ExprsFixtures.testChildrenSingletonOfImpl[A]
+
+  def testSingletonOfTypes[A]: Data = macro ExprsFixtures.testSingletonOfTypesImpl[A]
+
+  def testChildrenSingletonOfTypes[A]: Data = macro ExprsFixtures.testChildrenSingletonOfTypesImpl[A]
+
+  def testSingletonOfExpr[A]: A = macro ExprsFixtures.testSingletonOfExprImpl[A]
 
   def testMatchCaseEqValuePartition[A, B](expr: A): B =
     macro ExprsFixtures.testMatchCaseEqValuePartitionImpl[A, B]
