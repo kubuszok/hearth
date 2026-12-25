@@ -48,9 +48,24 @@ final class TypeAvailabilitySpec extends MacroSuite {
         )
       }
     }
+
+    group("method Type.isAvailable of an intersection") {
+
+      test("is true where all of its members are available") {
+        TypesFixtures.testAvailability[PublicTrait with OtherPublicTrait] <==> Data.map(
+          "Everywhere" -> Data(true),
+          "AtCallSite" -> Data(true),
+          "Anywhere" -> Data(true)
+        )
+        PrivateTypesOwner.intersectionWithPrivateTraitFromMethod <==> atCallSiteOnly
+      }
+    }
   }
 }
 object TypeAvailabilitySpec {
+
+  trait PublicTrait
+  trait OtherPublicTrait
 
   object PrivateTypesOwner {
     private class PrivateClass
@@ -60,6 +75,8 @@ object TypeAvailabilitySpec {
     def privateClassFromMethod: Data = TypesFixtures.testAvailability[PrivateClass]
     def privateSealedTraitFromMethod: Data = TypesFixtures.testAvailability[PrivateSealedTrait]
     def packagePrivateClassFromMethod: Data = TypesFixtures.testAvailability[PackagePrivateClass]
+    def intersectionWithPrivateTraitFromMethod: Data =
+      TypesFixtures.testAvailability[PublicTrait with PrivateSealedTrait]
 
     val privateClassFromVal: Data = TypesFixtures.testAvailability[PrivateClass]
 

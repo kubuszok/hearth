@@ -496,16 +496,19 @@ trait UntypedTypesScala3 extends UntypedTypes { this: MacroCommonsScala3 =>
       members.tail.foldLeft(members.head)(AndType(_, _))
 
     override def typeMember(instanceTpe: UntypedType, name: String): Option[UntypedType] = {
+      // The refinements of `pd.type` (where `val pd: PipeDerivation[F] { type Context = Int }`) are those of its
+      // widened type, and the type of a reference to a val is such a singleton type on Scala 3.
+      val tpe = widenSingletons(instanceTpe)
       // `memberType` reads the member's definition as seen from a prefix, which does not include the refinements of the
       // prefix itself (`PipeDerivation[F] { type Context = Int }`), so those are read first.
-      val fixedByRefinement = refinementAliases(instanceTpe).reverseIterator.collectFirst { case (`name`, alias) =>
+      val fixedByRefinement = refinementAliases(tpe).reverseIterator.collectFirst { case (`name`, alias) =>
         alias
       }
       fixedByRefinement.orElse {
-        val member = instanceTpe.typeSymbol.typeMember(name)
+        val member = tpe.typeSymbol.typeMember(name)
         if member.isNoSymbol || member.isClassDef then None
         else
-          instanceTpe.memberType(member) match {
+          tpe.memberType(member) match {
             case TypeBounds(low, high) if low =:= high => Some(high)
             case _                                     => None
           }
@@ -604,7 +607,8 @@ trait UntypedTypesScala3 extends UntypedTypes { this: MacroCommonsScala3 =>
         case None       => ()
       }
       val orig = instanceTpe.typeSymbol
-      val dealiased = dealiasRecursive(instanceTpe).typeSymbol
+      // The type symbol of `x.type` for `val x: Alias` is the alias, which only the widened type dealiases.
+      val dealiased = dealiasRecursive(widenSingletons(instanceTpe)).typeSymbol
       if dealiased != orig && !dealiased.isNoSymbol && dealiased.isClassDef && !dealiased.flags.is(Flags.Module)
       then dealiased
       else orig
@@ -749,8 +753,13 @@ trait UntypedTypesScala3 extends UntypedTypes { this: MacroCommonsScala3 =>
       !A.isNoSymbol && (attempt(A) || attempt(instanceTpe.termSymbol))
     }
 
+    // An intersection or a union has no symbol of its own: it can be referred to where all of its members can.
     override def isAvailable(instanceTpe: UntypedType, scope: Accessible): Boolean =
-      symbolAvailable(instanceTpe.typeSymbol, scope)
+      widenSingletons(instanceTpe).dealias match {
+        case AndType(left, right) => isAvailable(left, scope) && isAvailable(right, scope)
+        case OrType(left, right)  => isAvailable(left, scope) && isAvailable(right, scope)
+        case _                    => symbolAvailable(instanceTpe.typeSymbol, scope)
+      }
 
     override def parents(instanceTpe: UntypedType): List[UntypedType] =
       instanceTpe.dealias match {

@@ -475,8 +475,12 @@ trait UntypedTypesScala2 extends UntypedTypes { this: MacroCommonsScala2 =>
       (isObject(instanceTpe) && A.isStatic && A.isFinal) || isJavaEnumValue(instanceTpe)
     }
 
+    // The symbol of a compound type is a synthetic refinement class, which is public even when its parents are not.
     override def isAvailable(instanceTpe: UntypedType, scope: Accessible): Boolean =
-      symbolAvailable(instanceTpe.typeSymbol, scope)
+      widenSingletons(instanceTpe).dealias match {
+        case RefinedType(parents, _) => parents.forall(isAvailable(_, scope))
+        case _                       => symbolAvailable(instanceTpe.typeSymbol, scope)
+      }
 
     override def parents(instanceTpe: UntypedType): List[UntypedType] =
       // scala-reflect's `Type` has no `parents` member (only `ClassInfoType` does), so `instanceTpe.parents` would

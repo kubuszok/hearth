@@ -499,8 +499,9 @@ trait Types extends TypeConstructors with TypesCrossQuotes with TypesCompat { th
       *
       * An abstract member fixed by a subclass, a refinement or a type argument gives the type it is fixed to there
       * (e.g. `Context` of `PipeDerivation[F] { type Context = Int }` is `Int`). A member with type parameters gives a
-      * type constructor, which `Type.CtorN.fromUntyped(member.Underlying.asUntyped)` can apply. `None` when `A` has no
-      * such type member or when it is abstract as seen from `A`. See `UntypedType.typeMember` for the details.
+      * type constructor, which `Type.CtorN.fromUntyped(member.Underlying.asUntyped)` can apply. The singleton type of a
+      * value (`pd.type`) has the type members of the value's type. `None` when `A` has no such type member or when it
+      * is abstract as seen from `A`. See `UntypedType.typeMember` for the details.
       *
       * @since 0.4.8
       */

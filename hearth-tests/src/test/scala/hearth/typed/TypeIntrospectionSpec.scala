@@ -65,6 +65,25 @@ final class TypeIntrospectionSpec extends MacroSuite {
           "Missing" -> Data("<none>")
         )
       }
+
+      test("for a value of a refinement fixing the type members, through its singleton type") {
+        testTypeMembers[SingletonValues.intDerivation.type] <==> Data.map(
+          "Context" -> Data("scala.Int"),
+          "Result[Int]" -> Data("scala.collection.immutable.Vector[scala.Int]"),
+          "Bounded" -> Data("<none>"),
+          "Inner" -> Data("<none>"),
+          "Missing" -> Data("<none>")
+        )
+      }
+    }
+
+    group("methods: Type.{isClass, isAbstract, isFinal, isSealed, isCase, isObject, ...}, of a singleton type") {
+      import TypesFixtures.testFlags
+
+      test("the singleton type of a value has the flags of the value's type") {
+        testFlags[SingletonValues.intDerivation.type] <==> testFlags[Refinements.IntDerivation]
+        testFlags[SingletonValues.leftAndRight.type] <==> testFlags[Left with Right]
+      }
     }
 
     group("methods: Type.symbolFullName, expected behavior") {
@@ -98,6 +117,7 @@ final class TypeIntrospectionSpec extends MacroSuite {
         testSymbolFullName[AnyRef] <==> "java.lang.Object"
         testSymbolFullName[String => Int] <==> "scala.Function1"
         testSymbolFullName[1] <==> "scala.Int"
+        testSymbolFullName[SingletonValues.intDerivation.type] <==> "hearth.examples.typeintrospection.Derivation"
       }
 
       test("for types without a single named symbol") {
@@ -136,6 +156,17 @@ final class TypeIntrospectionSpec extends MacroSuite {
         )
         testIntersectionAndUnionMembers[Refinements.IntDerivation] <==> notAnIntersection
         testIntersectionAndUnionMembers[TopLevel] <==> notAnIntersection
+      }
+
+      test("the singleton type of a value of an intersection is not an intersection") {
+        testIntersectionAndUnionMembers[SingletonValues.leftAndRight.type] <==> Data.map(
+          "Type.isIntersectionType" -> Data(false),
+          "Type.intersectionMembers" -> Data("<none>"),
+          "Type.intersectionOf(members) =:= A" -> Data("<none>"),
+          "Type.isUnionType" -> Data(false),
+          "Type.unionMembers" -> Data("<none>"),
+          "Type.unionOf(members) =:= A" -> Data("<none>")
+        )
       }
 
       test("an intersection is built from types") {
@@ -193,6 +224,11 @@ final class TypeIntrospectionSpec extends MacroSuite {
         testPrefixObject[PrefixOuter.Inner] <==> prefix("hearth.examples.typeintrospection.PrefixOuter.type")
         testPrefixObject[PrefixAliases.ToInner] <==> prefix("hearth.examples.typeintrospection.PrefixOuter.type")
         testPrefixObject[PrefixOuter.Deep.C] <==> prefix("hearth.examples.typeintrospection.PrefixOuter.Deep.type")
+      }
+
+      test("for the singleton type of a value in an object, the object") {
+        testPrefixObject[SingletonValues.intDerivation.type] <==>
+          prefix("hearth.examples.typeintrospection.SingletonValues.type")
       }
 
       test("for an object nested in an object, the outer object") {

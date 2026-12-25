@@ -26,6 +26,15 @@ package typeintrospection {
     type IntDerivation = Derivation { type Context = Int; type Result[A] = Vector[A] }
   }
 
+  object SingletonValues {
+    val intDerivation: Refinements.IntDerivation = new Derivation {
+      type Context = Int
+      type Result[A] = Vector[A]
+      type Bounded = String
+    }
+    val leftAndRight: Left with Right = new Left with Right {}
+  }
+
   class TopLevel
   object Container {
     class Nested

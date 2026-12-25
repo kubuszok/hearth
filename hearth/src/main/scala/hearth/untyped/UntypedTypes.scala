@@ -235,7 +235,8 @@ trait UntypedTypes { this: MacroCommons =>
     def isUnionType(instanceTpe: UntypedType): Boolean = false
 
     /** The members of a union type (after dealiasing): `List(A, B, C)` for `A | B | C` (nested unions are flattened),
-      * or `None` when the type is not a union - always on Scala 2, which has no union types.
+      * or `None` when the type is not a union - always on Scala 2, which has no union types. The singleton type of a
+      * value of a union (`x.type` for `val x: A | B`) is not a union.
       *
       * Unlike [[directChildren]], which treats a union as an enum and refuses one whose members cannot be told apart at
       * runtime, this lists the members as written, including `Null` (`T | Null`).
@@ -251,7 +252,8 @@ trait UntypedTypes { this: MacroCommons =>
       * `A with B with C` (Scala 2), nested intersections flattened. `None` when the type is not an intersection.
       *
       * A refinement is not an intersection: `A { type T = Int }` and `(A with B) { def x: Int }` give `None` (their
-      * refined members would be lost), and so does a single-parent compound type.
+      * refined members would be lost), and so does a single-parent compound type. Neither is the singleton type of a
+      * value of an intersection (`x.type` for `val x: A & B`).
       *
       * @see
       *   [[intersectionOf]] for the inverse
@@ -291,6 +293,9 @@ trait UntypedTypes { this: MacroCommons =>
       * }}}
       * A member with type parameters gives a type constructor (a type lambda), which can be wrapped with
       * `Type.CtorN.fromUntyped` to apply it to arguments.
+      *
+      * The singleton type of a value (`pd.type` for `val pd: Derivation { type Context = Int }`, which is also the type
+      * of a reference to `pd` on Scala 3) has the type members of the value's type.
       *
       * Returns `None` when `instanceTpe` has no such type member, or when it is abstract (or only bounded) as seen from
       * `instanceTpe` - then there is no type it stands for. A class member (`class Inner` declared in the type) is not
