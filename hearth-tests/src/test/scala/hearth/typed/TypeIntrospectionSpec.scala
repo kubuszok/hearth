@@ -67,6 +67,35 @@ final class TypeIntrospectionSpec extends MacroSuite {
       }
     }
 
+    group("methods: Type.{isClass, isTrait, isAbstract, isFinal, isSealed, isCase, isObject, ...} of a wildcard") {
+      import TypesFixtures.testKindFlagsOfWildcard
+
+      val notAClass = Data.map(
+        "Type.isClass" -> Data(false),
+        "Type.isTrait" -> Data(false),
+        "Type.isAbstract" -> Data(false),
+        "Type.isFinal" -> Data(false),
+        "Type.isSealed" -> Data(false),
+        "Type.isCase" -> Data(false),
+        "Type.isCaseClass" -> Data(false),
+        "Type.isObject" -> Data(false),
+        "Type.isVal" -> Data(false),
+        "Type.isJavaEnum" -> Data(false),
+        "Type.isJavaEnumValue" -> Data(false),
+        "Type.isEnumeration" -> Data(false),
+        "Type.isOpaqueType" -> Data(false),
+        "Type.isProperType" -> Data(false)
+      )
+
+      test("a wildcard bounded by a class, a trait, an object or an enumeration value is none of them") {
+        testKindFlagsOfWildcard[WildcardLeaf] <==> notAClass
+        testKindFlagsOfWildcard[WildcardParent] <==> notAClass
+        testKindFlagsOfWildcard[WildcardObject.type] <==> notAClass
+        testKindFlagsOfWildcard[Roundings.Value] <==> notAClass
+        testKindFlagsOfWildcard[java.util.concurrent.TimeUnit] <==> notAClass
+      }
+    }
+
     group("methods: Type.symbolFullName, expected behavior") {
       import TypesFixtures.{testNamesPrinters, testSymbolFullName}
 

@@ -861,6 +861,11 @@ Return `Some(expr)` to override the printing for that type, or `None` to use the
 | `Type.isJavaEnumValue[MyClass]`      | `Type[MyClass].isJavaEnumValue`      | `true` for Java enum value                                              |
 | `Type.isEnumeration[MyClass]`        | `Type[MyClass].isEnumeration`        | `true` for `scala.Enumeration` values (not Scala 3/Java `enum`s)        |
 
+A wildcard (`? <: Parent`, e.g. a type argument of `List[? <: Parent]` from `Type.typeArguments` on Scala 3) is not a
+class, a trait, an object or an enum, whatever its bounds are: all the predicates in the "Class types", "Modifiers" and
+"Case classes and enums" groups are `false` for it, as is `isProperType`, on both Scala versions (before 0.4.8, on
+Scala 3 they described the upper bound, e.g. `isCaseClass` was `true` for `? <: MyCaseClass`).
+
 `isJavaEnum` is `false` for a Scala 3 `enum Color extends java.lang.Enum[Color]`: it is a Scala `enum`, decomposed and
 constructed like one. If you need every type that compiles to a JVM enum class (with `values()`, `valueOf(String)`,
 `name()` and `ordinal()`, usable with `EnumSet`/`EnumMap`), combine the predicates:

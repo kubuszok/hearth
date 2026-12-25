@@ -28,6 +28,31 @@ final class TypeIntrospectionScala3Spec extends MacroSuite {
       }
     }
 
+    group("methods: Type.{isClass, isCaseClass, isFinal, ...} of a wildcard type argument, on Scala 3") {
+      import TypesFixtures.testKindFlagsOfTypeArguments
+
+      test("the wildcard of List[? <: A] is not a class, even when A is a final case class") {
+        testKindFlagsOfTypeArguments[List[? <: WildcardLeaf]] <==> Data.list(
+          Data.map(
+            "Type.isClass" -> Data(false),
+            "Type.isTrait" -> Data(false),
+            "Type.isAbstract" -> Data(false),
+            "Type.isFinal" -> Data(false),
+            "Type.isSealed" -> Data(false),
+            "Type.isCase" -> Data(false),
+            "Type.isCaseClass" -> Data(false),
+            "Type.isObject" -> Data(false),
+            "Type.isVal" -> Data(false),
+            "Type.isJavaEnum" -> Data(false),
+            "Type.isJavaEnumValue" -> Data(false),
+            "Type.isEnumeration" -> Data(false),
+            "Type.isOpaqueType" -> Data(false),
+            "Type.isProperType" -> Data(false)
+          )
+        )
+      }
+    }
+
     group("methods: Type.{unionMembers, unionOf}, expected behavior on Scala 3") {
       import TypesFixtures.{testIntersectionAndUnionMembers, testUnionOf}
 

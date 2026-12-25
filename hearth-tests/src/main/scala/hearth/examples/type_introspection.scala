@@ -26,6 +26,10 @@ package typeintrospection {
     type IntDerivation = Derivation { type Context = Int; type Result[A] = Vector[A] }
   }
 
+  sealed trait WildcardParent
+  final case class WildcardLeaf(value: Int) extends WildcardParent
+  case object WildcardObject extends WildcardParent
+
   class TopLevel
   object Container {
     class Nested

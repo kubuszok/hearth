@@ -1057,6 +1057,38 @@ trait TypesFixturesImpl { this: MacroCommons =>
     )
   }
 
+  /** A wildcard `? <: A` (`_ <: A`), built by each platform's bridge: Hearth has no API creating one. */
+  def wildcardUpperBoundedBy[A: Type]: ??
+
+  private def kindFlags[A: Type]: Data = Data.map(
+    "Type.isClass" -> Data(Type[A].isClass),
+    "Type.isTrait" -> Data(Type[A].isTrait),
+    "Type.isAbstract" -> Data(Type[A].isAbstract),
+    "Type.isFinal" -> Data(Type[A].isFinal),
+    "Type.isSealed" -> Data(Type[A].isSealed),
+    "Type.isCase" -> Data(Type[A].isCase),
+    "Type.isCaseClass" -> Data(Type[A].isCaseClass),
+    "Type.isObject" -> Data(Type[A].isObject),
+    "Type.isVal" -> Data(Type[A].isVal),
+    "Type.isJavaEnum" -> Data(Type[A].isJavaEnum),
+    "Type.isJavaEnumValue" -> Data(Type[A].isJavaEnumValue),
+    "Type.isEnumeration" -> Data(Type[A].isEnumeration),
+    "Type.isOpaqueType" -> Data(Type[A].isOpaqueType),
+    "Type.isProperType" -> Data(Type[A].isProperType)
+  )
+
+  def testKindFlagsOfWildcard[A: Type]: Expr[Data] = {
+    val wildcard = wildcardUpperBoundedBy[A]
+    import wildcard.Underlying as Wildcard
+    Expr(kindFlags[Wildcard])
+  }
+
+  def testKindFlagsOfTypeArguments[A: Type]: Expr[Data] =
+    Expr(Data.list(Type.typeArguments[A].map { argument =>
+      import argument.Underlying as Argument
+      kindFlags[Argument]
+    }*))
+
   def testSymbolFullName[A: Type]: Expr[String] = Expr(Type.symbolFullName[A].getOrElse("<none>"))
 
   def testIntersectionAndUnionMembers[A: Type]: Expr[Data] = {

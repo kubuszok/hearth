@@ -122,6 +122,12 @@ final private class TypesFixtures(q: Quotes) extends MacroCommonsScala3(using q)
       )
     )
   }
+
+  def wildcardUpperBoundedBy[A: Type]: ?? =
+    UntypedType.as_??(
+      quotes.reflect.TypeBounds(quotes.reflect.TypeRepr.of[Nothing], UntypedType.fromTyped[A])
+    )
+
 }
 
 object TypesFixtures {
@@ -165,6 +171,14 @@ object TypesFixtures {
 
   inline def testFlags[A]: Data = ${ testFlagsImpl[A] }
   private def testFlagsImpl[A: Type](using q: Quotes): Expr[Data] = new TypesFixtures(q).testFlags[A]
+
+  inline def testKindFlagsOfWildcard[A]: Data = ${ testKindFlagsOfWildcardImpl[A] }
+  private def testKindFlagsOfWildcardImpl[A: Type](using q: Quotes): Expr[Data] =
+    new TypesFixtures(q).testKindFlagsOfWildcard[A]
+
+  inline def testKindFlagsOfTypeArguments[A]: Data = ${ testKindFlagsOfTypeArgumentsImpl[A] }
+  private def testKindFlagsOfTypeArgumentsImpl[A: Type](using q: Quotes): Expr[Data] =
+    new TypesFixtures(q).testKindFlagsOfTypeArguments[A]
 
   inline def testTypeMembers[A]: Data = ${ testTypeMembersImpl[A] }
   private def testTypeMembersImpl[A: Type](using q: Quotes): Expr[Data] = new TypesFixtures(q).testTypeMembers[A]

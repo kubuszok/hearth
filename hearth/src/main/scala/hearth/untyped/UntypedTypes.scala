@@ -386,6 +386,9 @@ trait UntypedTypes { this: MacroCommons =>
       */
     def unionRefusalReason(instanceTpe: UntypedType): Option[String] = None
 
+    /** The predicates from `isAbstract` to `isCaseVal` describe a class, trait, object or enum. A wildcard (`? <: A`)
+      * is none of them, whatever its bounds are, so they are all `false` for it.
+      */
     def isAbstract(instanceTpe: UntypedType): Boolean
     def isFinal(instanceTpe: UntypedType): Boolean
     def isTrait(instanceTpe: UntypedType): Boolean

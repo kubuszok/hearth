@@ -33,6 +33,10 @@ final private class TypesFixtures(val c: blackbox.Context) extends MacroCommonsS
   def testFlagsImpl[A: c.WeakTypeTag]: c.Expr[Data] = testFlags[A]
   def testTypeMembersImpl[A: c.WeakTypeTag]: c.Expr[Data] = testTypeMembers[A]
   def testSymbolFullNameImpl[A: c.WeakTypeTag]: c.Expr[String] = testSymbolFullName[A]
+  def wildcardUpperBoundedBy[A: Type]: ?? =
+    UntypedType.as_??(c.universe.internal.typeBounds(c.universe.definitions.NothingTpe, UntypedType.fromTyped[A]))
+  def testKindFlagsOfWildcardImpl[A: c.WeakTypeTag]: c.Expr[Data] = testKindFlagsOfWildcard[A]
+  def testKindFlagsOfTypeArgumentsImpl[A: c.WeakTypeTag]: c.Expr[Data] = testKindFlagsOfTypeArguments[A]
   def testIntersectionAndUnionMembersImpl[A: c.WeakTypeTag]: c.Expr[Data] = testIntersectionAndUnionMembers[A]
   def testIntersectionOfImpl[A: c.WeakTypeTag, B: c.WeakTypeTag, AAndB: c.WeakTypeTag]: c.Expr[Data] =
     testIntersectionOf[A, B, AAndB]
@@ -168,6 +172,8 @@ object TypesFixtures {
   def testFlags[A]: Data = macro TypesFixtures.testFlagsImpl[A]
   def testTypeMembers[A]: Data = macro TypesFixtures.testTypeMembersImpl[A]
   def testSymbolFullName[A]: String = macro TypesFixtures.testSymbolFullNameImpl[A]
+  def testKindFlagsOfWildcard[A]: Data = macro TypesFixtures.testKindFlagsOfWildcardImpl[A]
+  def testKindFlagsOfTypeArguments[A]: Data = macro TypesFixtures.testKindFlagsOfTypeArgumentsImpl[A]
   def testIntersectionAndUnionMembers[A]: Data = macro TypesFixtures.testIntersectionAndUnionMembersImpl[A]
   def testIntersectionOf[A, B, AAndB]: Data = macro TypesFixtures.testIntersectionOfImpl[A, B, AAndB]
   def testUnionOf[A, B, AOrB]: Data = macro TypesFixtures.testUnionOfImpl[A, B, AOrB]

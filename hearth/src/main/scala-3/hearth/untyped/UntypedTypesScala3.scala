@@ -405,7 +405,7 @@ trait UntypedTypesScala3 extends UntypedTypes { this: MacroCommonsScala3 =>
 
     override def isOpaqueType(instanceTpe: UntypedType): Boolean = {
       val sym = instanceTpe.dealias.typeSymbol
-      !sym.isNoSymbol && sym.flags.is(Flags.Opaque)
+      !isWildcard(instanceTpe) && !sym.isNoSymbol && sym.flags.is(Flags.Opaque)
     }
 
     override def opaqueUnderlyingType(instanceTpe: UntypedType): Option[UntypedType] = {
@@ -598,7 +598,15 @@ trait UntypedTypesScala3 extends UntypedTypes { this: MacroCommonsScala3 =>
       if !term.isNoSymbol && term.flags.is(Flags.Enum) && !term.flags.is(Flags.Module) then Some(term) else None
     }
 
+    // A wildcard (`? <: Parent`) is a proxy of its upper bound, so its type symbol is the bound's class - but the
+    // wildcard is not that class, nor any other class, object or enum.
+    private def isWildcard(instanceTpe: UntypedType): Boolean = instanceTpe.dealias match {
+      case _: TypeBounds => true
+      case _             => false
+    }
+
     private def classificationSymbol(instanceTpe: UntypedType): Symbol = {
+      if isWildcard(instanceTpe) then return Symbol.noSymbol
       enumCaseValSymbol(instanceTpe) match {
         case Some(term) => return term
         case None       => ()
@@ -665,21 +673,21 @@ trait UntypedTypesScala3 extends UntypedTypes { this: MacroCommonsScala3 =>
       val A = classificationSymbol(instanceTpe) // resolve `export`-created aliases of classes
       !A.isNoSymbol && A.flags.is(Flags.Sealed)
     }
-    override def isJavaEnum(instanceTpe: UntypedType): Boolean = {
+    override def isJavaEnum(instanceTpe: UntypedType): Boolean = !isWildcard(instanceTpe) && {
       val flags = instanceTpe.typeSymbol.flags
       // Java enum classes have Enum | JavaDefined but may not have Final (e.g. enums with abstract methods)
       // A Java enum nested in a class is a static nested class: it has `JavaStatic` too, like the constants.
       instanceTpe <:< fromTyped[java.lang.Enum[?]] && flags.is(Flags.Enum | Flags.JavaDefined) &&
       (!flags.is(Flags.JavaStatic) || instanceTpe.typeSymbol.isClassDef)
     }
-    override def isJavaEnumValue(instanceTpe: UntypedType): Boolean = {
+    override def isJavaEnumValue(instanceTpe: UntypedType): Boolean = !isWildcard(instanceTpe) && {
       val flags = instanceTpe.typeSymbol.flags
       instanceTpe <:< fromTyped[java.lang.Enum[?]] && flags.is(Flags.Enum | Flags.JavaDefined) &&
       flags.is(Flags.JavaStatic) && !instanceTpe.typeSymbol.isClassDef
     }
     override def isEnumeration(instanceTpe: UntypedType): Boolean = {
       val A = instanceTpe.typeSymbol
-      if A.isNoSymbol then false
+      if A.isNoSymbol || isWildcard(instanceTpe) then false
       else {
         val enumType = fromTyped[scala.Enumeration]
         // Case (a): Object extending Enumeration (e.g. WeekDay.type)
@@ -736,17 +744,17 @@ trait UntypedTypesScala3 extends UntypedTypes { this: MacroCommonsScala3 =>
       def hasCase(sym: Symbol): Boolean = !sym.isNoSymbol && sym.flags.is(Flags.Case)
       // Resolve `export`-created aliases of case classes (identity for non-alias/object types); the term symbol still
       // carries the `Case` flag for parameterless enum cases / case objects.
-      hasCase(classificationSymbol(instanceTpe)) || hasCase(instanceTpe.termSymbol)
+      !isWildcard(instanceTpe) && (hasCase(classificationSymbol(instanceTpe)) || hasCase(instanceTpe.termSymbol))
     }
     override def isObject(instanceTpe: UntypedType): Boolean = {
       val A = instanceTpe.typeSymbol
-      !A.isNoSymbol && A.flags.is(Flags.Module)
+      !isWildcard(instanceTpe) && !A.isNoSymbol && A.flags.is(Flags.Module)
     }
     override def isVal(instanceTpe: UntypedType): Boolean = {
       val A = instanceTpe.typeSymbol
       def attempt(sym: Symbol): Boolean =
         sym.flags.is(Flags.Enum) && (sym.flags.is(Flags.JavaStatic) || sym.flags.is(Flags.StableRealizable))
-      !A.isNoSymbol && (attempt(A) || attempt(instanceTpe.termSymbol))
+      !isWildcard(instanceTpe) && !A.isNoSymbol && (attempt(A) || attempt(instanceTpe.termSymbol))
     }
 
     override def isAvailable(instanceTpe: UntypedType, scope: Accessible): Boolean =
