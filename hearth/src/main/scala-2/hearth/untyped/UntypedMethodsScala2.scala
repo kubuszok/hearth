@@ -10,10 +10,15 @@ trait UntypedMethodsScala2 extends UntypedMethods { this: MacroCommonsScala2 =>
   import UntypedType.platformSpecific.{isBeingTyped, positionOf, symbolAvailable, symbolName, visibilitySymbol}
 
   // The annotations written on `symbol` (its signature is completed first, which enters them), without the compiler's
-  // internal ones.
+  // internal ones. Until the class is type-checked, its field and accessor of a constructor parameter also hold every
+  // annotation of the parameter, and those whose meta-annotations do not target them are typed as placeholders without
+  // a type (the typer drops them later).
   private def sourceAnnotations(symbol: Symbol): List[Annotation] = {
     if (!isBeingTyped(symbol)) symbol.typeSignature: Unit
-    symbol.annotations.filterNot(_.tree.tpe.typeSymbol.fullName.startsWith("scala.annotation.internal."))
+    symbol.annotations.filterNot { annotation =>
+      val tpe = annotation.tree.tpe
+      tpe == null || tpe == NoType || tpe.typeSymbol.fullName.startsWith("scala.annotation.internal.")
+    }
   }
 
   final class UntypedParameter private (val method: UntypedMethod, val symbol: TermSymbol, val index: Int)
@@ -387,12 +392,7 @@ trait UntypedMethodsScala2 extends UntypedMethods { this: MacroCommonsScala2 =>
     override lazy val name: String = symbolName(symbol)
     override def position: Option[Position] = positionOf(symbol)
 
-    // The annotations of a member are entered when its signature is completed, which for a class type checked after the
-    // macro's file has not happened yet - unless it is being typed right now, when completing it would be cyclic.
-    private lazy val completedAnnotations: List[Annotation] = {
-      if (!isBeingTyped(symbol)) symbol.typeSignature: Unit
-      symbol.annotations
-    }
+    private lazy val completedAnnotations: List[Annotation] = sourceAnnotations(symbol)
     override def annotations: List[UntypedExpr] =
       completedAnnotations.map(ann => c.untypecheck(ann.tree))
     override def annotationTypes: List[UntypedType] =
