@@ -322,7 +322,9 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
         * `UntypedType.unsortedMethodsNamed`), which is cheaper than the typed one.
         *
         * Needs Scala 2.13.17+ / 3.7.0+ where the macro expands (as [[summonImplicitIgnoring]] does) when it is not
-        * empty.
+        * empty: the compilers have no API for it before, so on an older one the terminal throws a
+        * `HearthRequirementError` naming the API and the version it needs. A macro that has to work there checks
+        * `Environment.currentScalaVersion` and searches without `ignoring`.
         */
       def ignoring(methods: UntypedMethod*): Summoning[A] = {
         val ignored = config.ignored ++ methods

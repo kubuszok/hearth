@@ -1339,9 +1339,10 @@ might be necessary).
 | `Expr.summonImplicit[Ordering[String]]`                                              | `Type[Ordering[String]].summonExpr`                                              | `SummoningResult[Ordering[String]]` | summon implicit value as expression, on failure give reason why |
 | `Expr.summonImplicitIgnoring[Ordering[String]](untypedMethod1, untypedMethod2, ...)` | `Type[Ordering[String]].summonExprIgnoring(untypedMethod1, untypedMethod2, ...)` | `SummoningResult[Ordering[String]]` | same as above, but ignores the symbols of provided methods      |
 
-These are the simple forms. A search with settings - implicits to ignore, how to ignore them, extra givens, settings
-shared by every search of a derivation - is built with `Expr.summoning[A]` (since 0.4.8), described
-[below](#configured-summoning).
+These are the simple forms of `Expr.summoning[A]` (since 0.4.8), the general form of an implicit search, described
+[below](#configured-summoning): `Expr.summoning[A].resolve` and `Expr.summoning[A].ignoring(methods*).resolve` do the
+same. A search with settings - implicits to ignore, how to ignore them, extra givens, settings shared by every search of
+a derivation - is built with `Expr.summoning[A]`, and new settings are added only there.
 
 On Scala 2 a diverging implicit search is reported as `SummoningResult.NotFound`, not as
 `SummoningResult.Diverging`: the compiler's silent implicit search returns the same empty result for "not found" and
@@ -1481,13 +1482,18 @@ its terminals runs the search and chooses the shape of the result:
 
 | Step / terminal                               | Meaning                                                                                                   |
 |-----------------------------------------------|-----------------------------------------------------------------------------------------------------------|
-| `.ignoring(untypedMethods*)`                  | do not use these implicits as the candidate for `A` (adds to the ones of the earlier steps)               |
+| `.ignoring(untypedMethods*)`                  | do not use these implicits as the candidate for `A` (adds to the ones of the earlier steps) (1)           |
 | `.hidingIgnoredInNestedSearches(hiding)`      | `true` (default): as `summonImplicitIgnoring`; `false`: the compilers' own semantics (differs on Scala 2) |
 | `.using(config)`                              | takes the settings of a reusable `Expr.SummoningConfig`                                                   |
 | `.withGivens(types*)`                         | search as if values of these types were defined locally, as `summonImplicitWith` does                     |
 | `.resolve`                                    | `SummoningResult[A]` (after `withGivens`: `Either[SummoningResult[A], ImplicitWithGivens[A]]`)            |
 | `.resolveAsOption`                            | `Option[Expr[A]]` (after `withGivens`: `Option[ImplicitWithGivens[A]]`)                                   |
 | `.resolveAsEither`                            | `Either[String, Expr[A]]` (after `withGivens`: `Either[String, ImplicitWithGivens[A]]`)                   |
+
+1. A non-empty `ignoring` needs Scala 2.13.17+ / 3.7.0+ where the macro expands, as `summonImplicitIgnoring` does: the
+   compilers have no API for it before. On an older compiler (e.g. a library still built with Scala 3.3 LTS used from
+   3.3) the terminal throws a `HearthRequirementError` saying which API needs which version. A macro that has to work
+   there checks `Environment.currentScalaVersion` and falls back on a search without `ignoring`.
 
 ```scala
 // the same as Expr.summonImplicit[A].toOption
@@ -2376,6 +2382,16 @@ MatchCase.matchOnValues[String, A](nameExpr, values.map(v => Expr(v.name) -> v.e
 // subtypes tested by something else than a name
 Expr.foldRightChunked(subtypes, Expr.quote(fail(name))) { (subtype, rest) =>
   Expr.quote(if (Expr.splice(isOf(subtype))) Expr.splice(decode(subtype)) else Expr.splice(rest))
+}
+```
+
+A block of `Unit` statements (one per field, case, ...) is a chain too - folding it into nested blocks has the same
+depth problem, `foldRightChunked` does not:
+
+```scala
+// statements: List[Expr[Unit]]
+Expr.foldRightChunked(statements, Expr.quote(())) { (statement, rest) =>
+  Expr.quote { Expr.splice(statement); Expr.splice(rest) }
 }
 ```
 
@@ -3601,6 +3617,25 @@ The format is `$signature (on $expr, applied [...](...)..., returning $type)` wh
 
 1. For a vararg parameter pass an `Expr[Seq[A]]` as its argument - it will be spliced into the call as `seq*`.
 
+**The default value as an expression**: `param.defaultValue` is the compiler-synthesized method computing the
+default (`apply$default$2`, `<init>$default$2`), as a [`Method`](#calling-methods-with-fold) - call it to get the
+expression. For a parameter of a constructor (or of the first parameter list of a method of an `object`) it needs no
+arguments, and the type arguments of a generic class are already applied:
+
+```scala
+val defaultExpr: Option[Expr_??] = param.defaultValue.flatMap(
+  _.fold(
+    onInstance = _ => instance.as_??, // only for a default of a method called on an instance
+    onTypes = _ => Map.empty,
+    onValues = _ => Map.empty // the default of a parameter in a later list takes the earlier lists' arguments
+  ).toOption
+)
+```
+
+You do not need it to construct a value: `CaseClass.construct` and `Method` calls use the default of every
+parameter that you leave out of the arguments. The arguments of an annotation have it as `defaultExpr` (see
+[Reading annotation arguments](#reading-annotation-arguments)).
+
 **Parameters** - all parameters of a method, grouped by its parameter lists:
 
 !!! example "`Parameters` are ordered"
@@ -4128,7 +4163,9 @@ inlined body). Constructor calls (`new Foo(args)`) are parsed as `MethodCall` wi
 | `NonDestructurable` | Smallest unresolvable sub-expression                    | `raw: UntypedExpr`, `description: String`                        |
 
 Every node carries `tpe: ??` (existential type), `toUntypedExpr: UntypedExpr` for reconstruction of the
-original tree, and `position: Option[Position]` for reporting errors at the offending sub-expression.
+original tree, and `position: Option[Position]` for reporting errors at the offending sub-expression. A node is used in
+generated code as a typed expression with `node.toUntypedExpr.asTyped[A]` (e.g. an argument of a `MethodCall`, after
+checking `arg.tpe.Underlying <:< Type[A]`), or with `node.toUntypedExpr.as_??` when only its own type is needed.
 
 ### `MethodCall` and `Applied`
 
