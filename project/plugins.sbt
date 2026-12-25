@@ -5,10 +5,10 @@ addSbtPlugin("com.github.sbt" % "sbt-jmh" % "0.4.9")
 
 ThisBuild / libraryDependencySchemes += "org.scala-lang.modules" %% "scala-xml" % VersionScheme.Always
 
-// A Scala Native library makes every build using it use at least the Scala Native version it was built with, so the
-// Native artifacts are built with the oldest one that works: 0.5.12 is the first with the standard library of Scala 3.3.9.
+// Ahead of sbt-kubuszok: the Native artifacts are built with the newest Scala Native, so that its regressions show up
+// here while it works towards 1.0 (it also raises the minimum Scala Native of the builds using Hearth to this version).
 dependencyOverrides += Defaults.sbtPluginExtra(
-  "org.scala-native" % "sbt-scala-native" % "0.5.12",
+  "org.scala-native" % "sbt-scala-native" % "0.5.14",
   (pluginCrossBuild / sbtBinaryVersion).value,
   (update / scalaBinaryVersion).value
 )
