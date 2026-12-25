@@ -1665,11 +1665,23 @@ so that a clean and an incremental build give the same result. There are two exc
   definition that refers to itself). The tree is available:
     - on Scala 3, when the code defining it is compiled with `-Yretain-trees` (`scalacOptions += "-Yretain-trees"`);
       the compiler then keeps the trees of members, also of classes loaded from an earlier compilation;
-    - on Scala 2, when the definition is in a file that the compiler finished type-checking earlier in the same
-      compilation run. Scala 2 keeps no trees of classes compiled earlier, and type-checks files one after another, in
-      the order the build tool passes them (sbt: sorted by path), so this works for such an earlier file, and does not
-      work for a definition in the same file, in a file type-checked later, or in one that an incremental compilation
-      did not recompile.
+    - on Scala 2, when the compiler has already type-checked the right-hand side, in the same compilation run. Scala 2
+      keeps no trees of classes compiled earlier, and type-checks files one after another, in the order the build tool
+      passes them (sbt: sorted by path). So:
+        - a definition in a file that the compiler finished type-checking earlier in the run is always used;
+        - in the same file, or in a file type-checked later, the right-hand side is used only when it was type-checked
+          in place before the expansion, which happens for a simple right-hand side such as a literal
+          (`val pattern = "^[a-z]+$"`) when its definition was type-checked before the macro call in the same file, or
+          when it has no type ascription - the compiler type-checks it to infer the type of the `val` as soon as
+          something refers to it, also from a later file. A right-hand side the compiler rewrites while type-checking
+          it (e.g. `List("a", "b").mkString`, with its inserted type arguments) is refused there, and so is any
+          definition with a type ascription (`val pattern: String = "^[a-z]+$"`) that has not been type-checked yet
+          (typing it out of order at the expansion would be unsafe);
+        - a definition in a file that an incremental compilation did not recompile is refused.
+
+      So the same code can compile on Scala 2 and fail on Scala 3 (without `-Yretain-trees`): a library validating a
+      value at compile time may want to tell its users to keep such values in a dependency, or in `final val`s
+      without a type ascription.
 
   Members of a class instance are never followed, since their right-hand side may depend on the instance.
 

@@ -511,8 +511,11 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
       *
       * Definitions compiled together with the expansion cannot be loaded by reflection; a `val`, `lazy val` or `given`
       * of an object (or a default argument) is evaluated through its right-hand side when the compiler has its tree: on
-      * Scala 3 with `-Yretain-trees`, on Scala 2 when its file was type-checked earlier in the same run. A local `val`,
-      * `lazy val`, `implicit val` or `given` defined outside of `expr` is followed to its right-hand side.
+      * Scala 3 with `-Yretain-trees`; on Scala 2 when the right-hand side has been type-checked in the same run -
+      * always when its file was type-checked earlier, and in the same or a later file only when it was typed in place
+      * before the expansion (a literal, also of a `val` without a type ascription, whose type is inferred as soon as
+      * something refers to it). A definition with a type ascription that has not been type-checked yet is refused. A
+      * local `val`, `lazy val`, `implicit val` or `given` defined outside of `expr` is followed to its right-hand side.
       *
       * Never throws: a failure of the compiler while the tree is inspected is reported as a `Left`. A function in the
       * result evaluates its body when applied, and throws an exception listing the reasons if it cannot.

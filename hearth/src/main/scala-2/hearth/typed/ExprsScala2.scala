@@ -829,8 +829,9 @@ trait ExprsScala2 extends Exprs { this: MacroCommonsScala2 =>
         }
 
       // Scala 2 keeps no trees of compiled classes, but a definition in a file already type-checked in this
-      // compilation run has a typed tree in its compilation unit. A unit still being type-checked (including the one
-      // expanding the macro) has not been replaced with its typed tree yet, so its definitions are not used.
+      // compilation run has a typed tree in its compilation unit. A unit still being type-checked (or not yet) holds
+      // its parsed tree, of which the typer has typed in place only some nodes (a literal, also to infer the type of a
+      // val); its right-hand side is used only when it is fully typed, since typing it here, out of order, is unsafe.
       private def definitionRhsOf(sym: Symbol): Option[(List[Symbol], Tree)] =
         if (!isFollowableMember(sym)) None
         else
