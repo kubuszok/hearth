@@ -100,6 +100,7 @@ For detailed guidance on each topic, see [Best Practices](best-practices.md) and
 - [ ] Generated code must only call public, MiMa-checked runtime helpers — what is accessible at the expansion site differs from what is accessible inside the library
 - [ ] Build final instances through factory methods taking lambdas instead of an anonymous class per expansion (fewer classes, less metaspace, not slower) - see [How to make a macro fast?](best-practices.md#how-to-make-a-macro-fast)
 - [ ] Inline built-ins and compile-time-known configuration, and benchmark the generated code (JMH) against hand-written code or the library being replaced
+- [ ] Do not replace runtime helpers taking a lambda with generated loops or typed local `var`s for speed unless a benchmark shows a gain - Kindlings measured both as slower (see [How to make a macro fast?](best-practices.md#how-to-make-a-macro-fast))
 
 ### Keep the generated code linear
 

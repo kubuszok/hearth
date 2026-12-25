@@ -491,17 +491,36 @@ some inputs (for example a configuration defined in the module being compiled), 
 Built-in types (`Int`, `String`, ...) can be written with direct calls instead of a summoned instance. Only do it when
 the user has not provided an implicit for the type: check with `Expr.summoning` / `Expr.summonImplicitIgnoring`.
 
-#### Avoid boxing and a closure per element
+#### Do not assume that loops and typed locals beat a runtime helper taking a lambda
 
-- Accumulate decoded fields in typed local `var`s (`ValDefs.createVar`), not in an `Array[Any]`: the array boxes every
-  primitive and needs a cast per field.
-- Traverse collections with `isCollection.foreach(expr)(item => body)`. It splices the body into a loop with no
-  `Function1` per element, and the standard providers iterate without copying (arrays and strings by index, `Option`
-  with `isDefined`, iterators and Java collections with their own iterators). A runtime helper that takes a
-  `Function1` (`encodeIterable(xs, f)`) is easier to write and slower in megamorphic code.
-- Pre-size builders with `sizeHintForBuilder` (a negative size at runtime means "unknown"). When Chimney's generated
-  code stopped pre-sizing them, building `Array` targets ran at 0.55x the earlier speed in its JMH benchmarks; with the
-  size hint back, at 0.99x.
+It is tempting to splice every per-element body into a `while` loop (`isCollection.foreach(expr)(item => body)`) and
+to keep decoded fields in typed local `var`s (`ValDefs.createVar`) instead of an `Array[Any]` and closures, on the
+grounds that this avoids a `Function1` call per element and boxing. Kindlings measured both with JMH, and neither was
+faster:
+
+- Collection encoders generated as a loop calling the item's encoder (circe, YAML, sconfig, PureConfig, UBJSON, XML)
+  ran at 0.88-0.97x the speed of a runtime helper taking a `Function1` (`encodeIterable(xs, f)`), and allocated the
+  same or more bytes per operation. Each call site of such a helper passes one item type, so the lambda is monomorphic
+  and the JIT inlines it.
+- A UBJSON decoder using typed locals instead of `Array[Any]` and closures ran at 0.77-0.93x the earlier speed, though
+  it allocated 7-13% less. A JFR profile showed half of the decoding time in the reader (`ByteArrayInputStream.read()`,
+  synchronized, called once per byte) and about 2% in the generated code.
+
+So the simpler runtime helper taking a lambda is a good default: it is as fast or faster at a monomorphic call site,
+easier to write, and its code is MiMa-checked instead of copied into every expansion. The second measurement shows
+another point: find out where the time goes (JFR, `-prof gc`) before you change the shape of the generated code.
+
+Loops and typed locals can still pay off, but treat that as something to measure, not a default. Our reasoning (not
+measured) is that they can help where a helper's call site is megamorphic (many lambda classes reach the same call),
+or where primitives would be boxed across such a call. `isCollection.foreach` remains useful when you need a loop for
+another reason, e.g. to update local state; the standard providers iterate without copying (arrays and strings by
+index, `Option` with `isDefined`, iterators and Java collections with their own iterators). Keeping a method under the
+JIT and JVM size limits is a separate concern, see the next section.
+
+Pre-size builders with `sizeHintForBuilder` (a negative size at runtime means "unknown") when the source collection's
+size is known. This was measured: when Chimney's generated code stopped pre-sizing them, building `Array` targets ran at
+0.55x the earlier speed in its JMH benchmarks; with the size hint back, at 0.99x. A decoder reading a format has no
+source collection to measure, so this does not apply there.
 
 #### Keep generated methods small and linear
 
@@ -514,10 +533,12 @@ instance for a 100-field type and fails when any generated method exceeds 8000 b
 
 #### Check what you emit
 
-- `javap -c -p` the classes that call your macro. Look for `BoxesRunTime`, `Function1.apply` in loops, one `$anon`
-  class per derived type, and `LazyRef` in methods that run per call.
-- JMH-benchmark the generated code against hand-written code or against the library you replace. Include a wide type
-  and the runtime-configuration path, and use `-prof gc` for allocations.
+- `javap -c -p` the classes that call your macro. Look for one `$anon` class per derived type, `LazyRef` in methods
+  that run per call, and methods over 8000 bytes. `BoxesRunTime` or `Function1.apply` in a loop are not a problem by
+  themselves (see above): change them only when a benchmark shows they cost something.
+- JMH-benchmark the generated code against hand-written code or against the library you replace, and benchmark again
+  before keeping a change to the shape of the generated code. Include a wide type and the runtime-configuration path,
+  and use `-prof gc` for allocations.
 
 ### Compile time: what the expansion costs
 
@@ -595,6 +616,10 @@ These looked promising and were measured, so you do not have to try them:
 - Caching printed type names yourself: Hearth already does.
 - Replacing quotes with hand-built trees across a whole library: one library's test suites compiled in the same time
   with and without such replacements.
+
+The same goes for the generated code: loops instead of a runtime helper taking a lambda, and typed local `var`s
+instead of `Array[Any]` and closures, were measured in Kindlings and were slower (see
+[Do not assume that loops and typed locals beat a runtime helper taking a lambda](#do-not-assume-that-loops-and-typed-locals-beat-a-runtime-helper-taking-a-lambda)).
 
 ## How to debug macros, implicits and other metaprogramming utilities?
 

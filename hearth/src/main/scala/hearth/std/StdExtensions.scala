@@ -495,11 +495,15 @@ trait StdExtensions { this: MacroCommons =>
 
     /** Emits code that runs `f` on every element of the collection.
       *
-      * The default splices the per-item body directly into a `while`/iterator loop (a "zero-closure" traversal) instead
-      * of allocating a `Function1` for `Iterable.foreach`, because that closure often fails to scalarize at megamorphic
-      * call sites; the loop form is never worse and frequently faster. A provider with a cheaper traversal (e.g. arrays
-      * by index) should '''override''' this - the only contract is that `f` is applied to each element exactly once, in
-      * iteration order, and its resulting `Expr[Unit]` bodies are spliced without allocating a closure per element.
+      * The default splices the per-item body directly into a `while` loop over `asIterable(value).iterator`. A provider
+      * with a cheaper traversal (e.g. arrays by index) should '''override''' this - the only contract is that `f` is
+      * applied to each element exactly once, in iteration order, and its resulting `Expr[Unit]` bodies are spliced
+      * without allocating a closure per element.
+      *
+      * A loop is not faster by default than a runtime helper taking a lambda: when each call site of such a helper
+      * passes one lambda class, the JIT inlines it, and Kindlings' JMH benchmarks measured collection encoders written
+      * as loops at 0.88-0.97x of the helper's speed. Use this when the generated code needs a loop anyway (e.g. to
+      * update local state), and benchmark before replacing a helper with it for speed.
       *
       * @since 0.3.0
       *
@@ -515,10 +519,8 @@ trait StdExtensions { this: MacroCommons =>
           import item.Underlying as I
           val castIterableExpr = iterableExpr.asInstanceOf[Expr[Iterable[I]]]
           val fI = f.asInstanceOf[Expr[I] => Expr[Unit]]
-          // Zero-closure default: walk the iterator with a `while` loop and splice the per-item body directly into
-          // the loop, rather than allocating a `Function1` for `Iterable.foreach`. The closure form often fails to
-          // scalarize at megamorphic call sites (e.g. map entry encoding), so the `while` form is both never worse
-          // and frequently faster. Providers with a cheaper traversal (e.g. arrays by index) still override this.
+          // `Iterable.foreach` would take a runtime `Function1`, but `f` builds the body at expansion time, so the body
+          // can only be spliced into a loop written here.
           Expr.quote {
             val it = Expr.splice(castIterableExpr).iterator
             while (it.hasNext) {
