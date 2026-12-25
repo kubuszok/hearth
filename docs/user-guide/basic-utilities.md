@@ -592,9 +592,10 @@ value deriveShw is not a member of example.ShowMacros - did you mean bundle$macr
 Setup:
 
  - Scala 2: `@MacroAdapters` is a macro annotation, so a module that **defines** macros **with `@MacroAdapters`** needs
-   `scalacOptions += "-Ymacro-annotations"` (and, as for any macro definition,
-   `import scala.language.experimental.macros`). Modules that only **use** your macros, and macro modules with
-   hand-written adapters only, do not.
+   `scalacOptions += "-Ymacro-annotations"`. Modules that only **use** your macros, and macro modules with
+   hand-written adapters only, do not. The holder's file does not need `import scala.language.experimental.macros`:
+   when neither that import (before the holder) nor `-language:experimental.macros` enables the feature, the annotation
+   enables it for the `macro` defs it generates (since 0.4.8).
  - Scala 3: the [`hearth-cross-quotes` compiler plugin](cross-quotes.md) handles it (in both its default and
    `typed=false` modes). Entry points have to be `inline def`s (or `inline given`s, `transparent inline def`s).
 

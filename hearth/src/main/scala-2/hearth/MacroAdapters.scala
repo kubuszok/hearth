@@ -34,7 +34,9 @@ import scala.reflect.macros.whitebox
   *     of the entry point, in this order (one argument list per parentheses).
   *
   * On Scala 2 it is a macro annotation, so a module that defines macros with it (not the modules that use them, and not
-  * macro modules with hand-written adapters only) needs the `-Ymacro-annotations` compiler option. On Scala 3 the same
+  * macro modules with hand-written adapters only) needs the `-Ymacro-annotations` compiler option. Its file does not
+  * need `import scala.language.experimental.macros`: the annotation enables the feature for the `macro` defs it
+  * generates when that import (before the holder) or `-language:experimental.macros` does not. On Scala 3 the same
   * annotation is handled by the `hearth-cross-quotes` compiler plugin.
   *
   * Generating adapters is optional: hand-written adapters keep working, can be mixed with generated ones (even in one
@@ -342,6 +344,53 @@ final private[hearth] class MacroAdaptersMacros(val c: whitebox.Context) {
     case _             => false
   }
 
+  private def importsMacrosFeature(imported: Import): Boolean = {
+    val path = imported.expr.toString.stripPrefix("_root_.")
+    (path == "scala.language.experimental" || path == "language.experimental") && imported.selectors.exists {
+      selector =>
+        val name = selector.name.decodedName.toString
+        (name == "macros" && selector.rename != termNames.WILDCARD) || name == "_"
+    }
+  }
+
+  // An implicit search for the feature would find the user's import, but searching while the annotation expands makes
+  // the compiler complete symbols too early (a package object extending the holder becomes cyclic), so the imports in
+  // scope of the holder are read from the parsed file.
+  private def macrosFeatureImportedBefore(holder: ImplDef): Boolean = {
+    def isHolder(tree: Tree): Boolean = tree match {
+      case definition: ImplDef =>
+        definition.name == holder.name
+      case _ => false
+    }
+    def inStatements(statements: List[Tree], imported: Boolean): Option[Boolean] =
+      statements
+        .foldLeft((imported, Option.empty[Boolean])) {
+          case (found @ (_, Some(_)), _)                                         => found
+          case ((_, None), statement: Import) if importsMacrosFeature(statement) => (true, None)
+          case ((importedSoFar, None), statement) => (importedSoFar, in(statement, importedSoFar))
+        }
+        ._2
+    def in(tree: Tree, imported: Boolean): Option[Boolean] = tree match {
+      case definition if isHolder(definition) => Some(imported)
+      case PackageDef(_, statements)          => inStatements(statements, imported)
+      case definition: ImplDef                => inStatements(definition.impl.body, imported)
+      case Block(statements, last)            => inStatements(statements :+ last, imported)
+      case other => other.children.iterator.map(in(_, imported)).collectFirst { case Some(found) => found }
+    }
+    // The unit being compiled may be another file, whose completion made the compiler expand this annotation.
+    scala.util
+      .Try {
+        val global = c.universe.asInstanceOf[scala.tools.nsc.Global]
+        val holderFile = c.enclosingPosition.source.file
+        global.currentRun.units.find(_.source.file == holderFile).flatMap { unit =>
+          in(unit.body.asInstanceOf[Tree], imported = false)
+        }
+      }
+      .toOption
+      .flatten
+      .getOrElse(false)
+  }
+
   def transform(annottees: Tree*): Tree = {
     val (holder, companion) = annottees.toList match {
       case (module: ModuleDef) :: Nil                    => (module, None)
@@ -398,6 +447,29 @@ final private[hearth] class MacroAdaptersMacros(val c: whitebox.Context) {
         }"""
     )
     val entryPoints = generated.map(g => g.original -> g.entryPoint(holderName)).toMap
+    // The generated `macro` defs need the macros feature where they are type-checked, i.e. in the user's file, which
+    // has no reason to import it since the user wrote no `macro`. The import is renamed so that it cannot shadow (or be
+    // shadowed by) a `macros` the holder may define or import.
+    val macrosFeature =
+      q"import _root_.scala.language.experimental.{macros => ${TermName(c.freshName("macrosFeature"))}}"
+    // When the user enabled the feature (an import, which ours would leave unused, or `-language:`), nothing is added.
+    lazy val macrosFeatureEnabled =
+      c.compilerSettings.exists(setting =>
+        setting.startsWith("-language:") &&
+          setting.stripPrefix("-language:").split(',').exists(f => f == "experimental.macros" || f == "_")
+      ) || macrosFeatureImportedBefore(holder)
+    // The compiler reads early definitions and the constructor off the beginning of the body, so the import goes after.
+    def withMacrosFeature(body: List[Tree]): List[Tree] = if (macrosFeatureEnabled) body
+    else {
+      val isConstructor: Tree => Boolean = {
+        case DefDef(_, name, _, _, _, _) => name == termNames.CONSTRUCTOR || name == TermName("$init$")
+        case _                           => false
+      }
+      body.lastIndexWhere(isConstructor) match {
+        case -1    => macrosFeature :: body
+        case index => (body.take(index + 1) :+ macrosFeature) ++ body.drop(index + 1)
+      }
+    }
     def withEntryPoints(body: List[Tree]): List[Tree] = body.map {
       case dd: DefDef if entryPoints.contains(dd) => entryPoints(dd)
       case cls: ClassDef if isImplicitClass(cls)  =>
@@ -423,7 +495,7 @@ final private[hearth] class MacroAdaptersMacros(val c: whitebox.Context) {
               module.impl,
               module.impl.parents,
               module.impl.self,
-              withEntryPoints(module.impl.body) ++ glue
+              withMacrosFeature(withEntryPoints(module.impl.body)) ++ glue
             )
           )
         )
@@ -433,7 +505,12 @@ final private[hearth] class MacroAdaptersMacros(val c: whitebox.Context) {
           cls.mods,
           cls.name,
           cls.tparams,
-          treeCopy.Template(cls.impl, cls.impl.parents, cls.impl.self, withEntryPoints(cls.impl.body))
+          treeCopy.Template(
+            cls.impl,
+            cls.impl.parents,
+            cls.impl.self,
+            withMacrosFeature(withEntryPoints(cls.impl.body))
+          )
         )
         val newCompanion = companion match {
           case Some(module) =>
