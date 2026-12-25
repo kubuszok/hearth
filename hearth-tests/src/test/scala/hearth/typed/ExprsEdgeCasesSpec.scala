@@ -496,6 +496,56 @@ final class ExprsEdgeCasesSpec extends MacroSuite {
         )
       }
 
+      test("should evaluate lambdas calling StringOps methods whose names String also has, with Char arguments") {
+        checkAll(
+          (
+            "s => s.split('.').last, \"a.b.c\"",
+            testSemiEvalApply((s: String) => s.split('.').last, "a.b.c"),
+            Data("c (java.lang.String)")
+          ),
+          (
+            "s => s.split('.').mkString(\"/\"), \"a.b.c\"",
+            testSemiEvalApply((s: String) => s.split('.').mkString("/"), "a.b.c"),
+            Data("a/b/c (java.lang.String)")
+          ),
+          (
+            "s => s.contains('.'), \"a.b\"",
+            testSemiEvalApply((s: String) => s.contains('.'), "a.b"),
+            Data("true (java.lang.Boolean)")
+          ),
+          (
+            "s => s.split(\"\\\\.\").last, \"a.b.c\"",
+            testSemiEvalApply((s: String) => s.split("\\.").last, "a.b.c"),
+            Data("c (java.lang.String)")
+          ),
+          (
+            "s => s.indexOf('.'), \"a.b\"",
+            testSemiEvalApply((s: String) => s.indexOf('.'), "a.b"),
+            Data("1 (java.lang.Integer)")
+          ),
+          (
+            "s => s.stripSuffix(\".c\"), \"a.b.c\"",
+            testSemiEvalApply((s: String) => s.stripSuffix(".c"), "a.b.c"),
+            Data("a.b (java.lang.String)")
+          ),
+          (
+            "s => s.count(c => c == '.'), \"a.b.c\"",
+            testSemiEvalApply((s: String) => s.count(c => c == '.'), "a.b.c"),
+            Data("2 (java.lang.Integer)")
+          ),
+          (
+            "s => s.filter(c => c != '.'), \"a.b.c\"",
+            testSemiEvalApply((s: String) => s.filter(c => c != '.'), "a.b.c"),
+            Data("abc (java.lang.String)")
+          ),
+          (
+            "s => s.padTo(5, '-'), \"ab\"",
+            testSemiEvalApply((s: String) => s.padTo(5, '-'), "ab"),
+            Data("ab--- (java.lang.String)")
+          )
+        )
+      }
+
       test("should evaluate lambdas using match with literal, type, stable and alternative patterns and guards") {
         checkAll(
           (

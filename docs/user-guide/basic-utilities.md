@@ -1633,7 +1633,9 @@ It handles:
   and nested in other expressions (e.g. in an annotation's arguments)
 - **Companion object members** — `MyConfig.default` (val), `MyConfig.create(42)` (def), including chained access like `MyConfig.default.value`
 - **Constructor calls** — `new Foo(arg1, arg2)` where all arguments are also semi-evaluable
-- **Method calls** — `obj.method(args)` where the receiver and all arguments are semi-evaluable, including varargs and overloaded methods
+- **Method calls** — `obj.method(args)` where the receiver and all arguments are semi-evaluable, including varargs and overloaded methods,
+  and methods added by implicit value classes (`StringOps`, `RichInt`, `ArrayOps`), also when the underlying type has
+  a method with the same name (`s.split('.')` calls `StringOps.split(Char)`, not `String.split(String)`)
 - **Blocks with val definitions** — `{ val x = 1; x + 2 }`, including compiler-generated blocks from implicit resolution
 - **Named and default arguments** — `MyConfig(enabled = true)`
 - **String interpolation** — `s"code-${200}"` and `raw"..."` (Scala 2 rewrites them before the macro sees them, Scala 3
