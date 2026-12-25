@@ -336,9 +336,8 @@ final class CrossQuotesMacros(val c: blackbox.Context) extends ShowCodePrettySca
   }
 
   protected def suppressWarnings(result: c.Tree): c.Tree =
-    q"""
-    $result : @_root_.scala.annotation.nowarn
-    """
+    if (SyntheticSuppression.ofCurrentExpansion(c)) result
+    else q"$result : @_root_.scala.annotation.nowarn"
 
   // One day we'll use Symbol's annotations but for now we'll use this list.
   private val ImportedCrossTypeImplicit = Set(
@@ -861,7 +860,6 @@ final class CrossQuotesMacros(val c: blackbox.Context) extends ShowCodePrettySca
     val $wtt = $typeA
     val $ctx = CrossQuotes.ctx[_root_.scala.reflect.macros.blackbox.Context]
     import $ctx.universe.{Quasiquote => $quasiquoteFresh}
-    @_root_.scala.annotation.nowarn
     implicit def $convertProvidedTypesForCrossQuotes[$typeInner](implicit $termInner: Type[$typeInner]): $ctx.WeakTypeTag[$typeInner] =
       $termInner.asInstanceOf[$ctx.WeakTypeTag[$typeInner]]
     _root_.hearth.fp.ignore($convertProvidedTypesForCrossQuotes[Any](_: Type[Any]))

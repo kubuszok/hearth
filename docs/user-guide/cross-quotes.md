@@ -1298,6 +1298,17 @@ While all of these are inconvenient, they can usually be worked around. The issu
     This was fixed in Hearth 0.3.1 — the `removeMacroSuffix` function was narrowed to only strip
     Hearth's own `$macro$N` suffixes, leaving compiler-generated `$N` suffixes intact.
 
+!!! note "Warnings of the expanded code and `-Wunused:nowarn` (Scala 2)"
+
+    The code that a Scala 2 cross-quote expands to can trigger warnings in your macro's source (e.g. `-Wunused:params`
+    on a method it generates, `-Xlint:implicit-recursion` on `implicit val T: Type[T] = Type.of[T]`), so Hearth
+    suppresses every warning in the range of each `Expr.quote`/`Type.of`/`Expr.splice` call - also of the code you
+    wrote inside it. Up to 0.4.7 it did so with an `@nowarn` annotation, which `-Wunused:nowarn` (enabled e.g. by
+    sbt-tpolecat) reported as "@nowarn annotation does not suppress any warnings" in almost every quote. Since 0.4.8
+    the suppression is registered the way the compiler registers it for `@deprecated` definitions, which
+    `-Wunused:nowarn` does not report, so the `-Wconf:msg=@nowarn annotation does not suppress:s` workaround can be
+    removed.
+
 ## Debugging
 
 You can enable logging to see how Cross Quotes transforms your code:

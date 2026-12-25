@@ -308,7 +308,7 @@ val mimaSettings = Seq(
     val previousVersions = moduleName.value match {
       case "hearth-better-printers" | "hearth-cross-quotes" | "hearth-micro-fp" | "hearth" | "hearth-munit" =>
         Set(mimaPreviousVersion)
-      case "hearth-build" | "hearth-tests" | "hearth-tests-without-scala-reflect" | "hearth-sandwich-examples-213" |
+      case "hearth-build" | "hearth-tests" | "hearth-tests-without-scala-reflect" | "hearth-tests-unused-nowarn" | "hearth-sandwich-examples-213" |
           "hearth-sandwich-examples-3" | "hearth-sandwich-tests" | "debug-hearth-better-printers" | "debug-hearth" =>
         Set()
       case name => sys.error(s"All modules should be explicitly checked or ignored for MiMa, missing: $name")
@@ -323,7 +323,7 @@ val mimaSettings = Seq(
     moduleName.value match {
       case "hearth-better-printers" | "hearth-cross-quotes" | "hearth-micro-fp" | "hearth" | "hearth-munit" =>
         true
-      case "hearth-build" | "hearth-tests" | "hearth-tests-without-scala-reflect" | "hearth-sandwich-examples-213" |
+      case "hearth-build" | "hearth-tests" | "hearth-tests-without-scala-reflect" | "hearth-tests-unused-nowarn" | "hearth-sandwich-examples-213" |
           "hearth-sandwich-examples-3" | "hearth-sandwich-tests" | "debug-hearth-better-printers" | "debug-hearth" =>
         false
       case name => sys.error(s"All modules should be explicitly checked or ignored for MiMa, missing: $name")
@@ -583,7 +583,7 @@ val noPublishSettings =
 // We keep a custom alias object since hearth has non-standard CI logic (hearthCrossQuotes is JVM-only, etc.)
 lazy val al = new Aliases(
   published = Seq(hearthBetterPrinters, hearthCrossQuotes, hearthMicroFp, hearth, hearthMunit),
-  testOnly = Seq(hearthTests, hearthSandwichTests, hearthTestsWithoutScalaReflect)
+  testOnly = Seq(hearthTests, hearthSandwichTests, hearthTestsWithoutScalaReflect, hearthTestsUnusedNowarn)
 ) {
   private def isTierRow(id: String): Boolean =
     id.contains("NextLts") || id.endsWith("Next")
@@ -619,6 +619,7 @@ lazy val root = (project in file("."))
   .aggregate(hearthTests.projectRefs *)
   .aggregate(hearthSandwichTests.projectRefs *)
   .aggregate(hearthTestsWithoutScalaReflect.projectRefs *)
+  .aggregate(hearthTestsUnusedNowarn.projectRefs *)
   .settings(
     moduleName := "hearth-build",
     name := "hearth-build",
@@ -656,19 +657,19 @@ lazy val root = (project in file("."))
           "Publishes all Scala 2.13 and Scala 3 JVM artifacts to test snippets in documentation"
         ).alias("publish-local-for-tests"),
         UsefulTask(
-          "hearthTests/test ; hearthTests2/test ; hearthSandwichTests/test ; hearthSandwichTests2/test ; hearthTestsWithoutScalaReflect2/test",
+          "hearthTests/test ; hearthTests2/test ; hearthSandwichTests/test ; hearthSandwichTests2/test ; hearthTestsWithoutScalaReflect2/test ; hearthTestsUnusedNowarn2/test",
           "Quickly run LTS JVM tests"
         ).alias("quick-test"),
         UsefulTask(
-          "hearthTests/clean ; hearthTests2/clean ; hearthSandwichTests/clean ; hearthSandwichTests2/clean ; hearthTestsWithoutScalaReflect2/clean",
+          "hearthTests/clean ; hearthTests2/clean ; hearthSandwichTests/clean ; hearthSandwichTests2/clean ; hearthTestsWithoutScalaReflect2/clean ; hearthTestsUnusedNowarn2/clean",
           "Quickly clean LTS JVM tests (useful to force-recompile macros)"
         ).alias("quick-clean"),
         UsefulTask(
-          "hearthTestsNextLts/test ; hearthTests2NextLts/test ; hearthSandwichTestsNextLts/test",
+          "hearthTestsNextLts/test ; hearthTests2NextLts/test ; hearthSandwichTestsNextLts/test ; hearthTestsUnusedNowarn2NextLts/test",
           "Quickly run Next-LTS (regression) JVM tests"
         ).alias("quick-test-next-lts"),
         UsefulTask(
-          "hearthTestsNextLts/clean ; hearthTests2NextLts/clean ; hearthSandwichTestsNextLts/clean",
+          "hearthTestsNextLts/clean ; hearthTests2NextLts/clean ; hearthSandwichTestsNextLts/clean ; hearthTestsUnusedNowarn2NextLts/clean",
           "Quickly clean Next-LTS JVM tests"
         ).alias("quick-clean-next-lts"),
         UsefulTask(
@@ -1140,6 +1141,37 @@ lazy val hearthTestsWithoutScalaReflect = projectMatrix
       .value
   )
   .dependsOn(hearthTests % s"$Compile->$Compile")
+
+lazy val hearthTestsUnusedNowarn = projectMatrix
+  .in(file("hearth-tests-unused-nowarn"))
+  .defaultAxes(scala3DefaultAxes: _*)
+  .pipe(Scala2Rows.jvmOnly(_, scala2Axis, scala2IdeSkip))
+  .settings(settings *)
+  .settings(publishSettings *)
+  .settings(noPublishSettings *)
+  .settings(dependencies *)
+  .settings(mimaSettings *)
+  .settings(
+    moduleName := "hearth-tests-unused-nowarn",
+    name := "hearth-tests-unused-nowarn",
+    description := "Tests that Scala 2 cross-quotes compile in builds reporting unused @nowarn (non-publishable)",
+    // Cross-quotes expand in the code of macro authors, whose builds may report every `@nowarn` that suppresses nothing
+    // (`-Wunused:nowarn`, enabled e.g. by sbt-tpolecat), while what the expansions trigger still has to be suppressed.
+    // Hearth's own modules cannot check it: their hand-written `@nowarn`s are there for Scala 3.
+    scalacOptions ++= Seq("-Wunused:nowarn", "-Wunused:params", "-Xlint:implicit-recursion")
+  )
+  .dependsOn(hearth)
+  .dependsOn(hearthMunit % Test)
+  // Next-LTS tier: 2.13.18, whose compiler's suppressions take one more parameter than 2.13.16's
+  .customRow(
+    true,
+    Seq(scala2Axis, tierNextLts, VirtualAxis.jvm),
+    (p: Project) =>
+      p.settings(scalaVersion := versions.scala213NextLts)
+        .settings(noPublishSettings *)
+        .settings(ideSkipProject := true, bspEnabled := false, scalafmtOnCompile := false)
+        .disablePlugins(MimaPlugin, WelcomePlugin)
+  )
 
 // Modules for debugging cross-quotes, better-printers, etc while minimizing the number of code to recompile
 
