@@ -36,7 +36,7 @@ package typeintrospection {
       type Result[A] = Vector[A]
       type Bounded = String
     }
-    val leftAndRight: Left with Right = new Left with Right {}
+    val leftAndRight: intersections.And[Left, Right] = new Left with Right {}
   }
 
   class TopLevel

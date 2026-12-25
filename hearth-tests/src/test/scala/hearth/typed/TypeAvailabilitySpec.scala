@@ -2,6 +2,7 @@ package hearth
 package typed
 
 import hearth.data.Data
+import hearth.examples.intersections.And
 
 /** Macro implementation is in [[TypesFixturesImpl]] */
 final class TypeAvailabilitySpec extends MacroSuite {
@@ -52,7 +53,7 @@ final class TypeAvailabilitySpec extends MacroSuite {
     group("method Type.isAvailable of an intersection") {
 
       test("is true where all of its members are available") {
-        TypesFixtures.testAvailability[PublicTrait with OtherPublicTrait] <==> Data.map(
+        TypesFixtures.testAvailability[And[PublicTrait, OtherPublicTrait]] <==> Data.map(
           "Everywhere" -> Data(true),
           "AtCallSite" -> Data(true),
           "Anywhere" -> Data(true)
@@ -76,7 +77,7 @@ object TypeAvailabilitySpec {
     def privateSealedTraitFromMethod: Data = TypesFixtures.testAvailability[PrivateSealedTrait]
     def packagePrivateClassFromMethod: Data = TypesFixtures.testAvailability[PackagePrivateClass]
     def intersectionWithPrivateTraitFromMethod: Data =
-      TypesFixtures.testAvailability[PublicTrait with PrivateSealedTrait]
+      TypesFixtures.testAvailability[And[PublicTrait, PrivateSealedTrait]]
 
     val privateClassFromVal: Data = TypesFixtures.testAvailability[PrivateClass]
 

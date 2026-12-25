@@ -82,7 +82,7 @@ final class TypeIntrospectionSpec extends MacroSuite {
 
       test("the singleton type of a value has the flags of the value's type") {
         testFlags[SingletonValues.intDerivation.type] <==> testFlags[Refinements.IntDerivation]
-        testFlags[SingletonValues.leftAndRight.type] <==> testFlags[Left with Right]
+        testFlags[SingletonValues.leftAndRight.type] <==> testFlags[And[Left, Right]]
       }
     }
 
