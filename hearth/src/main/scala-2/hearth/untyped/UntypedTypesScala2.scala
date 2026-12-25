@@ -49,6 +49,10 @@ trait UntypedTypesScala2 extends UntypedTypes { this: MacroCommonsScala2 =>
         val sym = untyped.typeSymbol
         val comp = sym.companion
         if (comp.isModule) scala.util.Success(comp)
+        // Only a local class's companion is missing from its owner's declarations, where `companion` looks; a static
+        // class without one (e.g. a trait) has none, and typechecking its path to find out costs as much as a failed
+        // implicit search.
+        else if (sym.isStatic) scala.util.Success(NoSymbol)
         else {
           val ownerChainOf: Symbol => Iterator[Symbol] =
             s => Iterator.iterate(s)(_.owner).takeWhile(x => x != null && x != NoSymbol).toVector.reverseIterator
@@ -223,14 +227,17 @@ trait UntypedTypesScala2 extends UntypedTypes { this: MacroCommonsScala2 =>
         * and keeps the restricted `b` as the case accessor). To report visibility consistently between the platforms,
         * we answer for the underlying user-declared member instead of the synthetic accessor.
         */
-      def visibilitySymbol(symbol0: Symbol): Symbol = symbolName(symbol0) match {
-        case syntheticCaseAccessorName(fieldName) if symbol0.isMethod && symbol0.asMethod.isCaseAccessor =>
-          symbol0.owner.typeSignature.member(TermName(fieldName)) match {
-            case NoSymbol   => symbol0
-            case underlying => underlying
-          }
-        case _ => symbol0
-      }
+      def visibilitySymbol(symbol0: Symbol): Symbol =
+        // The flag is checked first, as it is much cheaper than matching every member's name.
+        if (symbol0.isMethod && symbol0.asMethod.isCaseAccessor) symbolName(symbol0) match {
+          case syntheticCaseAccessorName(fieldName) =>
+            symbol0.owner.typeSignature.member(TermName(fieldName)) match {
+              case NoSymbol   => symbol0
+              case underlying => underlying
+            }
+          case _ => symbol0
+        }
+        else symbol0
 
       def symbolAvailable(symbol0: Symbol, scope: Accessible): Boolean = {
         val symbol = visibilitySymbol(symbol0)

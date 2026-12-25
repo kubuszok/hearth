@@ -586,10 +586,15 @@ trait ExprsScala2 extends Exprs { this: MacroCommonsScala2 =>
       }
     }
 
-    override def typeOf[A](expr: Expr[A]): Type[A] =
+    override def typeOf[A](expr: Expr[A]): Type[A] = {
+      // A quasiquote-built tree has no type yet. Checking for it up front, rather than catching the exception reading it
+      // throws, matters: filling the stack trace of a macro's deep stack is what this method spent most of its time on.
+      val actualType = expr.tree.tpe
       UntypedType.toTyped(
-        expr.attemptPipe(_.actualType.finalResultType)(_.staticType.finalResultType)
+        if (actualType != null) actualType.finalResultType
+        else expr.staticType.finalResultType
       )
+    }
 
     override def semiEval[A](
         expr: Expr[A],
