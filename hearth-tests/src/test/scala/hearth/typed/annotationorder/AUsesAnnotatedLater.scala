@@ -9,4 +9,7 @@ import hearth.data.Data
 object AUsesAnnotatedLater {
   val readFirst: Data = MethodsFixtures.testAnnotationsReadFirst[AnnotatedLater]("total")
   val annotations: Data = MethodsFixtures.testAnnotationsOfType[AnnotatedLater]("total")
+  val sources: Data = AnnotationsFixtures.testAnnotationSources[AnnotatedLater]
+  val accessor: Data = MethodsFixtures.testAnnotationsReadFirst[AnnotatedLater]("a")
+  val spliced: String = AnnotationsFixtures.testSplicedConstructorAnnotations[AnnotatedLater]
 }

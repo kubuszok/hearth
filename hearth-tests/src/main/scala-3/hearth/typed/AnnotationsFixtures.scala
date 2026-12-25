@@ -26,6 +26,10 @@ object AnnotationsFixtures {
   private def testAnnotationSourcesImpl[A: Type](using q: Quotes): Expr[Data] =
     new AnnotationsFixtures(q).testAnnotationSources[A]
 
+  inline def testSplicedConstructorAnnotations[A]: String = ${ testSplicedConstructorAnnotationsImpl[A] }
+  private def testSplicedConstructorAnnotationsImpl[A: Type](using q: Quotes): Expr[String] =
+    new AnnotationsFixtures(q).testSplicedConstructorAnnotations[A]
+
   inline def testParsedNonConstructorCall: Data = ${ testParsedNonConstructorCallImpl }
   private def testParsedNonConstructorCallImpl(using q: Quotes): Expr[Data] =
     new AnnotationsFixtures(q).testParsedNonConstructorCall

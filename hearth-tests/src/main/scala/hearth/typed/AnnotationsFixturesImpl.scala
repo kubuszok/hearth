@@ -126,6 +126,28 @@ trait AnnotationsFixturesImpl { this: MacroCommons =>
     )
   }
 
+  /** The annotations of `A`'s primary constructor's parameters spliced into the expansion, rendered at runtime as
+    * `parameter: AnnotationClass, ...` (parameters separated by `; `).
+    */
+  def testSplicedConstructorAnnotations[A: Type]: Expr[String] = {
+    implicit val AnyType: Type[Any] = Type.of[Any]
+    implicit val StringType: Type[String] = Type.of[String]
+    def joined(parts: List[Expr[String]], separator: String): Expr[String] =
+      parts
+        .reduceOption((a, b) => Expr.quote(Expr.splice(a) + Expr.splice(Expr(separator)) + Expr.splice(b)))
+        .getOrElse(Expr(""))
+    val parameters =
+      Type[A].primaryConstructor.toList.flatMap(_.totalParameters.flatten.toList).map { case (name, parameter) =>
+        val classes = parameter.annotations.map { annotation =>
+          val value = annotation.value.asUntyped.asTyped[Any]
+          Expr.quote(Expr.splice(value).getClass.getSimpleName)
+        }
+        val annotations = joined(classes, ", ")
+        Expr.quote(Expr.splice(Expr(name)) + ": " + Expr.splice(annotations))
+      }
+    joined(parameters, "; ")
+  }
+
   /** `inheritedAnnotationsOfType[Ann]` of `A`'s primary constructor's parameters, and of its methods `name` and
     * `describe` and their parameters.
     */

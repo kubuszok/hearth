@@ -42,5 +42,20 @@ final class AnnotationsOfLaterDefinitionsSpec extends MacroSuite {
         "constructor" -> Data.list(parameter("a"))
       )
     }
+
+    test("of the constructor parameters are only the written ones, typed, also when spliced") {
+      AUsesAnnotatedLater.sources <==> Data.map(
+        "type" -> Data.list(Data("ExampleAnnotation2")),
+        "constructor" -> Data.map(
+          "a" -> Data.map(
+            "annotations" -> Data.list(Data("ExampleAnnotation")),
+            "inheritedAnnotations" -> Data.list()
+          )
+        ),
+        "methods" -> Data.map()
+      )
+      AUsesAnnotatedLater.spliced <==> "a: ExampleAnnotation"
+      AUsesAnnotatedLater.accessor <==> Data.map("untyped" -> Data.list(), "typed" -> Data.list())
+    }
   }
 }
