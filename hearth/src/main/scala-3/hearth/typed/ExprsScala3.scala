@@ -2589,9 +2589,50 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
     override def closeScope[A](scoped: ValDefs[Expr[A]]): Expr[A] =
       if scoped.definitions.isEmpty then scoped.value
       else {
-        val (definitions, value) = LazyValHolders.rewrite(scoped.definitions.toList, scoped.value.asTerm)
+        val referenced = withoutUnreferencedDefinitions(scoped.definitions.toList, scoped.value.asTerm)
+        val (definitions, value) = LazyValHolders.rewrite(referenced, scoped.value.asTerm)
         Block(definitions, value).asExpr.asInstanceOf[Expr[A]]
       }
+
+    /** The definitions without the `def`s and `lazy val`s that neither `value` nor the other definitions it uses refer
+      * to.
+      *
+      * Such a definition (e.g. a cached `def` of a type that the derivation ended up not needing) would only be
+      * reported in the user's code by `-Wunused`. A `val` or a `var` is evaluated whether it is used or not, and an
+      * implicit is used by the compiler without a reference, so they stay.
+      */
+    private def withoutUnreferencedDefinitions(definitions: List[Statement], value: Term): List[Statement] = {
+      def isNotImplicit(symbol: Symbol): Boolean = !symbol.flags.is(Flags.Implicit) && !symbol.flags.is(Flags.Given)
+      def isDroppable(definition: Statement): Boolean = definition match {
+        case _: DefDef => isNotImplicit(definition.symbol)
+        case _: ValDef => isNotImplicit(definition.symbol) && definition.symbol.flags.is(Flags.Lazy)
+        case _         => false
+      }
+      val droppable: Map[Symbol, Statement] = definitions.collect {
+        case definition if isDroppable(definition) => definition.symbol -> definition
+      }.toMap
+      if droppable.isEmpty then definitions
+      else {
+        val referenced = scala.collection.mutable.Set.empty[Symbol]
+        var pending: List[Tree] = value :: definitions.filterNot(isDroppable)
+        val collector = new TreeTraverser {
+          override def traverseTree(tree: Tree)(owner: Symbol): Unit = {
+            tree match {
+              case ref: Ident if droppable.contains(ref.symbol) && referenced.add(ref.symbol) =>
+                pending = droppable(ref.symbol) :: pending
+              case _ => ()
+            }
+            traverseTreeChildren(tree)(owner)
+          }
+        }
+        while pending.nonEmpty do {
+          val tree = pending.head
+          pending = pending.tail
+          collector.traverseTree(tree)(Symbol.spliceOwner)
+        }
+        definitions.filter(definition => !isDroppable(definition) || referenced(definition.symbol))
+      }
+    }
 
     /** Moves the `lazy val`s of a block to holder objects, when there are more than `lazyValHolderThreshold` of them.
       *

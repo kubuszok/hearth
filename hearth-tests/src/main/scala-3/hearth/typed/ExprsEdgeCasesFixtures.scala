@@ -216,6 +216,10 @@ object ExprsEdgeCasesFixtures {
   private def testValDefsCacheMutualRecursionImpl(n: Expr[Int])(using q: Quotes): Expr[Data] =
     new ExprsEdgeCasesFixtures(q).testValDefsCacheMutualRecursion(n)
 
+  inline def testUnreferencedCachedDefinitions(inline n: Int): Data = ${ testUnreferencedCachedDefinitionsImpl('n) }
+  private def testUnreferencedCachedDefinitionsImpl(n: Expr[Int])(using q: Quotes): Expr[Data] =
+    new ExprsEdgeCasesFixtures(q).testUnreferencedCachedDefinitions(n)
+
   inline def testValDefsCacheMLocal: Data = ${ testValDefsCacheMLocalImpl }
   private def testValDefsCacheMLocalImpl(using q: Quotes): Expr[Data] =
     new ExprsEdgeCasesFixtures(q).testValDefsCacheMLocal

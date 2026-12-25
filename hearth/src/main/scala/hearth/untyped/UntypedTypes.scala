@@ -286,8 +286,8 @@ trait UntypedTypes { this: MacroCommons =>
       * trait Derivation { type Context; type Result[A] }
       * object MyDerivation extends Derivation { type Context = String; type Result[A] = Either[String, A] }
       *
-      * UntypedType.typeMember(UntypedType.fromTyped[MyDerivation.type], "Context") // Some(String)
-      * UntypedType.typeMember(UntypedType.fromTyped[MyDerivation.type], "Result")  // Some([A] =>> Either[String, A])
+      * UntypedType.typeMember(Type.of[MyDerivation.type].asUntyped, "Context") // Some(String)
+      * UntypedType.typeMember(Type.of[MyDerivation.type].asUntyped, "Result")  // Some([A] =>> Either[String, A])
       * }}}
       * A member with type parameters gives a type constructor (a type lambda), which can be wrapped with
       * `Type.CtorN.fromUntyped` to apply it to arguments.
