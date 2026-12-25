@@ -693,9 +693,11 @@ final class CrossQuotesMacros(val c: blackbox.Context) extends ShowCodePrettySca
   }
 
   /** `_ => body` is parsed into a parameter with a fresh name (`x$1`) that the compiler knows not to report as unused,
-    * but the quote is printed and parsed again, after which it is an ordinary parameter, reported where the quote is
-    * spliced. So the generated code uses it, with `val _ = param` - under another name, because the parser names that
-    * `val` `x$1` as well.
+    * but the quote is printed and parsed again (by a quasiquote, which forgets that), after which it is an ordinary
+    * parameter, reported where the quote is spliced. So the generated code uses it, as
+    * `param match { case _ => body }`: `val _ = param` would be a pattern definition in a quasiquote (whose statements,
+    * lubbed with the following ones, get a refinement type that cannot be printed if the quote is nested in another
+    * one), and `val _ : T = param` is a type test, reported as unchecked for an erased `T`.
     */
   private def keepWildcardLambdaParamsUnreported(tree: c.Tree): c.Tree = {
     def isFreshName(name: Name): Boolean = name.decodedName.toString.matches("x\\$\\d+")
@@ -711,15 +713,15 @@ final class CrossQuotesMacros(val c: blackbox.Context) extends ShowCodePrettySca
           }
           val transformedBody = transform(body)
           // typed, as the trees around them, for the passes that follow
-          val uses = params.zip(renamed).collect {
-            case (param, renamedParam) if param ne renamedParam =>
+          val bodyUsingRenamed = params.zip(renamed).foldRight(transformedBody) {
+            case ((param, renamedParam), usingBody) if param ne renamedParam =>
               val paramType = param.symbol.info
-              val ident = c.internal.setSymbol(Ident(renamedParam.name), param.symbol)
-              ValDef(Modifiers(), termNames.WILDCARD, TypeTree(paramType), c.internal.setType(ident, paramType))
+              val ident = c.internal.setType(c.internal.setSymbol(Ident(renamedParam.name), param.symbol), paramType)
+              val wildcardCase = CaseDef(Ident(termNames.WILDCARD), EmptyTree, usingBody)
+              c.internal.setType(Match(ident, List(wildcardCase)), usingBody.tpe)
+            case (_, usingBody) => usingBody
           }
-          if (uses.isEmpty) treeCopy.Function(function, params, transformedBody)
-          else
-            treeCopy.Function(function, renamed, c.internal.setType(Block(uses, transformedBody), transformedBody.tpe))
+          treeCopy.Function(function, renamed, bodyUsingRenamed)
         case _ => super.transform(tree)
       }
     }

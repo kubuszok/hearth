@@ -27,5 +27,21 @@ final class UnusedNowarnSpec extends MacroSuite {
     test("Type.Ctor1.of") {
       UnusedNowarnFixtures.optionOfInt <==> "scala.Option[scala.Int]"
     }
+
+    test("_ lambda parameter in Expr.splice") {
+      UnusedNowarnFixtures.wildcardInSplice("a") ==> 1
+    }
+
+    test("_ parameters of 2-parameter lambdas in Expr.quote and in Expr.splice") {
+      UnusedNowarnFixtures.wildcardsInSpliceAndQuote(List("a", "b", "c")) ==> 13
+    }
+
+    test("_ lambda parameters in Expr.quote nested in Expr.splice") {
+      UnusedNowarnFixtures.wildcardInNestedQuote(List(1, 2)) ==> List("x", "x")
+    }
+
+    test("val _ = in Expr.quote and in Expr.splice") {
+      UnusedNowarnFixtures.discardedValues("a") ==> 1
+    }
   }
 }
