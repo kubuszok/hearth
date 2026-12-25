@@ -115,6 +115,8 @@ final private class ExprsEdgeCasesFixtures(val c: blackbox.Context)
 
   def testValDefsCacheMutualRecursionImpl(n: c.Expr[Int]): c.Expr[Data] = testValDefsCacheMutualRecursion(n)
 
+  def testUnreferencedCachedDefinitionsImpl(n: c.Expr[Int]): c.Expr[Data] = testUnreferencedCachedDefinitions(n)
+
   def testValDefsCacheMLocalImpl: c.Expr[Data] = testValDefsCacheMLocal
 
   def testLambdaBuilderMixedTypesImpl: c.Expr[String] = testLambdaBuilderMixedTypes
@@ -212,6 +214,9 @@ object ExprsEdgeCasesFixtures {
 
   def testValDefsCacheMutualRecursion(n: Int): Data =
     macro ExprsEdgeCasesFixtures.testValDefsCacheMutualRecursionImpl
+
+  def testUnreferencedCachedDefinitions(n: Int): Data =
+    macro ExprsEdgeCasesFixtures.testUnreferencedCachedDefinitionsImpl
 
   def testValDefsCacheMLocal: Data = macro ExprsEdgeCasesFixtures.testValDefsCacheMLocalImpl
 

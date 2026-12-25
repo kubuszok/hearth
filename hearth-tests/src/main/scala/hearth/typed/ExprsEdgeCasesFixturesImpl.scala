@@ -1265,6 +1265,38 @@ trait ExprsEdgeCasesFixturesImpl { this: MacroCommons =>
     }
   }
 
+  /** Which of the cached definitions are emitted when the expression calls only `keptDef` (which calls `keptHelper`),
+    * and its result.
+    */
+  def testUnreferencedCachedDefinitions(n: Expr[Int]): Expr[Data] = {
+    implicit val intType: Type[Int] = IntTypeEE
+    implicit val dataType: Type[Data] = DataTypeEE
+
+    var cache = ValDefsCache.empty
+    cache = ValDefBuilder.ofDef1[Int, Int]("keptHelper", "x").buildCachedWith(cache, "keptHelper") { case (_, x) =>
+      Expr.quote(Expr.splice(x) * 2)
+    }
+    val keptHelper = cache.get1Ary[Int, Int]("keptHelper").get
+    cache = ValDefBuilder.ofDef1[Int, Int]("keptDef", "x").buildCachedWith(cache, "keptDef") { case (_, x) =>
+      keptHelper(Expr.quote(Expr.splice(x) + 1))
+    }
+    cache = ValDefBuilder.ofDef1[Int, Int]("droppedHelper", "x").buildCachedWith(cache, "droppedHelper") {
+      case (_, x) => x
+    }
+    val droppedHelper = cache.get1Ary[Int, Int]("droppedHelper").get
+    cache = ValDefBuilder.ofDef1[Int, Int]("droppedDef", "x").buildCachedWith(cache, "droppedDef") { case (_, x) =>
+      droppedHelper(x)
+    }
+    cache = ValDefBuilder.ofLazy[Int]("droppedLazy").buildCachedWith(cache, "droppedLazy")(_ => Expr(1))
+    val keptDef = cache.get1Ary[Int, Int]("keptDef").get
+
+    val result = cache.toValDefs.use(_ => keptDef(n))
+    val code = result.plainPrint
+    val names = List("keptHelper", "keptDef", "droppedHelper", "droppedDef", "droppedLazy")
+    val emitted = Expr(Data.list(names.filter(code.contains).map(Data(_))*))
+    Expr.quote(Data.map("result" -> Data(Expr.splice(result)), "emitted" -> Expr.splice(emitted)))
+  }
+
   def testValDefsCacheMLocal: Expr[Data] = {
     implicit val intType: Type[Int] = IntTypeEE
 

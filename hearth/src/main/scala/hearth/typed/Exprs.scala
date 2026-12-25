@@ -2975,7 +2975,7 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
       *
       * {{{
       * // the types that `placeholder[A]` of MyLib was called with in the summoned instance
-      * val placeholders = UntypedType.fromTyped[MyLib.type].unsortedMethodsNamed("placeholder")
+      * val placeholders = Type.of[MyLib.type].asUntyped.unsortedMethodsNamed("placeholder")
       * DestructuredExpr.findCalls(summoned, placeholders*).flatMap(_.applied).collect {
       *   case types: DestructuredExpr.MethodCall.AppliedTypes => types.typeArgs.head
       * }

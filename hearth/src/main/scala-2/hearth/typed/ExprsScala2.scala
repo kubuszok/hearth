@@ -2561,9 +2561,41 @@ trait ExprsScala2 extends Exprs { this: MacroCommonsScala2 =>
       // result. `closeScope` has no `Type[A]` bound (adding one would break binary compatibility), but `scoped.value`
       // already carries the caller's real type - so we re-tag with it.
       {
-        val (definitions, value) = LazyValHolders.rewrite(scoped.definitions.toList, scoped.value.tree)
+        val referenced = withoutUnreferencedDefinitions(scoped.definitions.toList, scoped.value.tree)
+        val (definitions, value) = LazyValHolders.rewrite(referenced, scoped.value.tree)
         c.Expr[A](q"..$definitions; $value")(Expr.typeOf(scoped.value))
       }
+
+    /** The definitions without the `def`s and `lazy val`s that neither `value` nor the other definitions it uses refer
+      * to (by their fresh names).
+      *
+      * Such a definition (e.g. a cached `def` of a type that the derivation ended up not needing) would only be
+      * reported in the user's code by `-Wunused`. A `val` or a `var` is evaluated whether it is used or not, and an
+      * implicit is used by the compiler without a reference, so they stay.
+      */
+    private def withoutUnreferencedDefinitions(definitions: List[ValOrDefDef], value: Tree): List[ValOrDefDef] = {
+      def isDroppable(definition: ValOrDefDef): Boolean = !definition.mods.hasFlag(Flag.IMPLICIT) && (definition match {
+        case _: DefDef => true
+        case _: ValDef => definition.mods.hasFlag(Flag.LAZY)
+      })
+      val droppable: Map[Name, ValOrDefDef] = definitions.collect {
+        case definition if isDroppable(definition) => (definition.name: Name) -> definition
+      }.toMap
+      if (droppable.isEmpty) definitions
+      else {
+        val referenced = scala.collection.mutable.Set.empty[Name]
+        var pending: List[Tree] = value :: definitions.filterNot(isDroppable)
+        while (pending.nonEmpty) {
+          val tree = pending.head
+          pending = pending.tail
+          tree.foreach {
+            case Ident(name) if droppable.contains(name) && referenced.add(name) => pending = droppable(name) :: pending
+            case _                                                               => ()
+          }
+        }
+        definitions.filter(definition => !isDroppable(definition) || referenced(definition.name))
+      }
+    }
 
     /** Moves the `lazy val`s of a block to holder objects, when there are more than `lazyValHolderThreshold` of them.
       *

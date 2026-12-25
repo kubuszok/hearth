@@ -1367,11 +1367,16 @@ of the type):
 ```scala
 // computed on every expansion, so keep it cheap
 lazy val ignored: Seq[UntypedMethod] =
-  UntypedType.fromTyped[MyTypeClass.type].unsortedMethodsNamed("derived") ++
-    UntypedType.fromTyped[MyAutoDerivation.type].implicitMethods
+  Type.of[MyTypeClass.type].asUntyped.unsortedMethodsNamed("derived") ++
+    Type.of[MyAutoDerivation.type].asUntyped.implicitMethods
 
 Expr.summonImplicitIgnoring[MyTypeClass[A]](ignored*)
 ```
+
+Name the object with `Type.of[X.type].asUntyped` rather than `UntypedType.fromTyped[X.type]`: `fromTyped` uses the
+implicit `Type[X.type]` found where it is called, which in a trait or class with implicit `Type` values of its own (e.g.
+the rules of a derivation) is not always the type of `X` - then the methods of another type are listed. `Type.of`
+always builds the type written in it.
 
 The compilers exclude the given implicits only as the candidate for the searched type itself, not in the searches for
 the implicit parameters of a candidate. With an auto-derivation `derived` imported by the user, excluding `derived` while
@@ -1525,7 +1530,7 @@ with `.using(config)`:
 // computed once per expansion
 lazy val summoningConfig: Expr.SummoningConfig =
   Expr.SummoningConfig.default
-    .withIgnored(UntypedType.fromTyped[MyAutoDerivation.type].implicitMethods*)
+    .withIgnored(Type.of[MyAutoDerivation.type].asUntyped.implicitMethods*)
     .withHidingIgnoredInNestedSearches(false)
 
 def summonField[F: Type]: Option[Expr[MyTypeClass[F]]] =
@@ -2400,6 +2405,12 @@ Expr.foldRightChunked(statements, Expr.quote(())) { (statement, rest) =>
 }
 ```
 
+`matchOnValues[K, A]` takes the key's `Type[K]` and `ExprCodec[K]` implicitly. The `ExprCodec` of the built-in keys
+(`String`, the primitives, ...) is found in `ExprCodec`'s companion, but in shared code `Type[K]` is an abstract type
+that the compiler cannot provide by itself, so the macro defines it as for any other type
+(`implicit val StringType: Type[String] = Type.of[String]`) and lets the compiler pass both - passing
+the evidence explicitly would require passing all of it (`Type.of[String]`, `Expr.StringExprCodec`, `Type[A]`).
+
 A list with one element per item is one call, `List[A](Expr.splice(VarArgs.from[A](items))*)` (see
 [`VarArgs`](#varargs)), which is flat for any number of items.
 
@@ -3093,6 +3104,14 @@ It would be handy to:
     ```
 
 !!! tip "`ValDefsCache` is essential when building recursive definitions or when you need to reference definitions before they're fully constructed. Use `ValDefsCache.mlocal` with `MIO` for effectful computations."
+
+**Definitions nothing refers to** (since 0.4.8): when a scope is closed (`toValDefs.use`, or any `ValDefs.use`), the
+`def`s and `lazy val`s that neither the resulting expression nor the definitions it uses refer to are left out - e.g. a
+cached `def` built for a type that the derivation ended up handling in another way. Emitted, they would be reported by
+`-Wunused` in the code of the macro's users (as local methods/values that are never used), without a way for them to
+silence it. `val`s and `var`s are emitted anyway (their right-hand sides are evaluated whether they are used or not),
+as are implicit definitions (the compiler uses them without a reference), so build those only when they are used (or
+make them `lazy val`s/`def`s).
 
 ### `LambdaBuilder`
 
@@ -4337,7 +4356,7 @@ the `position`. Calls nested in the receiver or the arguments of a found call ar
 
 ```scala
 // which types was `placeholder[A]` of MyLib called with in the summoned instance?
-val placeholders = UntypedType.fromTyped[MyLib.type].unsortedMethodsNamed("placeholder")
+val placeholders = Type.of[MyLib.type].asUntyped.unsortedMethodsNamed("placeholder")
 val types: List[??] = DestructuredExpr.findCalls(summoned, placeholders*).flatMap(_.applied).collect {
   case types: DestructuredExpr.MethodCall.AppliedTypes => types.typeArgs.head
 }

@@ -941,6 +941,15 @@ final class ExprsEdgeCasesSpec extends MacroSuite {
         )
       }
 
+      test("defs and lazy vals that nothing refers to are not emitted") {
+        import ExprsEdgeCasesFixtures.testUnreferencedCachedDefinitions
+
+        testUnreferencedCachedDefinitions(20) <==> Data.map(
+          "result" -> Data(42),
+          "emitted" -> Data.list(Data("keptHelper"), Data("keptDef"))
+        )
+      }
+
       test("ValDefsCache.mlocal supports forwardDeclare, buildCachedWith and get, and refuses building a key twice") {
         testValDefsCacheMLocal <==> Data.map(
           "visible after forwardDeclare" -> Data(true),
