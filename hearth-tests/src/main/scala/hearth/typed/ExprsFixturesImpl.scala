@@ -289,7 +289,15 @@ trait ExprsFixturesImpl { this: MacroCommons =>
       case Some(children) =>
         val entries = children.map { case (name, child) =>
           import child.Underlying as Child
-          name -> Expr.singletonOf[Child].fold(Data("none"))(singleton => Data(singleton.tpe =:= Type[Child]))
+          name -> Expr.singletonOf[Child].fold(Data("none")) { singleton =>
+            Data.map(
+              "type" -> Data(singleton.tpe.plainPrint),
+              "childType" -> Data(Type[Child].plainPrint),
+              "=:=" -> Data(singleton.tpe =:= Type[Child]),
+              "<:<" -> Data(singleton.tpe <:< Type[Child]),
+              ">:>" -> Data(Type[Child] <:< singleton.tpe)
+            )
+          }
         }
         Expr(Data(entries.toMap))
       case None =>

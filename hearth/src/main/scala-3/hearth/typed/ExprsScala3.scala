@@ -498,7 +498,10 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
         val ref = repr.dealias match {
           case TermRef(prefix: TermRef, _) if isStablePath(prefix) => Ref.term(TermRef(prefix, termSym.name))
           case TypeRef(prefix: TermRef, _) if isStablePath(prefix) => Ref.term(TermRef(prefix, termSym.name))
-          case _                                                   => Ref(termSym)
+          // `Ref` of a Java static field roots its path at a package without a prefix, so its type would print as
+          // `concurrent.TimeUnit.SECONDS.type`; the type asked about already is a valid path to the field.
+          case static: TermRef if termSym.flags.is(Flags.JavaDefined | Flags.JavaStatic) => Ref.term(static)
+          case _                                                                         => Ref(termSym)
         }
         Some(ref.asExprOf[A])
       }
