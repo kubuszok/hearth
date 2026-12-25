@@ -142,11 +142,6 @@ final class MacroAdaptersSpec extends MacroSuite {
 
   group("@MacroAdapters with whitebox macros (transparent inline def on Scala 3)") {
 
-    test("makes a single entry point whitebox with forward(..., whitebox = true)") {
-      val result: Data = MacroAdaptersFixtures.whiteboxEntryPoint
-      result <==> Data("no parameters")
-    }
-
     test("makes every entry point whitebox with @MacroAdapters(whitebox = true)") {
       val result: Data = MacroAdaptersWhiteboxFixtures.whiteboxResult[Short, Option[Byte], AdapterSubject]
       result <==> Data.list(
@@ -156,7 +151,7 @@ final class MacroAdaptersSpec extends MacroSuite {
       )
     }
 
-    test("lets forward(..., whitebox = false) keep an entry point of a whitebox holder blackbox") {
+    test("keeps the entry points of a blackbox holder mixed into a whitebox one blackbox") {
       val errors = compileErrors("val result: hearth.data.Data = hearth.MacroAdaptersWhiteboxFixtures.blackboxResult")
       assert(errors.contains("hearth.data.Data"), errors)
     }

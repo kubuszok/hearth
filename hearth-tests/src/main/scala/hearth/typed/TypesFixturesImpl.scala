@@ -1124,7 +1124,10 @@ trait TypesFixturesImpl { this: MacroCommons =>
   def testJvmEnum[A: Type]: Expr[Data] = Expr(
     Data.map(
       "Type.isJavaEnum" -> Data(Type.isJavaEnum[A]),
-      "Type.isJvmEnum" -> Data(Type.isJvmEnum[A])
+      "JVM enum class" -> Data(
+        Type[A].isJavaEnum || (Type[A].isSealed && !Type[A].isVal && !Type[A].isObject &&
+          Type[A] <:< Type.of[java.lang.Enum[?]])
+      )
     )
   )
 

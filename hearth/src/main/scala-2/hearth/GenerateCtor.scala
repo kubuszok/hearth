@@ -15,7 +15,7 @@ import scala.reflect.macros.whitebox
   * }}}
   *
   * gets the bodies of `apply` and `unapply` and a companion with `of` and `fromUntyped` - exactly the code that can be
-  * written by hand with `Type.Ctor.applyArguments`, `Type.Ctor.unapplyArguments` and `Type.Ctor.Of`, which stays fully
+  * written by hand with `Type.Ctor.applyTypeArgs`, `Type.Ctor.unapplyTypeArgs` and `Type.Ctor.Of`, which stays fully
   * supported: the annotation only saves the boilerplate.
   *
   * On Scala 2 it is a macro annotation, so the module that declares annotated constructors (not the modules that use
@@ -121,7 +121,7 @@ final private[hearth] class GenerateCtorMacros(val c: whitebox.Context) {
       dd.tparams,
       dd.vparamss,
       dd.tpt,
-      q"Type.Ctor.applyArguments[${result.duplicate}](this)(..$arguments)"
+      q"Type.Ctor.applyTypeArgs[${result.duplicate}](this)(..$arguments)"
     )
   }
 
@@ -167,7 +167,7 @@ final private[hearth] class GenerateCtorMacros(val c: whitebox.Context) {
       dd.tparams,
       dd.vparamss,
       dd.tpt,
-      q"Type.Ctor.unapplyArguments(this, ${Ident(param.name)}).map(($args: _root_.scala.List[UntypedType]) => $tuple)"
+      q"Type.Ctor.unapplyTypeArgs(this, ${Ident(param.name)}).map(($args: _root_.scala.List[UntypedType]) => $tuple)"
     )
   }
 

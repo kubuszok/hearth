@@ -95,7 +95,7 @@ trait MacroAdaptersFixturesImpl { this: MacroCommons =>
     val description = Expr(
       values.toIterableOption.fold("passed as a sequence")(written => s"${written.size} written out")
     )
-    val all = values.toSeqExpr
+    val all = values.asSeqExpr
     Expr.quote(Expr.splice(label) + ": " + Expr.splice(all).sum.toString + " (" + Expr.splice(description) + ")")
   }
 

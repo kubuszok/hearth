@@ -416,6 +416,7 @@ trait UntypedMethodsScala2 extends UntypedMethods { this: MacroCommonsScala2 =>
     override def isLazy: Boolean = symbol.isLazy || accessedOf(symbol).exists(_.isLazy)
     override def isDef: Boolean = !isVal && (!isVar || name.endsWith("_=")) // var's setter should both var AND def
     override def isImplicit: Boolean = symbol.isImplicit
+    override private[hearth] def isReceiverWrapper: Boolean = UntypedMethod.isReceiverWrapper(symbol)
     override def isSynthetic: Boolean = symbol.isSynthetic || UntypedMethod.methodsConsideredSynthetic(symbol)
 
     override def isFinal: Boolean = symbol.isFinal
@@ -578,6 +579,12 @@ trait UntypedMethodsScala2 extends UntypedMethods { this: MacroCommonsScala2 =>
   }
 
   object UntypedMethod extends UntypedMethodModule {
+
+    /** [[UntypedMethodMethods.isReceiverWrapper]] of a method symbol - also for `Expr.macroReceiver`, which reads the
+      * wrapper from the macro's prefix tree rather than from a parsed [[UntypedMethod]].
+      */
+    private[hearth] def isReceiverWrapper(symbol: Symbol): Boolean =
+      symbol != null && symbol != NoSymbol && (symbol.isImplicit || (symbol.isConstructor && symbol.owner.isImplicit))
 
     /** Parameters of a def declared without a result type and not typed yet, created from its definition in an
       * enclosing class, so that listing the def does not complete its signature (typing its body). `None` when the def

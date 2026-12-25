@@ -1001,7 +1001,7 @@ final class DestructuredExprsSpec extends MacroSuite {
     }
 
     group("MethodCall.receiver") {
-      import DestructuredExprsFixtures.testReceiverChain
+      import DestructuredExprsFixtures.{testReceiver, testReceiverChain}
       import examples.parsed_exprs.dsl.*
 
       test("sees through implicit-class wrappers") {
@@ -1012,6 +1012,24 @@ final class DestructuredExprsSpec extends MacroSuite {
         )
         testReceiverChain((h: examples.parsed_exprs.AnimalHolder) => h.animal.when[examples.parsed_exprs.Dog].name) <==>
           Data.list(Data("animal"), Data("when"), Data("name"))
+      }
+
+      test("sees through an implicit class created explicitly with new, but not through other constructors") {
+        testReceiverChain((c: examples.parsed_exprs.Container) => new EachOps(c.items).each.length) <==> Data.list(
+          Data("items"),
+          Data("each"),
+          Data("length")
+        )
+        testReceiver((o: Option[String]) => new examples.parsed_exprs.inherited_dsl_syntax.EachOps(o).eachOne) <==>
+          Data.map(
+            "method" -> Data("eachOne"),
+            "receiver" -> Data.map(
+              "node" -> Data("MethodCall"),
+              "plainPrint" -> Data(
+                "new hearth.examples.parsed_exprs.inherited_dsl_syntax.EachOps[scala.Option, java.lang.String](o)"
+              )
+            )
+          )
       }
 
       test("sees through implicit conversions that the imported object inherits from a trait") {

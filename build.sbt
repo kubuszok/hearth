@@ -400,9 +400,9 @@ val mimaSettings = Seq(
     // `DestructuredExpr.findReferences` - added to the NESTED trait `Exprs#ExprModule`, `private[hearth]` and
     // implemented ONLY by Hearth's own `Expr` object (in ExprsScala2/ExprsScala3), same reasoning as `annotated` above.
     exclude[ReversedMissingMethodProblem]("hearth.typed.Exprs#ExprModule.destructuredReferences"),
-    // `toSeqExpr` added to the NESTED trait `Exprs#VarArgsModule`, implemented ONLY by Hearth's own `VarArgs` object
+    // `asSeqExpr` added to the NESTED trait `Exprs#VarArgsModule`, implemented ONLY by Hearth's own `VarArgs` object
     // (in ExprsScala2/ExprsScala3), same reasoning as `annotated` above.
-    exclude[ReversedMissingMethodProblem]("hearth.typed.Exprs#VarArgsModule.toSeqExpr"),
+    exclude[ReversedMissingMethodProblem]("hearth.typed.Exprs#VarArgsModule.asSeqExpr"),
     // `enclosingMethodParameters` added to the NESTED trait `Environments#EnvironmentModule`. That trait is part of the
     // MacroCommons cake and is implemented ONLY by Hearth's own `Environment` object (in EnvironmentsScala2/
     // EnvironmentsScala3), same reasoning as `annotated` above.
@@ -559,7 +559,11 @@ val mimaSettings = Seq(
     // implemented ONLY by Hearth's own `UntypedMethod` object (in UntypedMethodsScala2/UntypedMethodsScala3), same
     // reasoning as `annotated` above.
     exclude[ReversedMissingMethodProblem]("hearth.untyped.UntypedMethods#UntypedMethodModule.implicitMethods"),
-    exclude[ReversedMissingMethodProblem]("hearth.untyped.UntypedMethods#UntypedMethodModule.unsortedMethodsNamed")
+    exclude[ReversedMissingMethodProblem]("hearth.untyped.UntypedMethods#UntypedMethodModule.unsortedMethodsNamed"),
+    // `NamedLookup` no longer holds the whole untyped method listing. It is a `private` class of the NESTED object
+    // `Methods#Method`, created and read only there, so no code outside of Hearth can call the removed members.
+    exclude[DirectMissingMethodProblem]("hearth.typed.Methods#Method#NamedLookup.this"),
+    exclude[DirectMissingMethodProblem]("hearth.typed.Methods#Method#NamedLookup.untyped")
   )
 )
 

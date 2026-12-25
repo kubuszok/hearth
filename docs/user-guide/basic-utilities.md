@@ -521,10 +521,12 @@ class JsonMacros(val c: blackbox.Context) extends MacroCommonsScala2 with JsonMa
 }
 ```
 
-`Expr.macroReceiver[A]` returns the argument of the implicit class (or of an implicit conversion), the expression as
-the user wrote it (it is not evaluated, so splice it once), and reports an error if the macro was called on something
-else (e.g. a stored `val ops = new JsonOps(x)`). The implicit class has to take exactly one parameter (and no
-implicit ones), the extension one parameter (and no `using` clauses). A receiver the macro does not need (e.g.
+`Expr.macroReceiver[A]` returns the argument of the implicit class (or of an implicit conversion, also when the
+implicit class is created explicitly: `new JsonOps(x).toJson`), the expression as the user wrote it (it is not
+evaluated, so splice it once), and reports an error if the macro was called on something else (e.g. a stored
+`val ops = new JsonOps(x)`). It sees through the same wrappers as `DestructuredExpr.MethodCall.receiver`. The
+implicit class has to take exactly one parameter (and no implicit ones), the extension one parameter (and no `using`
+clauses). A receiver the macro does not need (e.g.
 `implicit class ShowDerived(companion: Show.type)` adding `Show.derived[A]`) is left out with an explicit call:
 `MacroAdapters.forward[ShowMacros]("deriveShow[A]")`.
 
@@ -600,12 +602,10 @@ other than the entry point's own type parameters and parameters. Each of them is
 parameters) and entry points that inspect the macro application itself (`c.macroApplication`) cannot be generated
 either.
 
-Whitebox macros: on Scala 2 the generated implementations are blackbox unless you ask for whitebox ones - for every
-entry point of the holder with `@MacroAdapters(whitebox = true)`, or for a single one with
-`MacroAdapters.forward[Bundle]("method", whitebox = true)` (which also overrides the holder's setting, e.g.
-`whitebox = false` in a whitebox holder). A bundle that takes a `whitebox.Context` needs it. On Scala 3 the flag has no
-effect, because there a macro is whitebox when its entry point is a `transparent inline def`, so the same markers
-compile on both:
+Whitebox macros: on Scala 2 the generated implementations are blackbox unless the holder is annotated with
+`@MacroAdapters(whitebox = true)`, which makes all of its entry points whitebox. A bundle that takes a
+`whitebox.Context` needs it. On Scala 3 the flag has no effect, because there a macro is whitebox when its entry point
+is a `transparent inline def`, so the same markers compile on both:
 
 ```scala
 // Scala 2
@@ -617,6 +617,22 @@ object Evidences {
 @MacroAdapters(whitebox = true)
 object Evidences {
   transparent inline given derived[A]: IsElementOf[A] = MacroAdapters.forward[EvidenceMacros]("deriveIsElementOf")
+}
+```
+
+Whether an implementation is whitebox is decided only by the annotation, not per entry point: if an object needs
+both kinds, put the blackbox entry points in another annotated holder, e.g. a trait the object extends, or write some
+of the adapters by hand:
+
+```scala
+// Scala 2
+@MacroAdapters
+trait EvidencesBlackbox {
+  def describe[A]: String = MacroAdapters.forward[DescribeMacros]("describe")
+}
+@MacroAdapters(whitebox = true)
+object Evidences extends EvidencesBlackbox {
+  implicit def derived[A]: IsElementOf[A] = MacroAdapters.forward[EvidenceMacros]("deriveIsElementOf")
 }
 ```
 
@@ -843,8 +859,16 @@ Return `Some(expr)` to override the printing for that type, or `None` to use the
 | `Type.isCaseVal[MyClass]`            | `Type[MyClass].isCaseVal`            | `true` for parameterless `enum` `case`s                                 |
 | `Type.isJavaEnum[MyClass]`           | `Type[MyClass].isJavaEnum`           | `true` for Java enum                                                    |
 | `Type.isJavaEnumValue[MyClass]`      | `Type[MyClass].isJavaEnumValue`      | `true` for Java enum value                                              |
-| `Type.isJvmEnum[MyClass]`            | `Type[MyClass].isJvmEnum`            | Java enum or Scala 3 `enum ... extends java.lang.Enum` (since 0.4.8)    |
 | `Type.isEnumeration[MyClass]`        | `Type[MyClass].isEnumeration`        | `true` for `scala.Enumeration` values (not Scala 3/Java `enum`s)        |
+
+`isJavaEnum` is `false` for a Scala 3 `enum Color extends java.lang.Enum[Color]`: it is a Scala `enum`, decomposed and
+constructed like one. If you need every type that compiles to a JVM enum class (with `values()`, `valueOf(String)`,
+`name()` and `ordinal()`, usable with `EnumSet`/`EnumMap`), combine the predicates:
+
+```scala
+val isJvmEnumClass = Type[A].isJavaEnum ||
+  (Type[A].isSealed && !Type[A].isVal && !Type[A].isObject && Type[A] <:< Type.of[java.lang.Enum[?]])
+```
 
 **`Type` relationships**:
 
@@ -1906,11 +1930,11 @@ args.toIterableOption match {
 }
 ```
 
-`toSeqExpr` (since 0.4.8) gives all the arguments as one `Expr[Seq[A]]` in both cases, e.g. to pass them on to a
+`asSeqExpr` (since 0.4.8) gives all the arguments as one `Expr[Seq[A]]` in both cases, e.g. to pass them on to a
 runtime method that takes a `Seq`:
 
 ```scala
-Expr.quote { registry.registerAll(Expr.splice(args.toSeqExpr)) }
+Expr.quote { registry.registerAll(Expr.splice(args.asSeqExpr)) }
 ```
 
 If you want to pass variadic arguments into AST, you can use `VarArgs.apply` or `VarArgs.from`, combined with `Expr.splice`:
@@ -3868,7 +3892,8 @@ Since 0.4.8, on both Scala versions:
 - `Method.inheritedAnnotations` and `Parameter.inheritedAnnotations` give the annotations of the members they override,
   nearest first: the methods a method overrides (or implements), the parameter at the same position of those methods,
   and for a constructor parameter the members its field overrides. They are not included in `annotations`, so that a
-  library decides whether they apply:
+  library decides whether they apply. `inheritedAnnotationsOfType[Ann]` filters them by type, like `annotationsOfType`
+  does with `annotations`:
 
 ```scala
 trait Animal { @description("The name") def name: String }
@@ -3876,6 +3901,7 @@ final case class Dog(name: String) extends Animal
 // for Dog's primary constructor parameter `name`:
 param.annotations          // Nil
 param.inheritedAnnotations // List(@description("The name"))
+param.inheritedAnnotationsOfType[description] // List(@description("The name")): List[Expr[description]]
 ```
 
 `Annotations.parse(annotation)` (since 0.4.7) turns an annotation into its exact type and the arguments of **every**
@@ -4026,7 +4052,8 @@ The same DSL is often written with an `implicit class` (Scala 2 and 3) and with 
 those desugar differently: `x.each` is `EachOps(x).each` for an implicit class. `MethodCall.receiver` normalizes
 both - it returns `x` in either case - so the DSL can be read with one piece of code. The same holds for a plain
 implicit conversion (`implicit def toEachOps[A](a: A): EachOps[A]`), also when the object it is imported from inherits
-it from a trait (`object syntax extends EachSyntax`, since 0.4.8):
+it from a trait (`object syntax extends EachSyntax`, since 0.4.8), and for an implicit class created explicitly
+(`new EachOps(x).each`, since 0.4.8; constructors of other classes are not seen through):
 
 ```scala
 def path(node: DestructuredExpr): List[String] = node match {

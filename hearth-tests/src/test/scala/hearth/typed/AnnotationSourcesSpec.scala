@@ -7,7 +7,7 @@ import hearth.examples.annotationsources.*
 /** Macro implementation is in [[AnnotationsFixturesImpl]] */
 final class AnnotationSourcesSpec extends MacroSuite {
 
-  import AnnotationsFixtures.testAnnotationSources
+  import AnnotationsFixtures.{testAnnotationSources, testInheritedAnnotationsOfType}
 
   private def names(values: String*): Data = Data.list(values.map(Data(_))*)
   private def annotated(annotations: Data, inherited: Data = names()): Data =
@@ -66,6 +66,35 @@ final class AnnotationSourcesSpec extends MacroSuite {
             "annotations" -> names(),
             "inheritedAnnotations" -> names(),
             "parameters" -> Data.map("loud" -> annotated(names(), names("Third")))
+          )
+        )
+      )
+    }
+    test("inheritedAnnotationsOfType keeps only the inherited annotations that are subtypes of the given type") {
+      testInheritedAnnotationsOfType[Dog, First] <==> Data.map(
+        "constructor" -> Data.map("name" -> names("First")),
+        "methods" -> Data.map(
+          "name" -> Data.map("inheritedAnnotationsOfType" -> names("First"), "parameters" -> Data.map()),
+          "describe" -> Data.map("inheritedAnnotationsOfType" -> names(), "parameters" -> Data.map("loud" -> names()))
+        )
+      )
+      testInheritedAnnotationsOfType[Dog, Third] <==> Data.map(
+        "constructor" -> Data.map("name" -> names()),
+        "methods" -> Data.map(
+          "name" -> Data.map("inheritedAnnotationsOfType" -> names(), "parameters" -> Data.map()),
+          "describe" -> Data.map(
+            "inheritedAnnotationsOfType" -> names(),
+            "parameters" -> Data.map("loud" -> names("Third"))
+          )
+        )
+      )
+      testInheritedAnnotationsOfType[Dog, scala.annotation.StaticAnnotation] <==> Data.map(
+        "constructor" -> Data.map("name" -> names("First", "Second")),
+        "methods" -> Data.map(
+          "name" -> Data.map("inheritedAnnotationsOfType" -> names("First", "Second"), "parameters" -> Data.map()),
+          "describe" -> Data.map(
+            "inheritedAnnotationsOfType" -> names(),
+            "parameters" -> Data.map("loud" -> names("Third"))
           )
         )
       )

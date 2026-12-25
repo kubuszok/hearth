@@ -125,6 +125,13 @@ trait Methods { this: MacroCommons =>
       */
     def hasAnnotationOfType[Ann: Type]: Boolean = annotations.exists(_.Underlying <:< Type[Ann])
 
+    /** [[inheritedAnnotations]] whose type is a subtype of `Ann`, with each expression typed as `Expr[Ann]`, nearest
+      * first - the [[annotationsOfType]] of the parameters this one overrides.
+      *
+      * @since 0.4.8
+      */
+    def inheritedAnnotationsOfType[Ann: Type]: List[Expr[Ann]] = Annotations.filterOfType[Ann](inheritedAnnotations)
+
     lazy val isByName: Boolean = asUntyped.isByName
 
     /** Whether the parameter is a vararg/repeated parameter (`xs: A*`).
@@ -331,6 +338,14 @@ trait Methods { this: MacroCommons =>
       * @since 0.4.0
       */
     final def hasAnnotationOfType[Ann: Type]: Boolean = annotations.exists(_.Underlying <:< Type[Ann])
+
+    /** [[inheritedAnnotations]] whose type is a subtype of `Ann`, with each expression typed as `Expr[Ann]`, nearest
+      * first - the [[annotationsOfType]] of the methods this one overrides (or implements).
+      *
+      * @since 0.4.8
+      */
+    final def inheritedAnnotationsOfType[Ann: Type]: List[Expr[Ann]] =
+      Annotations.filterOfType[Ann](inheritedAnnotations)
 
     final lazy val isConstructor: Boolean = asUntyped.isConstructor
 
@@ -737,14 +752,28 @@ trait Methods { this: MacroCommons =>
       * resolution). Prefer this over [[methodsOf]]/[[unsortedMethodsOf]] + `filter`/`find` when looking methods up by
       * name (e.g. resolving one getter per field): a type with ~25 methods then converts ~1 instead of all.
       *
-      * The untyped method list and each name's converted methods are memoized per type within the expansion.
+      * Unless all the methods of `A` were already listed in this expansion, only the members named `name` are looked up
+      * (see [[UntypedMethod.unsortedMethodsNamed]]). Each name's converted methods are memoized per type within the
+      * expansion.
       *
       * @since 0.4.1
       */
-    def unsortedMethodsNamed[A: Type](name: String): List[Method] = {
-      val lookup = namedLookupCache.getOrPut(Type[A])(new NamedLookup(untypedMethodsOf[A]))
-      lookup.byName.getOrElseUpdate(name, lookup.untyped.iterator.filter(_.name == name).map(_.asTyped[A]).toList)
-    }
+    def unsortedMethodsNamed[A: Type](name: String): List[Method] =
+      namedLookupCache
+        .getOrPut(Type[A])(new NamedLookup)
+        .byName
+        .getOrElseUpdate(
+          name,
+          unsortedMethodsOfCache.get(Type[A]) match {
+            case Some(methods) => methods.filter(_.name == name)
+            case None          =>
+              val untyped = untypedMethodsOfCache.get(Type[A]) match {
+                case Some(methods) => methods.filter(_.name == name)
+                case None          => UntypedType.fromTyped[A].unsortedMethodsNamed(name)
+              }
+              untyped.map(_.asTyped[A])
+          }
+        )
 
     /** Sorts methods into the same STABLE order as [[methodsOf]] (constructor arguments by ctor position, then declared
       * methods by source position, then inherited/synthetic by natural-language name order).
@@ -772,7 +801,7 @@ trait Methods { this: MacroCommons =>
     private def untypedMethodsOf[A: Type]: List[UntypedMethod] =
       untypedMethodsOfCache.getOrPut(Type[A])(UntypedType.fromTyped[A].unsortedMethods)
 
-    final private class NamedLookup(val untyped: List[UntypedMethod]) {
+    final private class NamedLookup {
       val byName = scala.collection.mutable.Map.empty[String, List[Method]]
     }
     private type NamedLookupFor[A] = NamedLookup

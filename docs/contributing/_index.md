@@ -40,8 +40,8 @@ It documents the code generation architecture, naming conventions, build wiring,
 
 ### User-defined type constructors: design and edge cases
 
-How users define type constructors of kinds Hearth does not ship (`Type.Ctor`, `Type.Ctor.applyArguments`,
-`unapplyArguments`, `Type.Ctor.Of`), why they are not generated from annotated signatures, and the edge-case matrix
+How users define type constructors of kinds Hearth does not ship (`Type.Ctor`, `Type.Ctor.applyTypeArgs`,
+`unapplyTypeArgs`, `Type.Ctor.Of`), why they are not generated from annotated signatures, and the edge-case matrix
 (kinds, forms of constructors, use sites, several constructors in scope, platforms, mistakes with their messages) that
 the tests follow.
 

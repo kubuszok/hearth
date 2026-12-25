@@ -2149,7 +2149,7 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
     override def toIterable[A](args: VarArgs[A]): Iterable[Expr[A]] = toIterableOption(args).getOrElse(Nil)
     override def toIterableOption[A](args: VarArgs[A]): Option[Iterable[Expr[A]]] = scala.quoted.Varargs.unapply(args)
     override def from[A: Type](iterable: Iterable[Expr[A]]): Expr[Seq[A]] = scala.quoted.Varargs(iterable.toSeq)
-    override def toSeqExpr[A: Type](args: VarArgs[A]): Expr[Seq[A]] = args
+    override def asSeqExpr[A: Type](args: VarArgs[A]): Expr[Seq[A]] = args
   }
 
   import Expr.platformSpecific.*

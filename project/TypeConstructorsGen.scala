@@ -103,9 +103,9 @@ object TypeConstructorsGen {
         |      * // A type constructor of kind (* -> *, *) -> *
         |      * trait CtorK2[HKT[_[_], _]] extends Type.Ctor {
         |      *   final def apply[F[_], A](implicit F: Type.Ctor1[F], A: Type[A]): Type[HKT[F, A]] =
-        |      *     Type.Ctor.applyArguments[HKT[F, A]](this)(F.asUntyped, UntypedType.fromTyped[A])
+        |      *     Type.Ctor.applyTypeArgs[HKT[F, A]](this)(F.asUntyped, UntypedType.fromTyped[A])
         |      *   final def unapply[X](X: Type[X]): Option[(Type.Ctor1[AnyK1], ??)] =
-        |      *     Type.Ctor.unapplyArguments(this, X).map { args =>
+        |      *     Type.Ctor.unapplyTypeArgs(this, X).map { args =>
         |      *       (Type.Ctor1.fromUntyped[AnyK1](args(0)), UntypedType.toTyped[Any](args(1)).as_??)
         |      *     }
         |      * }
@@ -132,26 +132,26 @@ object TypeConstructorsGen {
         |        *
         |        * @since 0.4.8
         |        */
-        |      def applyArguments[R](ctor: Ctor)(args: UntypedType*): Type[R] = {
+        |      def applyTypeArgs[R](ctor: Ctor)(args: UntypedType*): Type[R] = {
         |        val hkt = ctor.asUntyped
         |        val expected = CrossQuotes.typeConstructorParamArities(hkt)
         |        def name = UntypedType.plainPrint(hkt)
         |        if (expected.size != args.size)
         |          hearthRequirementFailed(
-        |            "Type.Ctor.applyArguments: " + name + " takes " + expected.size + " type argument(s), but " +
+        |            "Type.Ctor.applyTypeArgs: " + name + " takes " + expected.size + " type argument(s), but " +
         |              args.size + " were given"
         |          )
         |        args.toList.zip(expected).zipWithIndex.foreach { case ((arg, arity), index) =>
         |          val actual = CrossQuotes.typeArgumentArity(arg)
         |          if (actual != arity)
         |            hearthRequirementFailed(
-        |              "Type.Ctor.applyArguments: the type argument " + (index + 1) + " of " + name + " (" +
+        |              "Type.Ctor.applyTypeArgs: the type argument " + (index + 1) + " of " + name + " (" +
         |                UntypedType.plainPrint(arg) + ") should take " + arity + " type parameter(s), but it takes " + actual
         |            )
         |        }
         |        CrossQuotes.typeConstructorBoundsViolation(hkt, args.toList).foreach { case (index, lower, upper) =>
         |          hearthRequirementFailed(
-        |            "Type.Ctor.applyArguments: the type argument " + (index + 1) + " of " + name + " (" +
+        |            "Type.Ctor.applyTypeArgs: the type argument " + (index + 1) + " of " + name + " (" +
         |              UntypedType.plainPrint(args(index)) + ") is not within its bounds: >: " +
         |              UntypedType.plainPrint(lower.asInstanceOf[UntypedType]) + " <: " +
         |              UntypedType.plainPrint(upper.asInstanceOf[UntypedType])
@@ -166,7 +166,7 @@ object TypeConstructorsGen {
         |        *
         |        * @since 0.4.8
         |        */
-        |      def unapplyArguments[A](ctor: Ctor, tpe: Type[A]): Option[List[UntypedType]] = {
+        |      def unapplyTypeArgs[A](ctor: Ctor, tpe: Type[A]): Option[List[UntypedType]] = {
         |        implicit val A: Type[A] = tpe
         |        CrossQuotes
         |          .ctorEngineOf(ctor.asUntyped)
@@ -575,9 +575,9 @@ object TypeConstructorsGen {
         |      * // A type constructor of kind (* -> *, *) -> *
         |      * trait CtorK2[HKT[_[_], _]] extends Type.Ctor {
         |      *   final def apply[F[_], A](implicit F: Type.Ctor1[F], A: Type[A]): Type[HKT[F, A]] =
-        |      *     Type.Ctor.applyArguments[HKT[F, A]](this)(F.asUntyped, UntypedType.fromTyped[A])
+        |      *     Type.Ctor.applyTypeArgs[HKT[F, A]](this)(F.asUntyped, UntypedType.fromTyped[A])
         |      *   final def unapply[X](X: Type[X]): Option[(Type.Ctor1[AnyK1], ??)] =
-        |      *     Type.Ctor.unapplyArguments(this, X).map { args =>
+        |      *     Type.Ctor.unapplyTypeArgs(this, X).map { args =>
         |      *       (Type.Ctor1.fromUntyped[AnyK1](args(0)), UntypedType.toTyped[Any](args(1)).as_??)
         |      *     }
         |      * }
@@ -604,26 +604,26 @@ object TypeConstructorsGen {
         |        *
         |        * @since 0.4.8
         |        */
-        |      def applyArguments[R](ctor: Ctor)(args: UntypedType*): Type[R] = {
+        |      def applyTypeArgs[R](ctor: Ctor)(args: UntypedType*): Type[R] = {
         |        val hkt = ctor.asUntyped
         |        val expected = CrossQuotes.typeConstructorParamArities(hkt)
         |        def name = UntypedType.plainPrint(hkt)
         |        if (expected.size != args.size)
         |          hearthRequirementFailed(
-        |            "Type.Ctor.applyArguments: " + name + " takes " + expected.size + " type argument(s), but " +
+        |            "Type.Ctor.applyTypeArgs: " + name + " takes " + expected.size + " type argument(s), but " +
         |              args.size + " were given"
         |          )
         |        args.toList.zip(expected).zipWithIndex.foreach { case ((arg, arity), index) =>
         |          val actual = CrossQuotes.typeArgumentArity(arg)
         |          if (actual != arity)
         |            hearthRequirementFailed(
-        |              "Type.Ctor.applyArguments: the type argument " + (index + 1) + " of " + name + " (" +
+        |              "Type.Ctor.applyTypeArgs: the type argument " + (index + 1) + " of " + name + " (" +
         |                UntypedType.plainPrint(arg) + ") should take " + arity + " type parameter(s), but it takes " + actual
         |            )
         |        }
         |        CrossQuotes.typeConstructorBoundsViolation(hkt, args.toList).foreach { case (index, lower, upper) =>
         |          hearthRequirementFailed(
-        |            "Type.Ctor.applyArguments: the type argument " + (index + 1) + " of " + name + " (" +
+        |            "Type.Ctor.applyTypeArgs: the type argument " + (index + 1) + " of " + name + " (" +
         |              UntypedType.plainPrint(args(index)) + ") is not within its bounds: >: " +
         |              UntypedType.plainPrint(lower.asInstanceOf[UntypedType]) + " <: " +
         |              UntypedType.plainPrint(upper.asInstanceOf[UntypedType])
@@ -638,7 +638,7 @@ object TypeConstructorsGen {
         |        *
         |        * @since 0.4.8
         |        */
-        |      def unapplyArguments[A](ctor: Ctor, tpe: Type[A]): Option[List[UntypedType]] = {
+        |      def unapplyTypeArgs[A](ctor: Ctor, tpe: Type[A]): Option[List[UntypedType]] = {
         |        implicit val A: Type[A] = tpe
         |        CrossQuotes
         |          .ctorEngineOf(ctor.asUntyped)

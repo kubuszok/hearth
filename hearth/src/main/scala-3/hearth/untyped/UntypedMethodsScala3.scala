@@ -518,6 +518,8 @@ trait UntypedMethodsScala3 extends UntypedMethods { this: MacroCommonsScala3 =>
     override def isLazy: Boolean = symbol.flags.is(Flags.Lazy)
     override def isDef: Boolean = symbol.isDefDef
     override def isImplicit: Boolean = symbol.flags.is(Flags.Implicit) || symbol.flags.is(Flags.Given)
+    override private[hearth] def isReceiverWrapper: Boolean =
+      isImplicit || (symbol.isClassConstructor && symbol.owner.flags.is(Flags.Implicit))
     override def isSynthetic: Boolean =
       symbol.flags.is(Flags.Synthetic) || UntypedMethod.methodsConsideredSynthetic(symbol)
 

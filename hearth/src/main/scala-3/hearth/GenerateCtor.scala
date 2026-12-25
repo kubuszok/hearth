@@ -13,7 +13,7 @@ import scala.annotation.{implicitNotFound, StaticAnnotation}
   * }}}
   *
   * gets the bodies of `apply` and `unapply` and a companion with `of` and `fromUntyped` - exactly the code that can be
-  * written by hand with `Type.Ctor.applyArguments`, `Type.Ctor.unapplyArguments` and `Type.Ctor.Of`, which stays fully
+  * written by hand with `Type.Ctor.applyTypeArgs`, `Type.Ctor.unapplyTypeArgs` and `Type.Ctor.Of`, which stays fully
   * supported: the annotation only saves the boilerplate.
   *
   * On Scala 3 the annotation is handled by the `hearth-cross-quotes` compiler plugin (in both its typed and untyped

@@ -109,7 +109,7 @@ final class UserCtorCompileErrorsSpec extends MacroSuite {
           """
           trait CtorK2[HKT[_[_], _]] extends Type.Ctor {
             final def apply[F[_], A](implicit F: Type.Ctor1[F], A: Type[A]): Type[HKT[F, A]] =
-              Type.Ctor.applyArguments[HKT[F, A]](this)(F.asUntyped, UntypedType.fromTyped[A])
+              Type.Ctor.applyTypeArgs[HKT[F, A]](this)(F.asUntyped, UntypedType.fromTyped[A])
           }
           object CtorK2 {
             def of[HKT[_[_], _]](implicit HKT: Type.Ctor.Of[CtorK2[HKT]]): CtorK2[HKT] = new CtorK2[HKT] {

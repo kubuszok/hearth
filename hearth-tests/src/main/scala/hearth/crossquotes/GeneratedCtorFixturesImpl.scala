@@ -173,10 +173,10 @@ trait GeneratedCtorFixturesImpl { this: MacroCommons =>
           implicit val F: Type.Ctor1[AnyK1] = f
           printed(CtorK2.of[Alg].apply[AnyK1, Long].as_??)
         },
-        "decompose1 in applyArguments" -> decomposed1.fold(none) { f =>
+        "decompose1 in applyTypeArgs" -> decomposed1.fold(none) { f =>
           printed(
             Type.Ctor
-              .applyArguments[Any](CtorK2Rev.of[Res])(UntypedType.fromTyped[Char], f.asUntyped)
+              .applyTypeArgs[Any](CtorK2Rev.of[Res])(UntypedType.fromTyped[Char], f.asUntyped)
               .as_??
           )
         },
@@ -201,8 +201,8 @@ trait GeneratedCtorFixturesImpl { this: MacroCommons =>
     val int = UntypedType.fromTyped[Int]
     Expr(
       Data.map(
-        "wrong number of arguments" -> message(Type.Ctor.applyArguments[Any](algCtor)(int)),
-        "argument of a wrong kind" -> message(Type.Ctor.applyArguments[Any](algCtor)(int, int))
+        "wrong number of arguments" -> message(Type.Ctor.applyTypeArgs[Any](algCtor)(int)),
+        "argument of a wrong kind" -> message(Type.Ctor.applyTypeArgs[Any](algCtor)(int, int))
       )
     )
   }
@@ -219,7 +219,7 @@ trait GeneratedCtorFixturesImpl { this: MacroCommons =>
     Expr(
       Data.map(
         "apply within the bounds" -> printed(box.apply[Int, Option].as_??),
-        "apply outside of the bounds" -> message(Type.Ctor.applyArguments[Any](box)(string, OptionCtor.asUntyped)),
+        "apply outside of the bounds" -> message(Type.Ctor.applyTypeArgs[Any](box)(string, OptionCtor.asUntyped)),
         "alias: unapply within the bounds" -> printedOrNone(alias.unapply(Type.of[Alg[Option, Int]]).map(_._1)),
         "alias: unapply outside of the bounds" -> printedOrNone(alias.unapply(Type.of[Alg[Option, String]]).map(_._1))
       )

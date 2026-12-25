@@ -487,6 +487,12 @@ trait UntypedMethods { this: MacroCommons =>
     final def isInherited: Boolean = !isDeclared && !isSynthetic
     def isImplicit: Boolean
 
+    /** Whether calling this method only wraps its single argument to add methods to it (`x.method` desugared to
+      * `Wrapper(x).method`): an implicit conversion, also the one of an implicit class, or the constructor of an
+      * implicit class (`new Wrapper(x).method` written explicitly).
+      */
+    private[hearth] def isReceiverWrapper: Boolean = isImplicit
+
     def isFinal: Boolean
     def isAbstract: Boolean
 

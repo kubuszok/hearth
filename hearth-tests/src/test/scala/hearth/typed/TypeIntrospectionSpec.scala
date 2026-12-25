@@ -187,17 +187,17 @@ final class TypeIntrospectionSpec extends MacroSuite {
       }
     }
 
-    group("methods: Type.isJvmEnum, expected behavior") {
+    group("JVM enum classes: Type.isJavaEnum combined with Type.isSealed and <:< java.lang.Enum") {
       import TypesFixtures.testJvmEnum
 
       test("for a Java enum and other types") {
         testJvmEnum[java.util.concurrent.TimeUnit] <==> Data.map(
           "Type.isJavaEnum" -> Data(true),
-          "Type.isJvmEnum" -> Data(true)
+          "JVM enum class" -> Data(true)
         )
         testJvmEnum[Roundings.Value] <==> Data.map(
           "Type.isJavaEnum" -> Data(false),
-          "Type.isJvmEnum" -> Data(false)
+          "JVM enum class" -> Data(false)
         )
       }
     }
