@@ -553,6 +553,10 @@ val mimaSettings = Seq(
     // reasoning as `annotated` above.
     exclude[ReversedMissingMethodProblem]("hearth.untyped.UntypedMethods#UntypedMethodModule.implicitMethods"),
     exclude[ReversedMissingMethodProblem]("hearth.untyped.UntypedMethods#UntypedMethodModule.unsortedMethodsNamed"),
+    // `unsortedCaseFields` (the `private[hearth]` hook behind `CaseClass.caseFields`) added to the NESTED trait
+    // `UntypedMethods#UntypedMethodModule`, implemented ONLY by Hearth's own `UntypedMethod` object (in
+    // UntypedMethodsScala2/UntypedMethodsScala3), same reasoning as `annotated` above.
+    exclude[ReversedMissingMethodProblem]("hearth.untyped.UntypedMethods#UntypedMethodModule.unsortedCaseFields"),
     // Configured summoning: `summoning` and its platform hooks `summonFor`/`summonWithGivensFor` added to the NESTED
     // trait `Exprs#ExprModule`, implemented ONLY by Hearth's own `Expr` object (in ExprsScala2/ExprsScala3), same
     // reasoning as `annotated` above; plus the accessor of the NEW nested `object SummoningConfig` (a Scala-2
