@@ -63,8 +63,11 @@ This means that code using metaprogramming features cannot be shared between Sca
 !!! tip "If you only target Scala 2 or only Scala 3, Cross Quotes are optional"
 
     Native quasi-quotes/quotes work with all of Hearth's other utilities. But using Cross Quotes in a single-version
-    macro costs nothing measurable: they are rewritten into native quotes once, when your macro library is compiled,
-    not each time the macro is expanded.
+    macro costs nothing extra: they are rewritten into native quotes once, when your macro library is compiled, not
+    each time the macro is expanded, so an expansion costs the same as with native quotes. On Scala 3 any quote, native
+    or not, is unpickled once per expansion and copied at each further use, which we measured at about 4-5 µs per use
+    more than a tree built with `quotes.reflect` - see
+    [Quotes cost a few microseconds per use on Scala 3](best-practices.md#quotes-cost-a-few-microseconds-per-use-on-scala-3).
 
 ## The Solution
 

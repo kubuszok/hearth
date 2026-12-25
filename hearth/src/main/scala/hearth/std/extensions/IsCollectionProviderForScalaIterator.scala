@@ -5,8 +5,8 @@ package extensions
 /** Macro extension providing support for [[scala.collection.Iterator]] as a collection.
   *
   * Treats [[scala.collection.Iterator]][Item] as [[IsCollectionOf]][Iterator[Item], Item]. Converts to
-  * [[scala.collection.Iterable]] by consuming the iterator into a [[List]]. Provides a [[scala.collection.Factory]]
-  * that builds a [[List]] internally and returns its iterator. Treats it as a type without smart constructors.
+  * [[scala.collection.Iterable]] by consuming the iterator into a [[List]], and iterates it directly in `foreach`. Uses
+  * `Iterator`'s own [[scala.collection.Factory]]. Treats it as a type without smart constructors.
   *
   * Note: Iterators are consumed when converted to Iterable, so they can only be used once.
   *
@@ -25,29 +25,23 @@ final class IsCollectionProviderForScalaIterator extends StandardMacroExtension 
 
       private def isIterator[A, Item: Type](
           A: Type[A],
-          toIterator: Expr[A] => Expr[scala.collection.Iterator[Item]],
-          fromIterator: Expr[scala.collection.Iterator[Item]] => Expr[A]
+          toIterator: Expr[A] => Expr[scala.collection.Iterator[Item]]
       ): IsCollection[A] =
         Existential[IsCollectionOf[A, *], Item](new IsCollectionOf[A, Item] {
           override def asIterable(value: Expr[A]): Expr[Iterable[Item]] = Expr.quote {
             Expr.splice(toIterator(value)).toList
           }
+          override def foreach(value: Expr[A])(f: Expr[Item] => Expr[Unit]): Expr[Unit] = Expr.quote {
+            val iterator = Expr.splice(toIterator(value))
+            while (iterator.hasNext) {
+              val item = iterator.next()
+              Expr.splice(f(Expr.quote(item)))
+            }
+          }
           override type CtorResult = A
           implicit override val CtorResult: Type[CtorResult] = A
           override def factory: Expr[scala.collection.Factory[Item, CtorResult]] = Expr.quote {
-            new scala.collection.Factory[Item, A] {
-              override def newBuilder: scala.collection.mutable.Builder[Item, A] =
-                new scala.collection.mutable.Builder[Item, A] {
-                  private val impl = List.newBuilder[Item]
-                  override def clear(): Unit = impl.clear()
-                  override def result(): A = {
-                    val it = impl.result().iterator
-                    Expr.splice(fromIterator(Expr.quote(it)))
-                  }
-                  override def addOne(elem: Item): this.type = { impl.addOne(elem); this }
-                }
-              override def fromSpecific(it: IterableOnce[Item]): A = newBuilder.addAll(it).result()
-            }
+            scala.collection.Iterator.iterableFactory[Item].asInstanceOf[scala.collection.Factory[Item, A]]
           }
           override def build: CtorLikeOf[scala.collection.mutable.Builder[Item, CtorResult], A] =
             CtorLikeOf.PlainValue(
@@ -67,7 +61,7 @@ final class IsCollectionProviderForScalaIterator extends StandardMacroExtension 
           import item.Underlying as Item
           implicit val A: Type[A] = tpe
           implicit val IteratorItem: Type[scala.collection.Iterator[Item]] = Iterator[Item]
-          ProviderResult.Matched(isIterator[A, Item](tpe, _.upcast[scala.collection.Iterator[Item]], _.upcast[A]))
+          ProviderResult.Matched(isIterator[A, Item](tpe, _.upcast[scala.collection.Iterator[Item]]))
         case _ => skippedLazily(s"${tpe.prettyPrint} is not Iterator[_]")
       }
     })

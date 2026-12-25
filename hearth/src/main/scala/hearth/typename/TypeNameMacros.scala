@@ -78,12 +78,7 @@ private[typename] trait TypeNameMacros { this: MacroCommons =>
         val plainPrintVal = Expr.splice(pl)
         val simplePrintVal = Expr.splice(si)
         val shortPrintVal = Expr.splice(sh)
-        new TypeName[A] {
-          def prettyPrint: String = prettyPrintVal
-          def plainPrint: String = plainPrintVal
-          def simplePrint: String = simplePrintVal
-          def shortPrint: String = shortPrintVal
-        }
+        new TypeName.Precomputed[A](prettyPrintVal, plainPrintVal, simplePrintVal, shortPrintVal)
       }
     }
   }

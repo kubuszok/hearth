@@ -42,19 +42,14 @@ final class IsCollectionProviderForJavaEnumeration extends StandardMacroExtensio
           override type CtorResult = A
           implicit override val CtorResult: Type[CtorResult] = A
           override def factory: Expr[scala.collection.Factory[Item, CtorResult]] = Expr.quote {
-            new scala.collection.Factory[Item, A] {
-              override def newBuilder: scala.collection.mutable.Builder[Item, A] =
-                new scala.collection.mutable.Builder[Item, A] {
-                  private val impl = new java.util.Vector[Item]
-                  override def clear(): Unit = impl.clear()
-                  override def result(): A = {
-                    val it = impl.elements() // Scala 3 requires Expr.quote to take a value, not an expression(?).
-                    Expr.splice(fromEnumeration(Expr.quote(it)))
-                  }
-                  override def addOne(elem: Item): this.type = { impl.add(elem); this }
-                }
-              override def fromSpecific(it: IterableOnce[Item]): A = newBuilder.addAll(it).result()
-            }
+            new hearth.runtime.StatefulFactory[Item, java.util.Vector[Item], A](
+              () => new java.util.Vector[Item],
+              (items: java.util.Vector[Item], item: Item) => { items.add(item); () },
+              (items: java.util.Vector[Item]) => {
+                val enumeration = items.elements()
+                Expr.splice(fromEnumeration(Expr.quote(enumeration)))
+              }
+            )
           }
           @scala.annotation.nowarn
           override def build: CtorLikeOf[scala.collection.mutable.Builder[Item, CtorResult], A] = {

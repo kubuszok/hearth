@@ -33,4 +33,18 @@ trait TypeName[A] {
 object TypeName extends TypeNameCompanion {
 
   def apply[A](implicit ev: TypeName[A]): TypeName[A] = ev
+
+  /** A [[TypeName]] whose 4 names were computed before it was created.
+    *
+    * `TypeName.derived` creates this class instead of a new anonymous subclass of [[TypeName]] at every expansion, so
+    * deriving instances adds no classes to the user's program.
+    *
+    * @since 0.4.8
+    */
+  final class Precomputed[A](
+      override val prettyPrint: String,
+      override val plainPrint: String,
+      override val simplePrint: String,
+      override val shortPrint: String
+  ) extends TypeName[A]
 }

@@ -5,7 +5,7 @@ package extensions
 /** Macro extension providing support for [[scala.Option]] as an at-most-1-element collection.
   *
   * Treats [[scala.Option]][Item] as [[IsCollectionOf]][Option[Item], Item]. Converts to [[scala.collection.Iterable]]
-  * using `toList`. Provides a [[scala.collection.Factory]] that collects items into a [[List]], and a smart constructor
+  * using `toList`. Uses `List`'s own [[scala.collection.Factory]] to collect items, and a smart constructor
   * ([[CtorLikeOf.EitherStringOrValue]]) that validates the list contains at most 1 element.
   *
   * Does not match [[scala.Some]] (it cannot be empty).
@@ -43,14 +43,18 @@ final class IsCollectionProviderForScalaOption extends StandardMacroExtension { 
           override def sizeHintForBuilder(value: Expr[A]): Option[Expr[Int]] = scala.Some(Expr.quote {
             if (Expr.splice(toOption(value)).isDefined) 1 else 0
           })
+          override def foreach(value: Expr[A])(f: Expr[Item] => Expr[Unit]): Expr[Unit] = Expr.quote {
+            val option = Expr.splice(toOption(value))
+            if (option.isDefined) {
+              val item = option.get
+              Expr.splice(f(Expr.quote(item)))
+            }
+          }
           // CtorResult is List[Item] so the smart constructor can validate element count.
           override type CtorResult = List[Item]
           implicit override val CtorResult: Type[CtorResult] = listItemType
           override def factory: Expr[scala.collection.Factory[Item, CtorResult]] = Expr.quote {
-            new scala.collection.Factory[Item, List[Item]] {
-              override def newBuilder: scala.collection.mutable.Builder[Item, List[Item]] = List.newBuilder[Item]
-              override def fromSpecific(it: IterableOnce[Item]): List[Item] = List.from(it)
-            }
+            List.iterableFactory[Item]
           }
           override def build: CtorLikeOf[scala.collection.mutable.Builder[Item, CtorResult], A] =
             CtorLikeOf.EitherStringOrValue(

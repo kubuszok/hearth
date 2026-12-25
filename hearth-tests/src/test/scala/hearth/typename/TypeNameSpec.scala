@@ -7,6 +7,11 @@ final class TypeNameSpec extends MacroSuite {
 
   group("TypeName") {
 
+    test("derived instances are TypeName.Precomputed, not a new class per expansion") {
+      assert(TypeName[Option[String]].isInstanceOf[TypeName.Precomputed[?]])
+      assert(TypeName[Map[String, Int]].getClass eq TypeName[List[Long]].getClass)
+    }
+
     group("auto-derived plainPrint") {
 
       test("simple type") {

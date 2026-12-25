@@ -37,9 +37,7 @@ final class IsCollectionProviderForJavaIterable extends StandardMacroExtension {
       ): IsCollection[A] =
         Existential[IsCollectionOf[A, *], Item](new IsCollectionOf[A, Item] {
           override def asIterable(value: Expr[A]): Expr[scala.collection.Iterable[Item]] = Expr.quote {
-            scala.jdk.javaapi.CollectionConverters
-              .asScala(Expr.splice(toIterable(value)).iterator())
-              .to(scala.collection.Iterable)
+            scala.jdk.javaapi.CollectionConverters.asScala(Expr.splice(toIterable(value)))
           }
           override def foreach(value: Expr[A])(f: Expr[Item] => Expr[Unit]): Expr[Unit] = Expr.quote {
             val it = Expr.splice(toIterable(value)).iterator()
@@ -51,19 +49,14 @@ final class IsCollectionProviderForJavaIterable extends StandardMacroExtension {
           override type CtorResult = A
           implicit override val CtorResult: Type[CtorResult] = A
           override def factory: Expr[scala.collection.Factory[Item, CtorResult]] = Expr.quote {
-            new scala.collection.Factory[Item, A] {
-              override def newBuilder: scala.collection.mutable.Builder[Item, A] =
-                new scala.collection.mutable.Builder[Item, A] {
-                  private val impl = new java.util.ArrayList[Item]
-                  override def clear(): Unit = impl.clear()
-                  override def result(): A = {
-                    val it: java.lang.Iterable[Item] = impl
-                    Expr.splice(fromIterable(Expr.quote(it)))
-                  }
-                  override def addOne(elem: Item): this.type = { impl.add(elem); this }
-                }
-              override def fromSpecific(it: IterableOnce[Item]): A = newBuilder.addAll(it).result()
-            }
+            new hearth.runtime.StatefulFactory[Item, java.util.ArrayList[Item], A](
+              () => new java.util.ArrayList[Item],
+              (items: java.util.ArrayList[Item], item: Item) => { items.add(item); () },
+              (items: java.util.ArrayList[Item]) => {
+                val iterable: java.lang.Iterable[Item] = items
+                Expr.splice(fromIterable(Expr.quote(iterable)))
+              }
+            )
           }
           override def build: CtorLikeOf[scala.collection.mutable.Builder[Item, CtorResult], A] =
             CtorLikeOf.PlainValue(
