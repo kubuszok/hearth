@@ -459,7 +459,7 @@ trait DestructuredExprsFixturesImpl { this: MacroCommons =>
     implicit val PredicateType: Type[Int => Boolean] = Type.of[Int => Boolean]
     implicit val LambdaType: Type[List[Int] => List[Int]] = Type.of[List[Int] => List[Int]]
     val predicate = DestructuredExpr
-      .parse(lambda)(LambdaType)
+      .parse[List[Int] => List[Int]](lambda)
       .collect {
         case call: DestructuredExpr.MethodCall if call.method.name == "filter" =>
           call.applied.collect { case values: DestructuredExpr.MethodCall.AppliedValues => values.args }.flatten
