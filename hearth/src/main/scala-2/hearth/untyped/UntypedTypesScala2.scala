@@ -503,10 +503,19 @@ trait UntypedTypesScala2 extends UntypedTypes { this: MacroCommonsScala2 =>
         case _ => Nil
       }
 
-    override def baseClasses(instanceTpe: UntypedType): List[UntypedType] =
-      // `baseType` resolves a generic base class's type parameters against `instanceTpe` (`sym.asType.toType` would
-      // give the class applied to its own, unresolved type parameters).
-      instanceTpe.baseClasses.map(instanceTpe.baseType)
+    // The gates of the standard extensions' providers ask for the base classes of the same type one after another.
+    @volatile private var lastBaseClasses: (UntypedType, List[UntypedType]) = null
+    override def baseClasses(instanceTpe: UntypedType): List[UntypedType] = {
+      val last = lastBaseClasses
+      if (last != null && (last._1 eq instanceTpe)) last._2
+      else {
+        // `baseType` resolves a generic base class's type parameters against `instanceTpe` (`sym.asType.toType` would
+        // give the class applied to its own, unresolved type parameters).
+        val result = instanceTpe.baseClasses.map(instanceTpe.baseType)
+        lastBaseClasses = (instanceTpe, result)
+        result
+      }
+    }
 
     override def intersectionMembers(instanceTpe: UntypedType): Option[List[UntypedType]] = {
       // `A with B` is a compound type without declarations; with declarations (or a single parent) it is a refinement.
@@ -1160,8 +1169,11 @@ trait UntypedTypesScala2 extends UntypedTypes { this: MacroCommonsScala2 =>
       }
     }
 
-    override def sameTypeConstructorAs(a: UntypedType, b: UntypedType): Boolean =
-      typeConstructor(a).typeSymbol == typeConstructor(b).typeSymbol
+    override def sameTypeConstructorAs(a: UntypedType, b: UntypedType): Boolean = (a, b) match {
+      // A class is its own type constructor, so the symbols can be compared without building the type constructors.
+      case (TypeRef(_, aSym, _), TypeRef(_, bSym, _)) if aSym.isClass && bSym.isClass => aSym == bSym
+      case _ => typeConstructor(a).typeSymbol == typeConstructor(b).typeSymbol
+    }
 
     private val noSymbolCacheBucket = new AnyRef
     override private[hearth] def cacheBucketKey(untyped: UntypedType): AnyRef = {
