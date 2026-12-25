@@ -30,7 +30,9 @@ trait UnusedNowarnFixturesImpl { this: MacroCommons =>
   }
 }
 
-final private class UnusedNowarnFixtures(val c: blackbox.Context) extends MacroCommonsScala2 with UnusedNowarnFixturesImpl {
+final private class UnusedNowarnFixtures(val c: blackbox.Context)
+    extends MacroCommonsScala2
+    with UnusedNowarnFixturesImpl {
 
   def wrapImpl[A: c.WeakTypeTag](a: c.Expr[A]): c.Expr[Option[A]] = wrap[A](a)
 
