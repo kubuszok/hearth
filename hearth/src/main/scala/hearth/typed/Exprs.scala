@@ -1245,7 +1245,7 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
       *
       * @since 0.4.8
       */
-    def toSeqExpr[A: Type](args: VarArgs[A]): Expr[Seq[A]]
+    def asSeqExpr[A: Type](args: VarArgs[A]): Expr[Seq[A]]
   }
 
   implicit final class VarArgsMethods[A](private val varArgs: VarArgs[A]) {
@@ -1257,8 +1257,8 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
     def toVector: Vector[Expr[A]] = toIterable.toVector
     def to[C](factory: scala.collection.Factory[Expr[A], C]): C = toIterable.to(factory)
 
-    /** @see [[VarArgsModule.toSeqExpr]] @since 0.4.8 */
-    def toSeqExpr(implicit A: Type[A]): Expr[Seq[A]] = VarArgs.toSeqExpr(varArgs)
+    /** @see [[VarArgsModule.asSeqExpr]] @since 0.4.8 */
+    def asSeqExpr(implicit A: Type[A]): Expr[Seq[A]] = VarArgs.asSeqExpr(varArgs)
   }
 
   /** Provides support for building pattern-matching expressions.
@@ -3233,9 +3233,10 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
         *
         * Usually this is just the [[MethodCall.AppliedInstance]]. However, a method added by an implicit class or an
         * implicit conversion (`x.method` desugared to `Wrapper(x).method`) has the conversion call as its instance;
-        * then the conversion's argument (`x`) is returned. On Scala 3 extension methods already have their receiver in
-        * the instance slot, so `implicit class` (both versions) and `extension` (Scala 3) DSLs can be read with the
-        * same code.
+        * then the conversion's argument (`x`) is returned, also when the implicit class is created explicitly (`new
+        * Wrapper(x).method`, but not for constructors of classes that are not implicit). On Scala 3 extension methods
+        * already have their receiver in the instance slot, so `implicit class` (both versions) and `extension` (Scala
+        * 3) DSLs can be read with the same code.
         *
         * `None` for calls without a receiver (e.g. constructors, methods imported from a module).
         *
@@ -3243,7 +3244,7 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
         */
       def receiver: Option[DestructuredExpr] =
         applied.collectFirst { case ai: MethodCall.AppliedInstance => ai.value }.map {
-          case wrapper: MethodCall if wrapper.method.isImplicit =>
+          case wrapper: MethodCall if wrapper.method.asUntyped.isReceiverWrapper =>
             wrapper.applied
               .collectFirst { case av: MethodCall.AppliedValues => av.args }
               .collect { case List(single) => single }

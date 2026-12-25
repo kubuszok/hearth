@@ -32,9 +32,9 @@ import scala.jdk.OptionConverters.*
   * {{{
   * trait CtorK2[HKT[_[_], _]] extends Type.Ctor {
   *   def apply[F[_], A](implicit F: Type.Ctor1[F], A: Type[A]): Type[HKT[F, A]] =
-  *     Type.Ctor.applyArguments[HKT[F, A]](this)(F.asUntyped, UntypedType.fromTyped[A])
+  *     Type.Ctor.applyTypeArgs[HKT[F, A]](this)(F.asUntyped, UntypedType.fromTyped[A])
   *   def unapply[X](X: Type[X]): Option[(Type.Ctor1[AnyK1], ??)] =
-  *     Type.Ctor.unapplyArguments(this, X).map((args: List[UntypedType]) =>
+  *     Type.Ctor.unapplyTypeArgs(this, X).map((args: List[UntypedType]) =>
   *       (Type.Ctor1.fromUntyped[AnyK1](args(0)), UntypedType.toTyped[Any](args(1)).as_??))
   * }
   * object CtorK2 {
@@ -233,7 +233,7 @@ final private class GenerateCtorTreeMap(loggingEnabled: (Option[JFile], Int, Int
     }
     val rhs = Apply(
       Apply(
-        TypeApply(termSelect("Type", "Ctor", "applyArguments"), List(copy(result))),
+        TypeApply(termSelect("Type", "Ctor", "applyTypeArgs"), List(copy(result))),
         List(This(Ident(tpnme.EMPTY)))
       ),
       arguments
@@ -291,7 +291,7 @@ final private class GenerateCtorTreeMap(loggingEnabled: (Option[JFile], Int, Int
     )
     val rhs = Apply(
       Select(
-        Apply(termSelect("Type", "Ctor", "unapplyArguments"), List(This(Ident(tpnme.EMPTY)), Ident(param.name))),
+        Apply(termSelect("Type", "Ctor", "unapplyTypeArgs"), List(This(Ident(tpnme.EMPTY)), Ident(param.name))),
         termName("map")
       ),
       List(lambda)

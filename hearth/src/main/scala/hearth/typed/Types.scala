@@ -592,15 +592,6 @@ trait Types extends TypeConstructors with TypesCrossQuotes with TypesCompat { th
     final def isJavaEnum[A: Type]: Boolean = UntypedType.fromTyped[A].isJavaEnum
     final def isJavaEnumValue[A: Type]: Boolean = UntypedType.fromTyped[A].isJavaEnumValue
 
-    /** Whether `A` compiles to a JVM enum class: a Java `enum` ([[isJavaEnum]]) or a Scala 3 `enum` extending
-      * `java.lang.Enum`, which [[isJavaEnum]] does not count (it is a Scala `enum`, decomposed and constructed like
-      * one). Both have `values()`, `valueOf(String)`, `name()` and `ordinal()`, e.g. for libraries that name the values
-      * the way Java enums are named.
-      *
-      * @since 0.4.8
-      */
-    final def isJvmEnum[A: Type]: Boolean = UntypedType.fromTyped[A].isJvmEnum
-
     /** Whether `A` is a member of a `scala.Enumeration` (the pre-`enum` Scala 2 `Enumeration#Value` pattern).
       *
       * This is NOT a Scala 3 `enum` (whose cases are decomposable via [[directChildren]]/[[isCaseVal]]) and NOT a Java
@@ -1466,7 +1457,6 @@ trait Types extends TypeConstructors with TypesCrossQuotes with TypesCompat { th
     def isSealed: Boolean = Type.isSealed(using tpe)
     def isJavaEnum: Boolean = Type.isJavaEnum(using tpe)
     def isJavaEnumValue: Boolean = Type.isJavaEnumValue(using tpe)
-    def isJvmEnum: Boolean = Type.isJvmEnum(using tpe)
     def isEnumeration: Boolean = Type.isEnumeration(using tpe)
 
     def isCase: Boolean = Type.isCase(using tpe)

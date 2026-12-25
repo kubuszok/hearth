@@ -23,6 +23,9 @@ final private class AnnotationsFixtures(val c: blackbox.Context)
 
   def testParsedAnnotationsMatchedBySupertypeImpl[A: c.WeakTypeTag, Ann: c.WeakTypeTag]: c.Expr[Data] =
     testParsedAnnotationsMatchedBySupertype[A, Ann]
+
+  def testInheritedAnnotationsOfTypeImpl[A: c.WeakTypeTag, Ann: c.WeakTypeTag]: c.Expr[Data] =
+    testInheritedAnnotationsOfType[A, Ann]
 }
 
 object AnnotationsFixtures {
@@ -40,4 +43,7 @@ object AnnotationsFixtures {
 
   def testParsedAnnotationsMatchedBySupertype[A, Ann]: Data =
     macro AnnotationsFixtures.testParsedAnnotationsMatchedBySupertypeImpl[A, Ann]
+
+  def testInheritedAnnotationsOfType[A, Ann]: Data =
+    macro AnnotationsFixtures.testInheritedAnnotationsOfTypeImpl[A, Ann]
 }

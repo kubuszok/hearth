@@ -46,8 +46,6 @@ object MacroAdaptersFixtures {
 
   def phantomTypeParameter[A]: Data = MacroAdapters.forward[MacroAdaptersFixtures]("phantomTypeParameter")
 
-  def whiteboxEntryPoint: Any = MacroAdapters.forward[MacroAdaptersWhiteboxFixtures]("noParameters", whitebox = true)
-
   def notGenerated: String = "methods without MacroAdapters.forward are left alone"
 
   def sumValues(label: String, values: Int*): String = MacroAdapters.forward[MacroAdaptersFixtures]("sumValues")
@@ -95,12 +93,17 @@ final private class MacroAdaptersWhiteboxFixtures(val c: whitebox.Context)
     extends MacroCommonsScala2
     with MacroAdaptersFixturesImpl
 
+// The blackbox entry points of an object whose other entry points are whitebox.
+@MacroAdapters
+trait MacroAdaptersBlackboxPart {
+
+  def blackboxResult: Any = MacroAdapters.forward[MacroAdaptersFixtures]("noParameters")
+}
+
 @MacroAdapters(whitebox = true)
-object MacroAdaptersWhiteboxFixtures {
+object MacroAdaptersWhiteboxFixtures extends MacroAdaptersBlackboxPart {
 
   def whiteboxResult[A, B, C]: Any = MacroAdapters.forward[MacroAdaptersWhiteboxFixtures]("typeParameters")
-
-  def blackboxResult: Any = MacroAdapters.forward[MacroAdaptersFixtures]("noParameters", whitebox = false)
 }
 
 @MacroAdapters

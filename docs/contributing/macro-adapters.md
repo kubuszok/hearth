@@ -146,9 +146,8 @@ private def name$macroAdapter[A, F[_]](a: scala.quoted.Expr[X], b: scala.quoted.
 | non-forward members of the holder | left alone | left alone | `leaves methods without MacroAdapters.forward alone` |
 | trait mixed into companions (`implicit def` / `inline given derived`) | glue in companion | impls in companion | `generates an implicit derivation in the companion's implicit scope` |
 | final bundle | ✓ | ✓ | the fixture bundle is final |
-| whitebox for one entry point | `forward[B]("m", whitebox = true)` | `transparent inline def` (flag accepted, no effect) | `makes a single entry point whitebox with forward(..., whitebox = true)` |
 | whitebox for the whole holder, with a `whitebox.Context` bundle | `@MacroAdapters(whitebox = true)` | `transparent inline def`s | `makes every entry point whitebox with @MacroAdapters(whitebox = true)` |
-| blackbox entry point in a whitebox holder | `forward[B]("m", whitebox = false)` | non-transparent `inline def` | `lets forward(..., whitebox = false) keep an entry point of a whitebox holder blackbox` (`compileErrors`) |
+| blackbox entry points of a whitebox object | `@MacroAdapters` trait mixed into the `@MacroAdapters(whitebox = true)` object | non-transparent `inline def` in the trait | `keeps the entry points of a blackbox holder mixed into a whitebox one blackbox` (`compileErrors`) |
 | varargs, written out or passed as a sequence | `VarArgs[A]` (`Seq[Expr[A]]`) | `VarArgs[A]` (`Expr[Seq[A]]`) | `forwards varargs as VarArgs, written out or passed as a sequence` |
 | explicit call `"m[B, A](b, a)"` | ✓ | ✓ | `forwards exactly the type parameters and parameters listed in an explicit call` |
 | explicit call with several parameter lists | ✓ | ✓ | `passes each parenthesized group of an explicit call as a separate parameter list` |
@@ -181,7 +180,6 @@ below are copied from that output). Errors reported by the generator itself are 
 | incompatible result | `type mismatch; found: bundle$macroAdapter.Expr[hearth.data.Data] required: bundle$macroAdapter.Expr[String]` | `Found: scala.quoted.Expr[hearth.data.Data] Required: scala.quoted.Expr[String]` |
 | `Bundle` is not a bundle | `multiple constructors for String ... cannot be invoked with (scala.reflect.macros.blackbox.Context)` | `None of the overloaded alternatives of constructor String ... match arguments ((quotes$macroAdapter : scala.quoted.Quotes))` |
 | whitebox bundle without `whitebox = true` | `type mismatch; found: Context (in scala.reflect.macros.blackbox) required: Context (in scala.reflect.macros.whitebox)` | n/a (use `transparent inline def`) |
-| non-literal `whitebox` in `forward` | `@MacroAdapters: whitebox passed to MacroAdapters.forward in x has to be a Boolean literal` | same |
 | non-literal `whitebox` in the annotation | `@MacroAdapters: whitebox passed to @MacroAdapters has to be a Boolean literal` | ignored (no effect on Scala 3) |
 | missing `import scala.language.experimental.macros` | `macro definition needs to be enabled by making the implicit value scala.language.experimental.macros visible.` (as for hand-written macro defs) | n/a |
 | unreadable explicit call | `@MacroAdapters: cannot read "curried(a + b)" passed to MacroAdapters.forward: expected "method" or "method[TypeParameter, ...](parameter, ...)"` | same |
@@ -206,11 +204,13 @@ bundles or bundles with extra constructor parameters (pipez's `PipezMacrosImpl2[
 calls passing anything but the entry point's own type parameters and parameters. Guards or config wrapping before the
 call are expressed as a bundle method that one platform overrides (see the user guide).
 
-Whitebox: Scala 2 whitebox implementations need a `whitebox.Context`, so whitebox entry points get a separate
-`MacroAdapters$WhiteboxGlue(val c: whitebox.Context)` next to `MacroAdapters$Glue`. The holder-level setting is the
-default; `forward`'s `whitebox` argument, when given, overrides it, so one holder can mix both kinds (and bundles
-taking either context). Scala 3 has no such distinction - `transparent inline def` makes a macro whitebox - so the
-phase accepts and ignores the flag (validating only that it is a literal), and the same markers compile on both.
+Whitebox: Scala 2 whitebox implementations need a `whitebox.Context`, so with `@MacroAdapters(whitebox = true)` the
+glue is `MacroAdapters$Glue(val c: whitebox.Context)`. The setting belongs to the holder only: `forward` has no
+`whitebox` parameter, because "omitted" (inherit the holder's) and "explicitly `false`" would have to mean different
+things, which a parameter with a default cannot express. An object needing both kinds extends another annotated
+holder (each holder generates its own glue). The annotation takes no default either: `@MacroAdapters` uses the
+auxiliary no-argument constructor. Scala 3 has no such distinction - `transparent inline def` makes a macro whitebox -
+so the phase ignores the flag, and the same markers compile on both.
 
 ## Platforms
 
@@ -247,7 +247,7 @@ in scope in the glue (checked with `List[A]` and `DIPlan[A]` receivers).
 
 Scala 2: the glue's parameter becomes `c.Tree*` (the macro implementation signature allows it) and is mapped to
 `bundle.c.Expr[A]`s, i.e. `bundle.VarArgs[A]`. Scala 3: the implementation takes `scala.quoted.Expr[Seq[A]]`, which is
-`VarArgs[A]`. `VarArgs.toSeqExpr` was added so that a shared method can pass the arguments on as one `Seq` in both the
+`VarArgs[A]`. `VarArgs.asSeqExpr` was added so that a shared method can pass the arguments on as one `Seq` in both the
 written-out and the splatted case (Scala 2 gives a single `xs: _*` argument for the latter, Scala 3 nothing).
 
 ### Explicit calls

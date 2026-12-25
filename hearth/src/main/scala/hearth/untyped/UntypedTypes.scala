@@ -396,18 +396,6 @@ trait UntypedTypes { this: MacroCommons =>
     def isJavaEnum(instanceTpe: UntypedType): Boolean
     def isJavaEnumValue(instanceTpe: UntypedType): Boolean
 
-    /** Whether the type compiles to a JVM enum class: a Java `enum` ([[isJavaEnum]]) or a Scala 3 `enum` extending
-      * `java.lang.Enum` (`enum Color extends java.lang.Enum[Color]`), which [[isJavaEnum]] does not count, because it
-      * is a Scala `enum` (decomposed and constructed like one). Both have `values()`, `valueOf(String)`, `name()` and
-      * `ordinal()`, and work with `EnumSet`/`EnumMap`. `false` for the types of their values.
-      *
-      * @since 0.4.8
-      */
-    final def isJvmEnum(instanceTpe: UntypedType): Boolean =
-      isJavaEnum(instanceTpe) || (isSealed(instanceTpe) && !isBottomType(instanceTpe) &&
-        instanceTpe <:< javaLangEnumUntypedType && !isVal(instanceTpe) && !isObject(instanceTpe))
-    private lazy val javaLangEnumUntypedType: UntypedType = fromTyped(using Type.of[java.lang.Enum[?]])
-
     def isEnumeration(instanceTpe: UntypedType): Boolean
 
     def isCase(instanceTpe: UntypedType): Boolean
@@ -882,7 +870,6 @@ trait UntypedTypes { this: MacroCommons =>
     def isSealed: Boolean = UntypedType.isSealed(untyped)
     def isJavaEnum: Boolean = UntypedType.isJavaEnum(untyped)
     def isJavaEnumValue: Boolean = UntypedType.isJavaEnumValue(untyped)
-    def isJvmEnum: Boolean = UntypedType.isJvmEnum(untyped)
     def isEnumeration: Boolean = UntypedType.isEnumeration(untyped)
 
     def isCase: Boolean = UntypedType.isCase(untyped)

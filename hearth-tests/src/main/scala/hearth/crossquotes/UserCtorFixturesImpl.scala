@@ -11,9 +11,9 @@ trait UserCtorFixturesImpl { this: MacroCommons =>
   // F[_[_], _]
   trait CtorK2[HKT[_[_], _]] extends Type.Ctor {
     final def apply[F[_], A](implicit F: Type.Ctor1[F], A: Type[A]): Type[HKT[F, A]] =
-      Type.Ctor.applyArguments[HKT[F, A]](this)(F.asUntyped, UntypedType.fromTyped[A])
+      Type.Ctor.applyTypeArgs[HKT[F, A]](this)(F.asUntyped, UntypedType.fromTyped[A])
     final def unapply[X](X: Type[X]): Option[(Type.Ctor1[AnyK1], ??)] =
-      Type.Ctor.unapplyArguments(this, X).map { args =>
+      Type.Ctor.unapplyTypeArgs(this, X).map { args =>
         (Type.Ctor1.fromUntyped[AnyK1](args(0)), UntypedType.toTyped[Any](args(1)).as_??)
       }
   }
@@ -27,9 +27,9 @@ trait UserCtorFixturesImpl { this: MacroCommons =>
   // F[_, _[_]]
   trait CtorK2Rev[HKT[_, _[_]]] extends Type.Ctor {
     final def apply[A, F[_]](implicit A: Type[A], F: Type.Ctor1[F]): Type[HKT[A, F]] =
-      Type.Ctor.applyArguments[HKT[A, F]](this)(UntypedType.fromTyped[A], F.asUntyped)
+      Type.Ctor.applyTypeArgs[HKT[A, F]](this)(UntypedType.fromTyped[A], F.asUntyped)
     final def unapply[X](X: Type[X]): Option[(??, Type.Ctor1[AnyK1])] =
-      Type.Ctor.unapplyArguments(this, X).map { args =>
+      Type.Ctor.unapplyTypeArgs(this, X).map { args =>
         (UntypedType.toTyped[Any](args(0)).as_??, Type.Ctor1.fromUntyped[AnyK1](args(1)))
       }
   }
@@ -42,9 +42,9 @@ trait UserCtorFixturesImpl { this: MacroCommons =>
   // F[_[_], _[_]]
   trait CtorKK[HKT[_[_], _[_]]] extends Type.Ctor {
     final def apply[F[_], G[_]](implicit F: Type.Ctor1[F], G: Type.Ctor1[G]): Type[HKT[F, G]] =
-      Type.Ctor.applyArguments[HKT[F, G]](this)(F.asUntyped, G.asUntyped)
+      Type.Ctor.applyTypeArgs[HKT[F, G]](this)(F.asUntyped, G.asUntyped)
     final def unapply[X](X: Type[X]): Option[(Type.Ctor1[AnyK1], Type.Ctor1[AnyK1])] =
-      Type.Ctor.unapplyArguments(this, X).map { args =>
+      Type.Ctor.unapplyTypeArgs(this, X).map { args =>
         (Type.Ctor1.fromUntyped[AnyK1](args(0)), Type.Ctor1.fromUntyped[AnyK1](args(1)))
       }
   }
@@ -57,9 +57,9 @@ trait UserCtorFixturesImpl { this: MacroCommons =>
   // F[_[_, _]]
   trait CtorOverBinary[HKT[_[_, _]]] extends Type.Ctor {
     final def apply[G[_, _]](implicit G: Type.Ctor2[G]): Type[HKT[G]] =
-      Type.Ctor.applyArguments[HKT[G]](this)(G.asUntyped)
+      Type.Ctor.applyTypeArgs[HKT[G]](this)(G.asUntyped)
     final def unapply[X](X: Type[X]): Option[Type.Ctor2[AnyK2]] =
-      Type.Ctor.unapplyArguments(this, X).map(args => Type.Ctor2.fromUntyped[AnyK2](args(0)))
+      Type.Ctor.unapplyTypeArgs(this, X).map(args => Type.Ctor2.fromUntyped[AnyK2](args(0)))
   }
   object CtorOverBinary {
     def of[HKT[_[_, _]]](implicit HKT: Type.Ctor.Of[CtorOverBinary[HKT]]): CtorOverBinary[HKT] =
@@ -69,9 +69,9 @@ trait UserCtorFixturesImpl { this: MacroCommons =>
   // F[_[_[_]]]
   trait CtorOverK1[HKT[_[_[_]]]] extends Type.Ctor {
     final def apply[G[_[_]]](implicit G: Type.CtorK1[G]): Type[HKT[G]] =
-      Type.Ctor.applyArguments[HKT[G]](this)(G.asUntyped)
+      Type.Ctor.applyTypeArgs[HKT[G]](this)(G.asUntyped)
     final def unapply[X](X: Type[X]): Option[UntypedType] =
-      Type.Ctor.unapplyArguments(this, X).map(_.head)
+      Type.Ctor.unapplyTypeArgs(this, X).map(_.head)
   }
   object CtorOverK1 {
     def of[HKT[_[_[_]]]](implicit HKT: Type.Ctor.Of[CtorOverK1[HKT]]): CtorOverK1[HKT] =
@@ -81,7 +81,7 @@ trait UserCtorFixturesImpl { this: MacroCommons =>
   // F[_[+_], -_]
   trait CtorVariant[HKT[_[+_], -_]] extends Type.Ctor {
     final def unapply[X](X: Type[X]): Option[(UntypedType, ??)] =
-      Type.Ctor.unapplyArguments(this, X).map(args => (args(0), UntypedType.toTyped[Any](args(1)).as_??))
+      Type.Ctor.unapplyTypeArgs(this, X).map(args => (args(0), UntypedType.toTyped[Any](args(1)).as_??))
   }
   object CtorVariant {
     def of[HKT[_[+_], -_]](implicit HKT: Type.Ctor.Of[CtorVariant[HKT]]): CtorVariant[HKT] =
@@ -91,9 +91,9 @@ trait UserCtorFixturesImpl { this: MacroCommons =>
   // F[_ <: AnyVal, _[_]]
   trait CtorValK[HKT[_ <: AnyVal, _[_]]] extends Type.Ctor {
     final def apply[A <: AnyVal, F[_]](implicit A: Type[A], F: Type.Ctor1[F]): Type[HKT[A, F]] =
-      Type.Ctor.applyArguments[HKT[A, F]](this)(UntypedType.fromTyped[A], F.asUntyped)
+      Type.Ctor.applyTypeArgs[HKT[A, F]](this)(UntypedType.fromTyped[A], F.asUntyped)
     final def unapply[X](X: Type[X]): Option[(??, Type.Ctor1[AnyK1])] =
-      Type.Ctor.unapplyArguments(this, X).map { args =>
+      Type.Ctor.unapplyTypeArgs(this, X).map { args =>
         (UntypedType.toTyped[Any](args(0)).as_??, Type.Ctor1.fromUntyped[AnyK1](args(1)))
       }
   }
@@ -218,10 +218,10 @@ trait UserCtorFixturesImpl { this: MacroCommons =>
           implicit val F: Type.Ctor1[AnyK1] = f
           printed(CtorK2.of[Alg].apply[AnyK1, Long].as_??)
         },
-        "decompose1 in applyArguments" -> decomposed1.fold(none) { f =>
+        "decompose1 in applyTypeArgs" -> decomposed1.fold(none) { f =>
           printed(
             Type.Ctor
-              .applyArguments[Any](CtorK2Rev.of[Res])(UntypedType.fromTyped[Char], f.asUntyped)
+              .applyTypeArgs[Any](CtorK2Rev.of[Res])(UntypedType.fromTyped[Char], f.asUntyped)
               .as_??
           )
         },
@@ -246,8 +246,8 @@ trait UserCtorFixturesImpl { this: MacroCommons =>
     val int = UntypedType.fromTyped[Int]
     Expr(
       Data.map(
-        "wrong number of arguments" -> message(Type.Ctor.applyArguments[Any](algCtor)(int)),
-        "argument of a wrong kind" -> message(Type.Ctor.applyArguments[Any](algCtor)(int, int))
+        "wrong number of arguments" -> message(Type.Ctor.applyTypeArgs[Any](algCtor)(int)),
+        "argument of a wrong kind" -> message(Type.Ctor.applyTypeArgs[Any](algCtor)(int, int))
       )
     )
   }
@@ -264,7 +264,7 @@ trait UserCtorFixturesImpl { this: MacroCommons =>
     Expr(
       Data.map(
         "apply within the bounds" -> printed(box.apply[Int, Option].as_??),
-        "apply outside of the bounds" -> message(Type.Ctor.applyArguments[Any](box)(string, OptionCtor.asUntyped)),
+        "apply outside of the bounds" -> message(Type.Ctor.applyTypeArgs[Any](box)(string, OptionCtor.asUntyped)),
         "alias: unapply within the bounds" -> printedOrNone(alias.unapply(Type.of[Alg[Option, Int]]).map(_._1)),
         "alias: unapply outside of the bounds" -> printedOrNone(alias.unapply(Type.of[Alg[Option, String]]).map(_._1))
       )

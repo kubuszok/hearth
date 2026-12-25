@@ -84,27 +84,13 @@ final private class MacroAdaptersTreeMap(loggingEnabled: (Option[JFile], Int, In
 
   private object Marker {
     def unapply(tree: Tree): Option[(Tree, Tree)] = tree match {
-      // `whitebox = ...` only matters on Scala 2: on Scala 3 a `transparent inline def` is what makes a macro whitebox.
-      case Apply(TypeApply(Select(qualifier, name), List(bundle)), method :: (Nil | List(_)))
+      case Apply(TypeApply(Select(qualifier, name), List(bundle)), List(method))
           if name.toString == markerName && isAnnotationName(qualifier) =>
         Some((bundle, method))
       case Parens(inner)     => unapply(inner)
       case Block(Nil, inner) => unapply(inner)
       case _                 => None
     }
-  }
-
-  private def whiteboxArgument(tree: Tree): Option[Tree] = tree match {
-    case Apply(_, List(_, whitebox)) => Some(whitebox)
-    case Parens(inner)               => whiteboxArgument(inner)
-    case Block(Nil, inner)           => whiteboxArgument(inner)
-    case _                           => None
-  }
-
-  private def isBooleanLiteral(tree: Tree): Boolean = tree match {
-    case Literal(Constant(_: Boolean)) => true
-    case NamedArg(name, value)         => name.toString == "whitebox" && isBooleanLiteral(value)
-    case _                             => false
   }
 
   private def isAnnotationName(tree: Tree): Boolean = tree match {
@@ -319,10 +305,7 @@ final private class MacroAdaptersTreeMap(loggingEnabled: (Option[JFile], Int, In
         val problems = List(
           Option.when(!dd.mods.is(Flags.Inline))(s"$name has to be an inline def (or inline given) on Scala 3" -> dd),
           Option.when(dd.tpt.isEmpty)(s"$name needs an explicit result type" -> dd),
-          call.left.toOption.map(_ -> methodTree),
-          whiteboxArgument(dd.rhs).filterNot(isBooleanLiteral).map { tree =>
-            s"whitebox passed to MacroAdapters.forward in $name has to be a Boolean literal" -> tree
-          }
+          call.left.toOption.map(_ -> methodTree)
         ).flatten ++ tparams.collect {
           case tparam if hasContextBounds(tparam) =>
             s"context bounds of $name are not supported, use an explicit using parameter list instead" -> tparam

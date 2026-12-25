@@ -14,8 +14,8 @@ tests when either changes.
 2. **A marker supertype, `Type.Ctor`** (`def asUntyped: UntypedType`). Every constructor evidence extends it, and by
    convention **the constructor is the last type argument** of the evidence's type. Cross-Quotes recognise evidences by
    this type, not by their names (see [Which evidence a quote uses](#which-evidence-a-quote-uses)).
-3. **Helpers for implementing a constructor**: `Type.Ctor.applyArguments[R](ctor)(args*)` and
-   `Type.Ctor.unapplyArguments(ctor, tpe)` run the engine for `ctor.asUntyped`, and check the number, the kinds and the
+3. **Helpers for implementing a constructor**: `Type.Ctor.applyTypeArgs[R](ctor)(args*)` and
+   `Type.Ctor.unapplyTypeArgs(ctor, tpe)` run the engine for `ctor.asUntyped`, and check the number, the kinds and the
    bounds of the arguments.
 4. **`Type.Ctor.Of[C]`**, an implicit evidence of the `UntypedType` of the constructor of `C` (its last type argument),
    materialized where it is summoned: by a macro on Scala 2, by the Cross-Quotes plugin after the typer on Scala 3 (in
@@ -32,9 +32,9 @@ trait AlgebraCtors { this: MacroCommons =>
   /** A type constructor of kind `(* -> *, *) -> *`. */
   trait CtorK2[HKT[_[_], _]] extends Type.Ctor {
     final def apply[F[_], A](implicit F: Type.Ctor1[F], A: Type[A]): Type[HKT[F, A]] =
-      Type.Ctor.applyArguments[HKT[F, A]](this)(F.asUntyped, UntypedType.fromTyped[A])
+      Type.Ctor.applyTypeArgs[HKT[F, A]](this)(F.asUntyped, UntypedType.fromTyped[A])
     final def unapply[X](X: Type[X]): Option[(Type.Ctor1[AnyK1], ??)] =
-      Type.Ctor.unapplyArguments(this, X).map { args =>
+      Type.Ctor.unapplyTypeArgs(this, X).map { args =>
         (Type.Ctor1.fromUntyped[AnyK1](args(0)), UntypedType.toTyped[Any](args(1)).as_??)
       }
   }
@@ -62,10 +62,10 @@ trait CtorK2[HKT[_[_], _]] extends Type.Ctor {
 }
 ```
 
-- `apply` gets `Type.Ctor.applyArguments[R](this)(...)`, where `R` is the type in its result `Type[R]`, and each
+- `apply` gets `Type.Ctor.applyTypeArgs[R](this)(...)`, where `R` is the type in its result `Type[R]`, and each
   implicit evidence (one per type parameter, in order, each the evidence of its type parameter) becomes
   `UntypedType.fromTyped[A]` for a `Type[A]` or `F.asUntyped` for a constructor evidence;
-- `unapply` gets `Type.Ctor.unapplyArguments(this, X).map((args: List[UntypedType]) => ...)`, where each value of the
+- `unapply` gets `Type.Ctor.unapplyTypeArgs(this, X).map((args: List[UntypedType]) => ...)`, where each value of the
   result `Option[...]` (one, or a tuple of one per parameter of `HKT`) becomes `UntypedType.toTyped[Any](args(i)).as_??`
   for `??`, `args(i)` for `UntypedType`, and `P.fromUntyped[L](args(i))` for an evidence type `P[L]` (`Type.Ctor1[AnyK1]`,
   `Type.CtorK1[L]`, or another user-defined constructor with a `fromUntyped`);
@@ -105,10 +105,10 @@ The evidences are resolved only for the constructors that a quote uses, so unrel
 
 ## Bounds
 
-`applyArguments` checks every proper-type argument against the bounds of its parameter (with the other arguments
-substituted, so F-bounded parameters work), and fails the expansion with `Type.Ctor.applyArguments: the type argument 1
+`applyTypeArgs` checks every proper-type argument against the bounds of its parameter (with the other arguments
+substituted, so F-bounded parameters work), and fails the expansion with `Type.Ctor.applyTypeArgs: the type argument 1
 of hearth.examples.userctors.ValBox (java.lang.String) is not within its bounds: >: scala.Nothing <: scala.AnyVal`.
-`unapplyArguments` does not match when the arguments it reads are outside of the bounds (e.g. an alias
+`unapplyTypeArgs` does not match when the arguments it reads are outside of the bounds (e.g. an alias
 `type ValAlias[A <: AnyVal, F[_]] = Alg[F, A]` does not match `Alg[Option, String]`). The bounds of parameters that are
 type constructors themselves are left to the compiler (Scala checks them when the evidence type is written).
 
@@ -203,7 +203,7 @@ Tests (in `hearth-tests`, `hearth-sandwich-tests`):
 | `Type.Ctor.Of[C]` for a `C` not extending `Type.Ctor`           | `Type.Ctor.Of[C]: C does not extend Type.Ctor, so it is not a type constructor evidence` |
 | the constructor is not the last type argument                   | `Type.Ctor.Of[...]: the last type argument of ... (Int) is not a type constructor, while by convention the constructor is the last type argument of a Type.Ctor` |
 | `of[G]` without an evidence of `G`                              | ``Type.Ctor.Of[EvidenceK2[G]]: `G` is a type parameter of `of`, so the type constructor it stands for is unknown here - take its evidence as an implicit parameter of `of` instead`` |
-| wrong number / kind / bounds of arguments in `applyArguments` (when the macro expands) | `Type.Ctor.applyArguments: ... takes 2 type argument(s), but 1 were given`; `... the type argument 1 of ... (scala.Int) should take 1 type parameter(s), but it takes 0`; `... is not within its bounds: >: scala.Nothing <: scala.AnyVal` |
+| wrong number / kind / bounds of arguments in `applyTypeArgs` (when the macro expands) | `Type.Ctor.applyTypeArgs: ... takes 2 type argument(s), but 1 were given`; `... the type argument 1 of ... (scala.Int) should take 1 type parameter(s), but it takes 0`; `... is not within its bounds: >: scala.Nothing <: scala.AnyVal` |
 
 All of these are tested by `UserCtorCompileErrorsSpec` (the `@GenerateCtor` and `Type.Ctor.Of` ones) or by the "misused" and
-"with bounded parameters" scenarios (the `applyArguments` ones).
+"with bounded parameters" scenarios (the `applyTypeArgs` ones).

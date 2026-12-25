@@ -54,24 +54,24 @@ final class TypeIntrospectionScala3Spec extends MacroSuite {
       }
     }
 
-    group("methods: Type.isJvmEnum, expected behavior on Scala 3") {
+    group("JVM enum classes: Type.isJavaEnum combined with Type.isSealed and <:< java.lang.Enum, on Scala 3") {
       import TypesFixtures.testJvmEnum
 
       test("is true for an enum extending java.lang.Enum, which is not a Java enum") {
         testJvmEnum[JvmColor] <==> Data.map(
           "Type.isJavaEnum" -> Data(false),
-          "Type.isJvmEnum" -> Data(true)
+          "JVM enum class" -> Data(true)
         )
       }
 
       test("is false for its cases and for other enums") {
         testJvmEnum[JvmColor.Red.type] <==> Data.map(
           "Type.isJavaEnum" -> Data(false),
-          "Type.isJvmEnum" -> Data(false)
+          "JVM enum class" -> Data(false)
         )
         testJvmEnum[ScalaColor] <==> Data.map(
           "Type.isJavaEnum" -> Data(false),
-          "Type.isJvmEnum" -> Data(false)
+          "JVM enum class" -> Data(false)
         )
       }
     }

@@ -37,8 +37,8 @@ import scala.annotation.{compileTimeOnly, StaticAnnotation}
   * annotation, and the plugin leaves files that do not use it alone.
   *
   * Whitebox: `whitebox` has no effect on Scala 3, where a macro is whitebox when its entry point is a
-  * `transparent inline def`; it is accepted so that the same annotation and markers compile on Scala 2, where it
-  * selects whitebox implementations.
+  * `transparent inline def`; it is accepted so that the same annotation and markers compile on Scala 2, where
+  * `@MacroAdapters(whitebox = true)` makes all the generated implementations of the holder whitebox.
   *
   * @see
   *   [[https://scala-hearth.readthedocs.io/en/latest/basic-utilities/#generated-adapters]] for supported shapes
@@ -46,9 +46,14 @@ import scala.annotation.{compileTimeOnly, StaticAnnotation}
   * @since 0.4.8
   *
   * @param whitebox
-  *   whether the generated implementations are whitebox macros (Scala 2 only)
+  *   whether the generated implementations are whitebox macros (Scala 2 only); `@MacroAdapters` without arguments
+  *   generates blackbox ones
   */
-final class MacroAdapters(val whitebox: Boolean = false) extends StaticAnnotation
+final class MacroAdapters(val whitebox: Boolean) extends StaticAnnotation {
+
+  /** `@MacroAdapters` - generates blackbox implementations on Scala 2. */
+  def this() = this(false)
+}
 
 /** @since 0.4.8 */
 object MacroAdapters {
@@ -68,13 +73,10 @@ object MacroAdapters {
     *   the name of the bundle's method that implements the macro (a string literal), optionally with the type
     *   parameters and parameters of the entry point to pass to it, e.g. `"method[B, A](b, a)"`; without them, every
     *   type parameter and every parameter is passed
-    * @param whitebox
-    *   whether this entry point's implementation is a whitebox macro (Scala 2 only; a Boolean literal); when omitted,
-    *   the `whitebox` of the `@MacroAdapters` annotation is used
     */
   @compileTimeOnly(
     "MacroAdapters.forward[Bundle](\"method\") can only be the body of an inline def in an object, a class or a trait annotated with @MacroAdapters (or in an extension in one), compiled with the hearth-cross-quotes plugin"
   )
-  def forward[Bundle](method: String, whitebox: Boolean = false): Nothing =
+  def forward[Bundle](method: String): Nothing =
     sys.error("MacroAdapters.forward should have been replaced")
 }

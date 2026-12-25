@@ -125,4 +125,28 @@ trait AnnotationsFixturesImpl { this: MacroCommons =>
       )
     )
   }
+
+  /** `inheritedAnnotationsOfType[Ann]` of `A`'s primary constructor's parameters, and of its methods `name` and
+    * `describe` and their parameters.
+    */
+  def testInheritedAnnotationsOfType[A: Type, Ann: Type]: Expr[Data] = {
+    def names(annotations: List[Expr[Ann]]): Data =
+      Data.list(annotations.map(a => Data(Annotations.parse(a).fold(e => s"<error: $e>", _.tpe.Underlying.shortName)))*)
+    def parameters(method: Method): Data = Data.map(method.totalParameters.flatten.map { case (name, parameter) =>
+      name -> names(parameter.inheritedAnnotationsOfType[Ann])
+    }*)
+    Expr(
+      Data.map(
+        "constructor" -> Type[A].primaryConstructor.fold(Data("<none>"))(parameters),
+        "methods" -> Data.map(List("name", "describe").flatMap { methodName =>
+          Type[A].methods.find(_.name == methodName).map { method =>
+            methodName -> Data.map(
+              "inheritedAnnotationsOfType" -> names(method.inheritedAnnotationsOfType[Ann]),
+              "parameters" -> parameters(method)
+            )
+          }
+        }*)
+      )
+    )
+  }
 }

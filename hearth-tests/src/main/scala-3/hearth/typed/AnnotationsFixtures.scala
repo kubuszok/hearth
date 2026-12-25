@@ -34,4 +34,8 @@ object AnnotationsFixtures {
     ${ testParsedAnnotationsMatchedBySupertypeImpl[A, Ann] }
   private def testParsedAnnotationsMatchedBySupertypeImpl[A: Type, Ann: Type](using q: Quotes): Expr[Data] =
     new AnnotationsFixtures(q).testParsedAnnotationsMatchedBySupertype[A, Ann]
+
+  inline def testInheritedAnnotationsOfType[A, Ann]: Data = ${ testInheritedAnnotationsOfTypeImpl[A, Ann] }
+  private def testInheritedAnnotationsOfTypeImpl[A: Type, Ann: Type](using q: Quotes): Expr[Data] =
+    new AnnotationsFixtures(q).testInheritedAnnotationsOfType[A, Ann]
 }

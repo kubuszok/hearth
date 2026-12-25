@@ -327,9 +327,9 @@ no annotation, compiler flag or code generation is needed, the bodies are one li
 
       trait CtorK2[HKT[_[_], _]] extends Type.Ctor {
         final def apply[F[_], A](implicit F: Type.Ctor1[F], A: Type[A]): Type[HKT[F, A]] =
-          Type.Ctor.applyArguments[HKT[F, A]](this)(F.asUntyped, UntypedType.fromTyped[A])
+          Type.Ctor.applyTypeArgs[HKT[F, A]](this)(F.asUntyped, UntypedType.fromTyped[A])
         final def unapply[X](X: Type[X]): Option[(Type.Ctor1[AnyK1], ??)] =
-          Type.Ctor.unapplyArguments(this, X).map { args =>
+          Type.Ctor.unapplyTypeArgs(this, X).map { args =>
             (Type.Ctor1.fromUntyped[AnyK1](args(0)), UntypedType.toTyped[Any](args(1)).as_??)
           }
       }
@@ -349,10 +349,10 @@ no annotation, compiler flag or code generation is needed, the bodies are one li
 
 The convention: the trait extends `Type.Ctor` and the constructor is its **last type parameter**. Then:
 
-- `Type.Ctor.applyArguments[R](ctor)(args*)` applies the constructor to the untyped arguments (proper types and type
+- `Type.Ctor.applyTypeArgs[R](ctor)(args*)` applies the constructor to the untyped arguments (proper types and type
   constructors, in the order of the constructor's parameters) and fails the expansion with an explanation if their
   number, kinds or bounds do not match;
-- `Type.Ctor.unapplyArguments(ctor, tpe)` reads the arguments back like `Type.CtorN.unapply` does: through subtypes,
+- `Type.Ctor.unapplyTypeArgs(ctor, tpe)` reads the arguments back like `Type.CtorN.unapply` does: through subtypes,
   aliases and lambdas that reorder or fix parameters (`None` if the constructor ignores one, or if an argument is not
   within the bounds of its parameter);
 - `Type.Ctor.Of[C]` is the untyped constructor of the evidence type `C`. It is created where it is summoned (a macro on
@@ -362,7 +362,7 @@ The convention: the trait extends `Type.Ctor` and the constructor is its **last 
 Mistakes in the constructor's type are reported while the macro library compiles, e.g.
 `Type.Ctor.Of[Misordered[HigherKinded1, Int]]: the last type argument of Misordered[HigherKinded1, Int] (Int) is not a type
 constructor, while by convention the constructor is the last type argument of a Type.Ctor`, and arguments outside of
-the bounds when the macro expands, e.g. `Type.Ctor.applyArguments: the type argument 1 of my.pkg.ValBox (java.lang.String) is
+the bounds when the macro expands, e.g. `Type.Ctor.applyTypeArgs: the type argument 1 of my.pkg.ValBox (java.lang.String) is
 not within its bounds: >: scala.Nothing <: scala.AnyVal`.
 
 !!! tip "`@GenerateCtor`: let Hearth write the bodies"
