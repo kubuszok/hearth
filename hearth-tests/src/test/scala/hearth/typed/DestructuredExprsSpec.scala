@@ -1137,5 +1137,25 @@ final class DestructuredExprsSpec extends MacroSuite {
         )
       }
     }
+
+    group("parts of a parsed lambda") {
+      import DestructuredExprsFixtures.testLambdaPartMovedOutOfLambda
+
+      test("can be spliced outside of the lambda, also when they capture local values") {
+        val limit = 3
+        val doubledLimit = 6
+        testLambdaPartMovedOutOfLambda("val", (xs: List[Int]) => xs.filter(_ > limit)) <==> Data("List(5, 10)")
+        testLambdaPartMovedOutOfLambda("quote", (xs: List[Int]) => xs.filter(x => x > limit)) <==> Data("List(5, 10)")
+        testLambdaPartMovedOutOfLambda("lambda", (xs: List[Int]) => xs.filter(_ > limit)) <==> Data("List(5, 10)")
+        testLambdaPartMovedOutOfLambda(
+          "val",
+          (xs: List[Int]) =>
+            xs.filter { x =>
+              val doubled = x * 2
+              doubled > doubledLimit
+            }
+        ) <==> Data("List(5, 10)")
+      }
+    }
   }
 }

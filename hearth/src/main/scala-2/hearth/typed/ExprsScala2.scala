@@ -2396,7 +2396,7 @@ trait ExprsScala2 extends Exprs { this: MacroCommonsScala2 =>
 
     override def createVal[A: Type](value: Expr[A], freshName: FreshName): ValDefs[Expr[A]] = {
       val name = freshTerm[A](freshName, value)
-      new ValDefs[Expr[A]](Vector(q"val $name: ${Type[A]} = $value"), c.Expr[A](q"$name"))
+      new ValDefs[Expr[A]](Vector(asGeneratedDefinition(q"val $name: ${Type[A]} = $value")), c.Expr[A](q"$name"))
     }
     override def createVar[A: Type](
         initialValue: Expr[A],
@@ -2404,7 +2404,7 @@ trait ExprsScala2 extends Exprs { this: MacroCommonsScala2 =>
     ): ValDefs[(Expr[A], Expr[A] => Expr[Unit])] = {
       val name = freshTerm[A](freshName, initialValue)
       new ValDefs[(Expr[A], Expr[A] => Expr[Unit])](
-        Vector(q"var $name: ${Type[A]} = $initialValue"),
+        Vector(asGeneratedDefinition(q"var $name: ${Type[A]} = $initialValue")),
         (c.Expr[A](q"$name"), (expr: Expr[A]) => c.Expr[Unit](q"$name = $expr"))
       )
     }
@@ -2508,13 +2508,17 @@ trait ExprsScala2 extends Exprs { this: MacroCommonsScala2 =>
       asGeneratedDefinition(withoutStandIns)
     }
 
-    /** A generated `lazy val` or `def` with its body prepared by [[asGeneratedBody]]. */
+    /** A generated `lazy val` or `def` with its body prepared by [[asGeneratedBody]], or a `val` or `var` with its
+      * right-hand side prepared for the expansion (see `DefinitionsResettler`).
+      */
     private[typed] def asGeneratedDefinition(definition: ValOrDefDef): ValOrDefDef = definition match {
       case DefDef(mods, name, tparams, vparamss, tpt, rhs) =>
         treeCopy.DefDef(definition, mods, name, tparams, vparamss, tpt, asGeneratedBody(vparamss.flatten, rhs))
       case ValDef(mods, name, tpt, rhs) if mods.hasFlag(Flag.LAZY) =>
         treeCopy.ValDef(definition, mods, name, tpt, asGeneratedBody(Nil, rhs))
-      case _ => definition
+      case ValDef(mods, name, tpt, rhs) =>
+        val prepared = new DefinitionsResettler[c.type](c).prepareForExpansion(rhs).asInstanceOf[Tree]
+        if (prepared eq rhs) definition else treeCopy.ValDef(definition, mods, name, tpt, prepared)
     }
 
     /** A generated lambda with its body prepared by [[asGeneratedBody]]. */

@@ -15,6 +15,10 @@ import scala.reflect.macros.blackbox
   * The new owner does not exist until the expansion is typed, so such a tree is untypechecked, to be typed again in its
   * new place, against the type it had (from which e.g. a user's lambda gets its parameter types again). Changing the
   * owners of its symbols instead would break the other places that the same tree is spliced into.
+  *
+  * The same holds for a tree spliced at the top level of the expansion, whose definitions are owned by a place that the
+  * expansion is not in, e.g. an argument of a call inside a lambda passed to the macro (taken out of it with
+  * `DestructuredExpr`), whose definitions are owned by that lambda.
   */
 final private[hearth] class DefinitionsResettler[C <: blackbox.Context](val c: C) {
   import c.universe.*
@@ -33,19 +37,21 @@ final private[hearth] class DefinitionsResettler[C <: blackbox.Context](val c: C
     } ++ templates).toSet
   }
 
-  private def definesSymbolOwnedOutside(typed: Tree): Boolean = {
+  private def definesSymbolOwnedOutside(typed: Tree, isKeptOwner: Symbol => Boolean): Boolean = {
     lazy val definedInside = symbolsDefinedIn(typed)
-    definitionsIn(typed).exists(definition => definition.owner != NoSymbol && !definedInside(definition.owner))
+    definitionsIn(typed).exists { definition =>
+      definition.owner != NoSymbol && !definedInside(definition.owner) && !isKeptOwner(definition.owner)
+    }
   }
 
   // Typing a definition again loses the types it inferred (e.g. of a `val` without a type annotation), so it is done only
   // for the definitions which crash the backend in another owner (local variables of their owner's method).
-  private def definesLocalVariableOwnedOutside(typed: Tree): Boolean = {
+  private def definesLocalVariableOwnedOutside(typed: Tree, isKeptOwner: Symbol => Boolean): Boolean = {
     lazy val definedInside = symbolsDefinedIn(typed)
     typed.exists {
       case tree @ (_: ValDef | _: ModuleDef) if hasSymbol(tree) =>
         val sym = tree.symbol
-        (sym.isModule || sym.asTerm.isLazy || sym.asTerm.isVar) && !definedInside(sym.owner)
+        (sym.isModule || sym.asTerm.isLazy || sym.asTerm.isVar) && !definedInside(sym.owner) && !isKeptOwner(sym.owner)
       case _ => false
     }
   }
@@ -71,7 +77,17 @@ final private[hearth] class DefinitionsResettler[C <: blackbox.Context](val c: C
   /** `tree` (a `Tree` of [[c]]), which is going to be moved into a new owner, with its typed parts that need it
     * prepared for that.
     */
-  def prepareForNewOwner(tree: Any): Any = {
+  def prepareForNewOwner(tree: Any): Any = prepare(tree, _ => false)
+
+  /** `tree` (a `Tree` of [[c]]), which is going to be spliced at the top level of the expansion, with its typed parts
+    * whose definitions are owned by a place the expansion is not in prepared for that.
+    */
+  def prepareForExpansion(tree: Any): Any = {
+    val ownersOfExpansion = Iterator.iterate(c.internal.enclosingOwner)(_.owner).takeWhile(_ != NoSymbol).toSet
+    prepare(tree, ownersOfExpansion)
+  }
+
+  private def prepare(tree: Any, isKeptOwner: Symbol => Boolean): Any = {
     object preparer extends Transformer {
       override def transform(tree: Tree): Tree =
         if (tree.tpe == null) tree match {
@@ -82,9 +98,9 @@ final private[hearth] class DefinitionsResettler[C <: blackbox.Context](val c: C
         else
           tree match {
             case _: DefTree | _: Import =>
-              if (definesLocalVariableOwnedOutside(tree)) c.untypecheck(tree) else tree
-            case _ if !definesSymbolOwnedOutside(tree) => tree
-            case _ if isValue(tree)                    => typedAgain(tree)
+              if (definesLocalVariableOwnedOutside(tree, isKeptOwner)) c.untypecheck(tree) else tree
+            case _ if !definesSymbolOwnedOutside(tree, isKeptOwner) => tree
+            case _ if isValue(tree)                                 => typedAgain(tree)
             // The typer does not look inside a typed tree, so it would not type what was changed there.
             case _ =>
               val transformed = super.transform(tree)

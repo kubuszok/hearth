@@ -4167,6 +4167,13 @@ original tree, and `position: Option[Position]` for reporting errors at the offe
 generated code as a typed expression with `node.toUntypedExpr.asTyped[A]` (e.g. an argument of a `MethodCall`, after
 checking `arg.tpe.Underlying <:< Type[A]`), or with `node.toUntypedExpr.as_??` when only its own type is needed.
 
+A part of a parsed lambda's body that does not use the lambda's parameters (e.g. the predicate in
+`_.items.eachWhere(_.name.startsWith(prefix))`) can be spliced outside of the lambda: into a quote, a `ValDefs` `val`
+or `var`, or a generated lambda or `def`. On Scala 2 the definitions inside such a part (here: the predicate's own
+lambda) are owned by the parsed lambda, so since 0.4.8 Hearth types them again where they are spliced - without it a
+part capturing a local value crashed the compiler ("Could not find proxy for val prefix"), and macros called
+`c.internal.changeOwner` on it. Scala 3 changes the owners when splicing.
+
 ### `MethodCall` and `Applied`
 
 The `MethodCall` node holds a resolved `Method` and its `applied` list mirrors `method.expectations` — each entry
