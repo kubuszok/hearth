@@ -293,7 +293,7 @@ trait UntypedMethods { this: MacroCommons =>
       * many members (e.g. a type class companion with an instance for every standard type), on every expansion:
       *
       * {{{
-      * val ignored = UntypedType.fromTyped[Encoder.type].implicitMethods.filter(_.name == "derived")
+      * val ignored = Type.of[Encoder.type].asUntyped.implicitMethods.filter(_.name == "derived")
       * Expr.summonImplicitIgnoring[Encoder[A]](ignored*)
       * }}}
       *
