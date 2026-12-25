@@ -122,6 +122,14 @@ object ExprsEdgeCasesFixtures {
   private def testSemiEvalApplyImpl[F: Type](function: Expr[F], args: Expr[Seq[Any]])(using q: Quotes): Expr[Data] =
     new ExprsEdgeCasesFixtures(q).testSemiEvalApply[F](function, args)
 
+  inline def testSemiEvalPartialFunction[F](inline pf: F, inline matching: Any, inline notMatching: Any): Data = ${
+    testSemiEvalPartialFunctionImpl[F]('pf, 'matching, 'notMatching)
+  }
+  private def testSemiEvalPartialFunctionImpl[F: Type](pf: Expr[F], matching: Expr[Any], notMatching: Expr[Any])(using
+      q: Quotes
+  ): Expr[Data] =
+    new ExprsEdgeCasesFixtures(q).testSemiEvalPartialFunction[F](pf, matching, notMatching)
+
   inline def testSemiEvalDefaultValues[A]: Data = ${ testSemiEvalDefaultValuesImpl[A] }
   private def testSemiEvalDefaultValuesImpl[A: Type](using q: Quotes): Expr[Data] =
     new ExprsEdgeCasesFixtures(q).testSemiEvalDefaultValues[A]

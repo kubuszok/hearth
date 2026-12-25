@@ -619,6 +619,10 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
           case ValueOfExpr(value) =>
             Right(new scala.ValueOf(value))
 
+          case Block(List(ddef: DefDef), Closure(_, Some(samType)))
+              if samType <:< TypeRepr.of[PartialFunction[Nothing, Any]] =>
+            evalPartialFunction(ddef, locals, overrides)
+
           case Block(List(ddef: DefDef), closure: Closure) =>
             evalLambda(ddef, locals, overrides)
 
@@ -770,12 +774,25 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
           locals: Map[Symbol, Any],
           overrides: Overrides
       ): Result =
-        cases match {
-          case Nil =>
+        matchingCase(scrutinee, cases, locals, overrides).flatMap {
+          case Some((body, caseLocals)) => evalWithLocals(body, caseLocals, overrides)
+          case None                     =>
             Left(NonEmptyVector.one(s"No case of the match matched ${if scrutinee == null then "null" else scrutinee}"))
+        }
+
+      // `Right(Some((body, locals with the case's bindings)))` of the first case whose pattern and guard accept the
+      // scrutinee, `Right(None)` when no case does.
+      private def matchingCase(
+          scrutinee: Any,
+          cases: List[CaseDef],
+          locals: Map[Symbol, Any],
+          overrides: Overrides
+      ): Either[NonEmptyVector[String], Option[(Term, Map[Symbol, Any])]] =
+        cases match {
+          case Nil                                   => Right(None)
           case CaseDef(pattern, guard, body) :: rest =>
             matchPattern(scrutinee, pattern, locals, overrides).flatMap {
-              case None              => evalMatch(scrutinee, rest, locals, overrides)
+              case None              => matchingCase(scrutinee, rest, locals, overrides)
               case Some(boundByCase) =>
                 val caseLocals = locals ++ boundByCase
                 guard.fold[Either[NonEmptyVector[String], Boolean]](Right(true)) { condition =>
@@ -784,8 +801,8 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
                     case other => Left(NonEmptyVector.one(s"The guard of a case evaluated to a non-Boolean: $other"))
                   }
                 } flatMap { accepted =>
-                  if accepted then evalWithLocals(body, caseLocals, overrides)
-                  else evalMatch(scrutinee, rest, locals, overrides)
+                  if accepted then Right(Some((body, caseLocals)))
+                  else matchingCase(scrutinee, rest, locals, overrides)
                 }
             }
         }
@@ -850,6 +867,61 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
               case None => evalLambdaWithBody(allParams, body, locals, overrides)
             }
         }
+      }
+
+      // A `PartialFunction` literal is typed as a closure of a one-parameter method; the compiler implements
+      // `isDefinedAt` from its cases only later, so a `Function1` built from the method would be defined everywhere.
+      private def evalPartialFunction(ddef: DefDef, locals: Map[Symbol, Any], overrides: Overrides): Result =
+        (ddef.paramss.flatMap(_.params), ddef.rhs) match {
+          case (List(param: ValDef), Some(body)) =>
+            unsupportedInLambdaBody(body) match {
+              case Some(construct) =>
+                Left(NonEmptyVector.one(s"Cannot semi-evaluate a partial function whose body uses $construct"))
+              case None =>
+                val casesOnParam = withoutTypedAndInlined(body) match {
+                  case Match(scrutinee, cases) if withoutTypedAndInlined(scrutinee).symbol == param.symbol =>
+                    Some(cases)
+                  case _ => None
+                }
+                Right(new SemiEvaluatedPartialFunction(overrides)({ argument =>
+                  val argumentLocals = locals + (param.symbol -> argument)
+                  casesOnParam match {
+                    case Some(cases) => matchingCase(argument, cases, argumentLocals, overrides)
+                    case None        => Right(Some((body, argumentLocals)))
+                  }
+                }))
+            }
+          case _ => Left(NonEmptyVector.one("Cannot semi-evaluate a partial function that does not take one parameter"))
+        }
+
+      private def withoutTypedAndInlined(term: Term): Term = term match {
+        case Typed(inner, _)        => withoutTypedAndInlined(inner)
+        case Inlined(_, Nil, inner) => withoutTypedAndInlined(inner)
+        case _                      => term
+      }
+
+      // Defined where `matchingCaseOf` finds a case, whose body is evaluated only when the function is applied.
+      final private class SemiEvaluatedPartialFunction(overrides: Overrides)(
+          matchingCaseOf: Any => Either[NonEmptyVector[String], Option[(Term, Map[Symbol, Any])]]
+      ) extends scala.runtime.AbstractPartialFunction[Any, Any] {
+
+        private def caseFor(argument: Any): Option[(Term, Map[Symbol, Any])] =
+          matchingCaseOf(argument) match {
+            case Right(found) => found
+            case Left(errors) => throwErrors(errors)
+          }
+
+        override def isDefinedAt(argument: Any): Boolean = caseFor(argument).isDefined
+
+        override def applyOrElse[A1 <: Any, B1 >: Any](argument: A1, default: A1 => B1): B1 =
+          caseFor(argument) match {
+            case Some((body, caseLocals)) =>
+              evalWithLocals(body, caseLocals, overrides) match {
+                case Right(value) => value.asInstanceOf[B1]
+                case Left(errors) => throwErrors(errors)
+              }
+            case None => default(argument)
+          }
       }
 
       // The lambda's body is only evaluated when the function is applied, long after `semiEval` returned it, so a body

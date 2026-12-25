@@ -1624,6 +1624,10 @@ It handles:
 - **Definitions compiled together with the expansion, when their tree is available** — see
   [below](#definitions-compiled-together-with-the-macro-expansion)
 - **Lambdas** (any arity) — `(x: Int) => x + 1`, including eta-expanded method references; uses `FunctionN` for arity 0–22 and `FunctionXXL` beyond that on Scala 3
+- **`PartialFunction` literals** (since 0.4.8) — `{ case "firstName" => "given" }` typed as a `PartialFunction`
+  evaluates to a `PartialFunction` whose `isDefinedAt` is true only where a case (with its guard) matches, so
+  `applyOrElse`, `lift` and `orElse` work as at runtime. The cases follow the rules of `match` above; a literal with an
+  extractor pattern is refused. A function literal typed as a `PartialFunction` (`n => n * 2`) is defined everywhere
 - **Eta-expanded methods as function arguments** — `config.withMapper(MyUtils.transform)` where a `def` is auto-converted to a function value
 - **Nested combinations** of the above — `Some(List(1, 2, 3).size)`, `2 + "foo".length`, etc.
 - **Inherited members** — methods and vals defined on a parent class but accessed via a module singleton, also through
@@ -1637,8 +1641,8 @@ It cannot handle:
   of a block are evaluated in order)
 - **Extractor patterns** — `case Some(x)`, `case Point(x, y)` and other patterns calling an `unapply`
 - **Lambdas whose body it cannot evaluate** — a lambda is only run when the function is applied, so instead of
-  returning a function that would fail later, `semiEval` fails for a lambda using an extractor pattern, loops, `try`,
-  `return`, assignments or local definitions
+  returning a function that would fail later, `semiEval` fails for a lambda (or a `PartialFunction` literal) using an
+  extractor pattern, loops, `try`, `return`, assignments or local definitions
 - **Lambdas with arity > 22** on Scala 2 (Scala 3 supports any arity via `FunctionXXL`)
 - **`var`s** — the value read at compile time is not the value the `var` would have at runtime
 - **Members of the module being compiled**, except as described [below](#definitions-compiled-together-with-the-macro-expansion)

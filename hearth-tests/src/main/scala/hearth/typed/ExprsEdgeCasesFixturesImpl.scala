@@ -790,6 +790,32 @@ trait ExprsEdgeCasesFixturesImpl { this: MacroCommons =>
     Expr(renderSemiEval(result))
   }
 
+  def testSemiEvalPartialFunction[F: Type](pf: Expr[F], matching: Expr[Any], notMatching: Expr[Any]): Expr[Data] = {
+    def describe(attempt: => Any): Data =
+      try {
+        val value = attempt
+        Data(if (value == null) "null" else value.toString)
+      } catch {
+        case e: Exception =>
+          val cause = Iterator.iterate(e: Throwable)(_.getCause).takeWhile(_ != null).toList.last
+          Data(s"<threw: ${cause.getClass.getSimpleName}: ${removeAnsiColors(String.valueOf(cause.getMessage))}>")
+      }
+    val result = (pf.semiEval, matching.semiEval, notMatching.semiEval) match {
+      case (Right(value: PartialFunction[Any, Any] @unchecked), Right(defined), Right(undefined))
+          if value.isInstanceOf[PartialFunction[?, ?]] =>
+        Data.map(
+          "isDefinedAt(matching)" -> describe(value.isDefinedAt(defined)),
+          "isDefinedAt(notMatching)" -> describe(value.isDefinedAt(undefined)),
+          "apply(matching)" -> describe(value(defined)),
+          "applyOrElse(notMatching, default)" -> describe(value.applyOrElse(undefined, (_: Any) => "<default>")),
+          "lift(notMatching)" -> describe(value.lift(undefined))
+        )
+      case (Right(value), _, _) => Data(s"<not a PartialFunction: ${value.getClass.getName}>")
+      case (Left(errors), _, _) => Data.list(errors.toList.map(error => Data(removeAnsiColors(error)))*)
+    }
+    Expr(result)
+  }
+
   def testSemiEvalDefaultValues[A: Type]: Expr[Data] = {
     implicit val stringType: Type[String] = StringTypeEE
     val defaults = CaseClass.parse[A].toOption.toList.flatMap { caseClass =>

@@ -59,6 +59,12 @@ final private class ExprsEdgeCasesFixtures(val c: blackbox.Context)
   def testSemiEvalApplyImpl[F: c.WeakTypeTag](function: c.Expr[F], args: c.Expr[Any]*): c.Expr[Data] =
     testSemiEvalApply[F](function, args)
 
+  def testSemiEvalPartialFunctionImpl[F: c.WeakTypeTag](
+      pf: c.Expr[F],
+      matching: c.Expr[Any],
+      notMatching: c.Expr[Any]
+  ): c.Expr[Data] = testSemiEvalPartialFunction[F](pf, matching, notMatching)
+
   def testSemiEvalDefaultValuesImpl[A: c.WeakTypeTag]: c.Expr[Data] = testSemiEvalDefaultValues[A]
 
   def testSemiEvalApplicationImpl(f: c.Expr[Int => String], a: c.Expr[Int]): c.Expr[Data] =
@@ -156,6 +162,9 @@ object ExprsEdgeCasesFixtures {
   def testSemiEvalOutcome[A](expr: A): Data = macro ExprsEdgeCasesFixtures.testSemiEvalOutcomeImpl[A]
 
   def testSemiEvalApply[F](function: F, args: Any*): Data = macro ExprsEdgeCasesFixtures.testSemiEvalApplyImpl[F]
+
+  def testSemiEvalPartialFunction[F](pf: F, matching: Any, notMatching: Any): Data =
+    macro ExprsEdgeCasesFixtures.testSemiEvalPartialFunctionImpl[F]
 
   def testSemiEvalDefaultValues[A]: Data = macro ExprsEdgeCasesFixtures.testSemiEvalDefaultValuesImpl[A]
 

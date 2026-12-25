@@ -697,6 +697,9 @@ trait ExprsScala2 extends Exprs { this: MacroCommonsScala2 =>
           case Function(params, body) =>
             evalLambda(params, body, locals, overrides)
 
+          case PartialFunctionLiteral(param, cases) =>
+            evalPartialFunction(param, cases, locals, overrides)
+
           case Block(stats, expr) =>
             evalBlock(stats, expr, locals, overrides)
 
@@ -867,13 +870,26 @@ trait ExprsScala2 extends Exprs { this: MacroCommonsScala2 =>
           locals: Map[Symbol, Any],
           overrides: Overrides
       ): Result =
-        cases match {
-          case Nil =>
+        matchingCase(scrutinee, cases, locals, overrides).flatMap {
+          case Some((body, caseLocals)) => evalWithLocals(body, caseLocals, overrides)
+          case None                     =>
             Left(NonEmptyVector.one(s"No case of the match matched ${if (scrutinee == null) "null" else scrutinee}"))
+        }
+
+      // `Right(Some((body, locals with the case's bindings)))` of the first case whose pattern and guard accept the
+      // scrutinee, `Right(None)` when no case does.
+      private def matchingCase(
+          scrutinee: Any,
+          cases: List[CaseDef],
+          locals: Map[Symbol, Any],
+          overrides: Overrides
+      ): Either[NonEmptyVector[String], Option[(Tree, Map[Symbol, Any])]] =
+        cases match {
+          case Nil             => Right(None)
           case caseDef :: rest =>
             val CaseDef(pattern, guard, body) = caseDef
             matchPattern(scrutinee, pattern, locals, overrides).flatMap {
-              case None              => evalMatch(scrutinee, rest, locals, overrides)
+              case None              => matchingCase(scrutinee, rest, locals, overrides)
               case Some(boundByCase) =>
                 val caseLocals = locals ++ boundByCase
                 val accepted: Either[NonEmptyVector[String], Boolean] =
@@ -884,8 +900,8 @@ trait ExprsScala2 extends Exprs { this: MacroCommonsScala2 =>
                       case other => Left(NonEmptyVector.one(s"The guard of a case evaluated to a non-Boolean: $other"))
                     }
                 accepted.flatMap { isAccepted =>
-                  if (isAccepted) evalWithLocals(body, caseLocals, overrides)
-                  else evalMatch(scrutinee, rest, locals, overrides)
+                  if (isAccepted) Right(Some((body, caseLocals)))
+                  else matchingCase(scrutinee, rest, locals, overrides)
                 }
             }
         }
@@ -980,6 +996,74 @@ trait ExprsScala2 extends Exprs { this: MacroCommonsScala2 =>
             } else method.invoke(this, rawArgs*)
         )
         Right(proxy)
+      }
+
+      // The typer turns a `PartialFunction` literal into an anonymous subclass of `AbstractPartialFunction`, whose
+      // `applyOrElse` matches its parameter against the literal's cases followed by a case calling `default`.
+      private object PartialFunctionLiteral {
+
+        def unapply(tree: Tree): Option[(Symbol, List[CaseDef])] = tree match {
+          case Typed(inner, _) => unapply(inner)
+          case Block(List(anonymousClass: ClassDef), Apply(Select(New(instantiated), termNames.CONSTRUCTOR), Nil))
+              if instantiated.symbol == anonymousClass.symbol &&
+                anonymousClass.symbol.asClass.baseClasses.contains(PartialFunctionClass) =>
+            anonymousClass.impl.body.collectFirst {
+              case DefDef(_, TermName("applyOrElse"), _, List(List(param, default)), _, Match(_, cases))
+                  if cases.lastOption.exists(callsDefault(_, default.symbol)) =>
+                (param.symbol, cases.init)
+            }
+          case _ => None
+        }
+
+        private def callsDefault(caseDef: CaseDef, default: Symbol): Boolean = caseDef.body match {
+          case Apply(Select(function, TermName("apply")), _) => function.symbol == default
+          case _                                             => false
+        }
+
+        private lazy val PartialFunctionClass: Symbol = c.mirror.staticClass("scala.PartialFunction")
+      }
+
+      private def evalPartialFunction(
+          param: Symbol,
+          cases: List[CaseDef],
+          locals: Map[Symbol, Any],
+          overrides: Overrides
+      ): Result =
+        cases.iterator
+          .flatMap(c => unsupportedPattern(c.pat).map("a match with " + _))
+          .++(cases.iterator.flatMap(c => unsupportedInLambdaBody(c.guard).orElse(unsupportedInLambdaBody(c.body))))
+          .toSeq
+          .headOption match {
+          case Some(construct) =>
+            Left(NonEmptyVector.one(s"Cannot semi-evaluate a partial function whose body uses $construct"))
+          case None =>
+            Right(new SemiEvaluatedPartialFunction(overrides)({ argument =>
+              matchingCase(argument, cases, locals + (param -> argument), overrides)
+            }))
+        }
+
+      // Defined where `matchingCaseOf` finds a case, whose body is evaluated only when the function is applied.
+      final private class SemiEvaluatedPartialFunction(overrides: Overrides)(
+          matchingCaseOf: Any => Either[NonEmptyVector[String], Option[(Tree, Map[Symbol, Any])]]
+      ) extends scala.runtime.AbstractPartialFunction[Any, Any] {
+
+        private def caseFor(argument: Any): Option[(Tree, Map[Symbol, Any])] =
+          matchingCaseOf(argument) match {
+            case Right(found) => found
+            case Left(errors) => throwErrors(errors)
+          }
+
+        override def isDefinedAt(argument: Any): Boolean = caseFor(argument).isDefined
+
+        override def applyOrElse[A1 <: Any, B1 >: Any](argument: A1, default: A1 => B1): B1 =
+          caseFor(argument) match {
+            case Some((body, caseLocals)) =>
+              evalWithLocals(body, caseLocals, overrides) match {
+                case Right(value) => value.asInstanceOf[B1]
+                case Left(errors) => throwErrors(errors)
+              }
+            case None => default(argument)
+          }
       }
 
       // The lambda's body is only evaluated when the function is applied, long after `semiEval` returned it, so a body

@@ -563,6 +563,71 @@ final class ExprsEdgeCasesSpec extends MacroSuite {
         )
       }
 
+      test("should evaluate PartialFunction literals into PartialFunctions defined only where a case matches") {
+        import ExprsEdgeCasesFixtures.testSemiEvalPartialFunction
+
+        testSemiEvalPartialFunction[PartialFunction[String, String]](
+          { case "firstName" => "given" },
+          "firstName",
+          "lastName"
+        ) <==> Data.map(
+          "isDefinedAt(matching)" -> Data("true"),
+          "isDefinedAt(notMatching)" -> Data("false"),
+          "apply(matching)" -> Data("given"),
+          "applyOrElse(notMatching, default)" -> Data("<default>"),
+          "lift(notMatching)" -> Data("None")
+        )
+        testSemiEvalPartialFunction[PartialFunction[Any, String]](
+          {
+            case n: Int if n > 10 => "big"
+            case s: String        => s
+          },
+          42,
+          1
+        ) <==> Data.map(
+          "isDefinedAt(matching)" -> Data("true"),
+          "isDefinedAt(notMatching)" -> Data("false"),
+          "apply(matching)" -> Data("big"),
+          "applyOrElse(notMatching, default)" -> Data("<default>"),
+          "lift(notMatching)" -> Data("None")
+        )
+        testSemiEvalPartialFunction[PartialFunction[Int, Int]](
+          { case n if n > 0 => n * 2 },
+          21,
+          -1
+        ) <==> Data.map(
+          "isDefinedAt(matching)" -> Data("true"),
+          "isDefinedAt(notMatching)" -> Data("false"),
+          "apply(matching)" -> Data("42"),
+          "applyOrElse(notMatching, default)" -> Data("<default>"),
+          "lift(notMatching)" -> Data("None")
+        )
+      }
+
+      test("should evaluate a function literal typed as a PartialFunction into a PartialFunction defined everywhere") {
+        import ExprsEdgeCasesFixtures.testSemiEvalPartialFunction
+
+        testSemiEvalPartialFunction[PartialFunction[Int, Int]](n => n * 2, 21, -1) <==> Data.map(
+          "isDefinedAt(matching)" -> Data("true"),
+          "isDefinedAt(notMatching)" -> Data("true"),
+          "apply(matching)" -> Data("42"),
+          "applyOrElse(notMatching, default)" -> Data("-2"),
+          "lift(notMatching)" -> Data("Some(-2)")
+        )
+      }
+
+      test("should refuse PartialFunction literals whose cases cannot be evaluated") {
+        import ExprsEdgeCasesFixtures.testSemiEvalPartialFunction
+
+        testSemiEvalPartialFunction[PartialFunction[Option[Int], Int]](
+          { case Some(n) => n },
+          Some(1),
+          None
+        ) <==> Data.list(
+          Data("Cannot semi-evaluate a partial function whose body uses a match with an extractor pattern")
+        )
+      }
+
       test("method Expr.semiEval with overrides uses an EvalOverride for the matching type, also for nested values") {
         checkAll(
           ("\"replace\", \"abc\"", testSemiEvalWithOverride("replace", "abc"), Data("OVERRIDDEN (java.lang.String)")),
