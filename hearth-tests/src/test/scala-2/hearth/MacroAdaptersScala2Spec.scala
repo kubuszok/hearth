@@ -7,6 +7,17 @@ import hearth.examples.adapters.*
   */
 final class MacroAdaptersScala2Spec extends MacroSuite {
 
+  group("@MacroAdapters in a file without import scala.language.experimental.macros") {
+
+    test("generates macro entry points in an object, a trait and a class with a companion") {
+      import hearth.data.Data
+      import hearth.examples.adaptersnoimport.*
+      ObjectHolder.noParameters <==> Data("no parameters")
+      TraitHolderInstance.noParameters <==> Data("no parameters")
+      ClassHolder.instance.noParameters <==> Data("no parameters")
+    }
+  }
+
   group("Expr.macroReceiver") {
     import MacroAdaptersFixtures.*
 
