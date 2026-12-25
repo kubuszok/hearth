@@ -69,23 +69,10 @@ final class IsCollectionProviderForJavaDictionary extends StandardMacroExtension
           override type Value = Value0
           implicit override val Value: Type[Value] = valueType
           override def factory: Expr[scala.collection.Factory[Pair, CtorResult]] = Expr.quote {
-            new scala.collection.Factory[Pair, A] {
-              override def newBuilder: scala.collection.mutable.Builder[Pair, A] =
-                new scala.collection.mutable.Builder[Pair, A] {
-                  private val impl = Expr.splice(emptyDictExpr)
-                  override def clear(): Unit = impl match {
-                    case hashtable: java.util.Hashtable[?, ?] => hashtable.clear()
-                    case dictionary                           =>
-                      dictionary.synchronized {
-                        val keys = java.util.Collections.list(dictionary.keys())
-                        keys.forEach(dictionary.remove)
-                      }
-                  }
-                  override def result(): A = impl
-                  override def addOne(elem: Pair): this.type = { impl.put(elem._1, elem._2); this }
-                }
-              override def fromSpecific(it: IterableOnce[Pair]): A = newBuilder.addAll(it).result()
-            }
+            hearth.runtime.StatefulFactory.ofResult[Pair, A](
+              () => Expr.splice(emptyDictExpr),
+              (dictionary: A, pair: Pair) => { dictionary.put(pair._1, pair._2); () }
+            )
           }
           @scala.annotation.nowarn
           override def build: CtorLikeOf[scala.collection.mutable.Builder[Pair, CtorResult], A] = {
@@ -119,17 +106,10 @@ final class IsCollectionProviderForJavaDictionary extends StandardMacroExtension
               .to(Iterable)
           }
         def factoryExpr: Expr[scala.collection.Factory[(String, String), java.util.Properties]] = Expr.quote {
-          new scala.collection.Factory[(String, String), java.util.Properties] {
-            override def newBuilder: scala.collection.mutable.Builder[(String, String), java.util.Properties] =
-              new scala.collection.mutable.Builder[(String, String), java.util.Properties] {
-                private val impl = new java.util.Properties()
-                override def clear(): Unit = impl.clear()
-                override def result(): java.util.Properties = impl
-                override def addOne(elem: (String, String)): this.type = { impl.put(elem._1, elem._2); this }
-              }
-            override def fromSpecific(it: IterableOnce[(String, String)]): java.util.Properties =
-              newBuilder.addAll(it).result()
-          }
+          hearth.runtime.StatefulFactory.ofResult[(String, String), java.util.Properties](
+            () => new java.util.Properties(),
+            (properties: java.util.Properties, pair: (String, String)) => { properties.put(pair._1, pair._2); () }
+          )
         }
         val buildExpr = (expr: Expr[scala.collection.mutable.Builder[(String, String), java.util.Properties]]) =>
           Expr.quote(Expr.splice(expr).result())

@@ -421,6 +421,181 @@ To plan your API changes in advance, and check how you could evolve it without b
 
 For broader guidance on publishing and maintaining Scala libraries, see the [Library Author Guide](https://docs.scala-lang.org/overviews/contributors/index.html) and [Resources & Further Reading](resources.md).
 
+## How to make a macro fast?
+
+A macro has two costs: the code it **generates** runs in your users' programs, and the macro itself runs in their
+**compiler**, once per expansion. Different people pay them at different times, so measure both. Measure before you
+optimize, too: several obvious-looking optimizations turned out not to matter (they are listed at the end).
+
+### Runtime: what the generated code costs
+
+The [derivation checklist](derivation-checklist.md#generated-code-quality) lists the rules in short form. Here is why
+they matter.
+
+#### Build instances with a factory and lambdas, not an anonymous class per expansion
+
+Every expansion of `new TC[A] { def ... }` compiles to its own `.class` file. Derive a few hundred instances, and that
+is a few hundred classes to load, verify and keep in metaspace. Put one factory in your runtime code instead, and call
+it with lambdas. A lambda compiles to `invokedynamic`, and no `.class` file is written for it:
+
+```scala
+// runtime code (public, checked with MiMa)
+object ShowFactories {
+  def instance[A](f: A => String): Show[A] = new Show[A] { def show(a: A): String = f(a) }
+}
+
+// macro
+Expr.quote { ShowFactories.instance[A]((a: A) => Expr.splice(showBody(Expr.quote(a)))) }
+```
+
+Kindlings measured this switch with JMH: the instances run as fast as before (throughput within the error margin),
+creating them is not slower (sometimes faster, sometimes the same), each derived instance no longer adds a class, and
+each one adds about a third of the bytecode it used to. In test suites that derive instances at hundreds of call
+sites, anonymous classes were most of the compiled classes (about 3 MB per Scala version in one library we checked).
+
+If the type class is a SAM (a single abstract method, no constructor parameters, no fields), you do not even need a
+factory: a lambda ascribed to the type class, `((a: A) => ...): Show[A]`, is an instance. On Scala 3 it never gets a
+class of its own. Scala 2.13 writes an anonymous class for it when the trait also has concrete methods (checked with
+both compilers), so keep SAM type classes you derive on Scala 2 free of concrete members, or use a factory.
+
+Keep the anonymous class only when you must: a mock or a proxy has to subclass the user's type (see
+`AnonymousInstance`), the type class has many methods with big bodies, or a framework serializes the instance and a
+lambda would capture the wrong outer object.
+
+Hearth follows the same rule in the code it emits itself (since 0.4.8): `isCollection.factory` refers to the
+collection's own `Factory` (`List`, `Vector`, `Map`, ..., but also `Option`, `::`, `String` and `Iterator`) or, for
+Java collections, creates `hearth.runtime.StatefulFactory` with lambdas, and `TypeName.derived` creates
+`TypeName.Precomputed`. Earlier versions wrote an anonymous `Factory` and `Builder` at every use, and an anonymous
+`TypeName` per expansion: 179 of the 320 anonymous classes in Hearth's own test classes, per Scala version.
+
+#### Cache once per instance, not once per call
+
+Wrap the **whole instance** in `cache.toValDefs.use { _ => ... }`. Then the summoned instances, regular expressions and
+helper `def`s are created once, when the instance is. If you wrap only a method body instead, they are local values
+created again on every call - Kindlings saw a 6x slowdown from that.
+
+Hearth leaves out the cached `def`s and `lazy val`s that nothing refers to. Past 16 cached `lazy val`s in one scope it
+moves them into a holder object (one extra class), because a local definition that captures hundreds of local
+`lazy val`s would exceed the JVM limit of 254 method parameters. `hearth.lazyValHolderThreshold` and
+`hearth.lazyValHolderSize` control this, see [`ValDefs`](basic-utilities.md#valdefs).
+
+Do not emit a local `lazy val` in code that runs per call: each one allocates a holder and initializes through a
+synchronized block.
+
+#### Decide at compile time what is known at compile time
+
+If the configuration can be evaluated with `Expr.semiEval`, branch in the macro and emit only the code that is needed:
+precomputed field names, no `if (config.x)` per field. Keep the runtime path as a fallback, because `semiEval` refuses
+some inputs (for example a configuration defined in the module being compiled), and test that path too.
+
+Built-in types (`Int`, `String`, ...) can be written with direct calls instead of a summoned instance. Only do it when
+the user has not provided an implicit for the type: check with `Expr.summoning` / `Expr.summonImplicitIgnoring`.
+
+#### Avoid boxing and a closure per element
+
+- Accumulate decoded fields in typed local `var`s (`ValDefs.createVar`), not in an `Array[Any]`: the array boxes every
+  primitive and needs a cast per field.
+- Traverse collections with `isCollection.foreach(expr)(item => body)`. It splices the body into a loop with no
+  `Function1` per element, and the standard providers iterate without copying (arrays and strings by index, `Option`
+  with `isDefined`, iterators and Java collections with their own iterators). A runtime helper that takes a
+  `Function1` (`encodeIterable(xs, f)`) is easier to write and slower in megamorphic code.
+- Pre-size builders with `sizeHintForBuilder` (a negative size at runtime means "unknown"). When Chimney's generated
+  code stopped pre-sizing them, building `Array` targets ran at 0.55x the earlier speed in its JMH benchmarks; with the
+  size hint back, at 0.99x.
+
+#### Keep generated methods small and linear
+
+HotSpot never JIT-compiles a method over 8000 bytes of bytecode, and 64 KB is a compile error ("Method too large").
+Code that grows faster than linearly with the number of fields crosses both limits on wide types: in Kindlings one
+decoder became 5x slower at about 26 fields with default values, and failed to compile at 88. The rules and how to
+test them are in [Keep generated code flat when it grows with the input](#keep-generated-code-flat-when-it-grows-with-the-input)
+and the [derivation checklist](derivation-checklist.md#keep-the-generated-code-linear). Add a test that derives the
+instance for a 100-field type and fails when any generated method exceeds 8000 bytes, on both Scala versions.
+
+#### Check what you emit
+
+- `javap -c -p` the classes that call your macro. Look for `BoxesRunTime`, `Function1.apply` in loops, one `$anon`
+  class per derived type, and `LazyRef` in methods that run per call.
+- JMH-benchmark the generated code against hand-written code or against the library you replace. Include a wide type
+  and the runtime-configuration path, and use `-prof gc` for allocations.
+
+### Compile time: what the expansion costs
+
+A Hearth macro costs about as much as a hand-written one doing the same work. What makes a build slow is how many
+expansions there are and how much each one does: implicit searches, listing members, deriving the same types again.
+The numbers below come from compiling the same code with and without each change, comparing the compiler thread's CPU
+time over several runs.
+
+#### Derive a type graph once, not at every call site
+
+One expansion that derives a whole graph, with a cached `def` per type, is cheaper than an implicit search that
+enters your macro again for each nested type, which is cheaper again than deriving the graph again at every call site
+(see [sanely-automatic derivation](#use-sanely-automatic-type-class-derivation)). An implicit search costs 10-100x more
+than setting up Hearth for an expansion (microseconds).
+
+If users derive at every call (`x.toJson` through an `inline`/implicit entry point with automatic derivation), each call
+site is a new expansion that derives everything again - and, with an anonymous class, adds a class. Tell users to
+define instances once where it matters (`derives`, a `given`/`implicit val`), or offer a way to restrict where
+derivation happens.
+
+#### Give up early, before the expensive work
+
+`CaseClass.parse`, summoning and printing types for messages cost much more than setting Hearth up. A macro that the
+compiler tries for many types it cannot handle (an implicit macro tried for every type in scope) should check the cheap
+condition first and abort before parsing.
+
+#### Keep `Log.namedScope` and `Rule.yielded` texts cheap
+
+`Log.info` takes its message by name, so it costs nothing when logging is off. `Log.namedScope(name)` and
+`Rule.yielded(reasons*)` do not: a scope named `s"Encoding ${field.prettyPrint}"` prints the type on every expansion,
+even with logging off. Use constant names, or names built from cheap strings (`Type.shortName`, field names), and put
+the details in a `Log.info` inside the scope. Printing a type is memoized per expansion, so you do not need your own
+cache, but the first print of a type, or any print of an `Expr`, still costs microseconds. Key your caches by type
+(`Type.Cache`, `ValDefsCache` compare types with `=:=`), not by printed names.
+
+#### List members untyped when you only need names or symbols
+
+`Type[A].methods` describes every member as a typed `Method`, resolving all its parameter and return types. To build
+an ignore list for implicit search, or to find one member by name, use the untyped listings
+`UntypedType.implicitMethods` and `UntypedType.unsortedMethodsNamed`, and `unsortedMethods` when the order does not
+matter. On a companion object with 300 members this was 0.05-0.2 ms per expansion instead of 0.4-0.55 ms.
+
+#### Build trees flat
+
+A `foldRight` of `::` quotes makes a tree nested once per element: typing and transforming it doubled the compile time
+of a test file in our measurement, and a few hundred elements overflow the compiler's stack. Build the list with one
+quote, `Expr.quote(List[A](Expr.splice(VarArgs.from[A](items))*))`, or with `Expr.concatLists` / `Expr.foldRightChunked`
+when you must combine parts. The same goes for statements: a `foldLeft` that wraps the block built so far in a new
+`{ acc; next }` per field nests the statements once per field. Put them in one block instead, see
+[Code for many cases or items](basic-utilities.md#code-for-many-cases-or-items-since-048).
+
+#### Quotes cost a few microseconds per use on Scala 3
+
+Scala 3 unpickles a quote the first time an expansion uses it, and copies the tree at each further use in the same
+expansion. We measured about 4-5 µs per use more than the same tree built with `quotes.reflect` (400 expansions using
+one quote 50 times each). Cross Quotes compile to ordinary quotes, so they cost the same as native quotes (within the
+noise of the same measurement), with the default post-typer rewriting or with `typed=false`. A macro with few quotes
+per expansion but many tiny expansions pays the unpickling every time. This matters only for tens of thousands of
+quote uses per compilation; rewriting per-field code into hand-built trees is rarely worth the maintenance cost.
+
+#### Profile before you change anything
+
+- `-Xmacro-settings:hearth.mioBenchmarkScopes=true` with `hearth.mioBenchmarkFlameGraphDir=<dir>` writes a flame graph
+  of your named scopes per expansion (see [Micro FP](micro-fp.md#benchmarking-scopes-and-flame-graphs)).
+- For the whole compilation, record JFR on a HotSpot JDK (e.g. Temurin) and filter the stacks to your macro package
+  and to `hearth`.
+- Compare the compiler thread's CPU time over several runs, not one wall-clock time: on a busy machine the wall clock
+  varies by 20-40%.
+
+#### What did not help
+
+These looked promising and were measured, so you do not have to try them:
+
+- Making Hearth's set-up lazier: it takes microseconds per expansion.
+- Caching printed type names yourself: Hearth already does.
+- Replacing quotes with hand-built trees across a whole library: one library's test suites compiled in the same time
+  with and without such replacements.
+
 ## How to debug macros, implicits and other metaprogramming utilities?
 
 Debugging macros, implicit resolution, and compiler behavior in Scala relies on a mix of compiler flags, AST inspection, and controlled instrumentation. The techniques below are well-established, documented, and commonly used in real compiler and library work.

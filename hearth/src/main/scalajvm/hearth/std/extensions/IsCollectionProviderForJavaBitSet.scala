@@ -49,16 +49,11 @@ final class IsCollectionProviderForJavaBitSet extends StandardMacroExtension { l
           override type CtorResult = A
           implicit override val CtorResult: Type[CtorResult] = A
           override def factory: Expr[scala.collection.Factory[Int, CtorResult]] = Expr.quote {
-            new scala.collection.Factory[Int, A] {
-              override def newBuilder: scala.collection.mutable.Builder[Int, A] =
-                new scala.collection.mutable.Builder[Int, A] {
-                  private val impl = new java.util.BitSet()
-                  override def clear(): Unit = impl.clear()
-                  override def result(): A = impl.asInstanceOf[A]
-                  override def addOne(elem: Int): this.type = { impl.set(elem); this }
-                }
-              override def fromSpecific(it: IterableOnce[Int]): A = newBuilder.addAll(it).result()
-            }
+            new hearth.runtime.StatefulFactory[Int, java.util.BitSet, A](
+              () => new java.util.BitSet(),
+              (bitSet: java.util.BitSet, item: Int) => bitSet.set(item),
+              (bitSet: java.util.BitSet) => bitSet.asInstanceOf[A]
+            )
           }
           @scala.annotation.nowarn
           override def build: CtorLikeOf[scala.collection.mutable.Builder[Int, CtorResult], A] = {

@@ -942,6 +942,27 @@ final class StdExtensionsJvmSpec extends MacroSuite {
           Data.list(Data("1")),
           Data.list(Data("1"), Data("2"))
         )
+        testBuildAndIterate[java.util.stream.IntStream] <==> built(
+          Data.list(Data("1")),
+          Data.list(Data("1"), Data("2"))
+        )
+        testBuildAndIterate[java.lang.Iterable[Int]] <==> built(Data.list(Data("1")), Data.list(Data("1"), Data("2")))
+        testBuildAndIterate[java.util.Enumeration[Int]] <==> built(
+          Data.list(Data("1")),
+          Data.list(Data("1"), Data("2"))
+        )
+        testBuildAndIterate[java.util.LinkedHashSet[String]] <==> built(
+          Data.list(Data("a")),
+          Data.list(Data("a"), Data("b"))
+        )
+        testBuildAndIterate[java.util.LinkedHashMap[Int, String]] <==> built(
+          Data.list(Data("1=a")),
+          Data.list(Data("1=a"), Data("2=b"))
+        )
+        testBuildAndIterate[java.util.Hashtable[Int, String]] <==> built(
+          Data.list(Data("(1,a)")),
+          Data.list(Data("(2,b)"), Data("(1,a)"))
+        )
       }
 
       test("size hint is computed for Java collections and absent for single-pass sources") {

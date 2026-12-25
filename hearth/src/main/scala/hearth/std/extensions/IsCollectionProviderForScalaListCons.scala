@@ -33,10 +33,7 @@ final class IsCollectionProviderForScalaListCons extends StandardMacroExtension 
           override type CtorResult = List[Item]
           implicit override val CtorResult: Type[CtorResult] = listItemType
           override def factory: Expr[scala.collection.Factory[Item, CtorResult]] = Expr.quote {
-            new scala.collection.Factory[Item, List[Item]] {
-              override def newBuilder: scala.collection.mutable.Builder[Item, List[Item]] = List.newBuilder[Item]
-              override def fromSpecific(it: IterableOnce[Item]): List[Item] = List.from(it)
-            }
+            List.iterableFactory[Item]
           }
           override def build: CtorLikeOf[scala.collection.mutable.Builder[Item, CtorResult], A] =
             CtorLikeOf.EitherStringOrValue(

@@ -5,8 +5,8 @@ package extensions
 /** Macro extension providing support for [[String]] as a collection of [[Char]].
   *
   * Treats [[String]] as [[IsCollectionOf]][String, Char]. Converts to [[scala.collection.Iterable]] by wrapping in
-  * [[scala.collection.immutable.WrappedString]], and provides a [[scala.collection.Factory]] implementation using
-  * [[StringBuilder]]. Treats it as a type without smart constructors.
+  * [[scala.collection.immutable.WrappedString]], iterates it by index in `foreach`, and uses the standard library's
+  * `Factory.stringFactory`. Treats it as a type without smart constructors.
   *
   * @since 0.3.0
   */
@@ -31,19 +31,19 @@ final class IsCollectionProviderForString extends StandardMacroExtension { loade
           override def sizeHintForBuilder(value: Expr[A]): Option[Expr[Int]] = Some(Expr.quote {
             Expr.splice(value).asInstanceOf[String].length
           })
+          override def foreach(value: Expr[A])(f: Expr[Char] => Expr[Unit]): Expr[Unit] = Expr.quote {
+            val string = Expr.splice(value).asInstanceOf[String]
+            var index = 0
+            while (index < string.length) {
+              val item = string.charAt(index)
+              Expr.splice(f(Expr.quote(item)))
+              index += 1
+            }
+          }
           override type CtorResult = A
           implicit override val CtorResult: Type[CtorResult] = A
           override def factory: Expr[scala.collection.Factory[Char, CtorResult]] = Expr.quote {
-            new scala.collection.Factory[Char, A] {
-              override def newBuilder: scala.collection.mutable.Builder[Char, A] =
-                new scala.collection.mutable.Builder[Char, A] {
-                  private val impl = new StringBuilder
-                  override def clear(): Unit = impl.clear()
-                  override def result(): A = impl.result().asInstanceOf[A]
-                  override def addOne(elem: Char): this.type = { impl.addOne(elem); this }
-                }
-              override def fromSpecific(it: IterableOnce[Char]): A = newBuilder.addAll(it).result()
-            }
+            scala.collection.Factory.stringFactory.asInstanceOf[scala.collection.Factory[Char, A]]
           }
           override def build: CtorLikeOf[scala.collection.mutable.Builder[Char, CtorResult], A] =
             CtorLikeOf.PlainValue(

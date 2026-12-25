@@ -59,8 +59,10 @@ final class IsCollectionProviderForJavaCollection extends StandardMacroExtension
           emptyCollExpr: Expr[A]
       ): IsCollection[A] =
         Existential[IsCollectionOf[A, *], Item](new IsCollectionOf[A, Item] {
+          // Typed as a `java.util.Collection`, so that `asScala` wraps it as a plain `Iterable` even when it is a Set:
+          // a `mutable.Set` wrapper would make `map` on the result drop elements that map to equal values.
           override def asIterable(value: Expr[A]): Expr[Iterable[Item]] = Expr.quote {
-            scala.jdk.javaapi.CollectionConverters.asScala(Expr.splice(value).iterator()).to(Iterable)
+            scala.jdk.javaapi.CollectionConverters.asScala(Expr.splice(value): java.util.Collection[Item])
           }
           override def sizeHintForBuilder(value: Expr[A]): Option[Expr[Int]] = Some(Expr.quote {
             Expr.splice(value).size()
@@ -76,16 +78,10 @@ final class IsCollectionProviderForJavaCollection extends StandardMacroExtension
           override type CtorResult = A
           implicit override val CtorResult: Type[CtorResult] = A
           override def factory: Expr[scala.collection.Factory[Item, CtorResult]] = Expr.quote {
-            new scala.collection.Factory[Item, A] {
-              override def newBuilder: scala.collection.mutable.Builder[Item, A] =
-                new scala.collection.mutable.Builder[Item, A] {
-                  private val impl = Expr.splice(emptyCollExpr)
-                  override def clear(): Unit = impl.clear()
-                  override def result(): A = impl
-                  override def addOne(elem: Item): this.type = { impl.add(elem); this }
-                }
-              override def fromSpecific(it: IterableOnce[Item]): A = newBuilder.addAll(it).result()
-            }
+            hearth.runtime.StatefulFactory.ofResult[Item, A](
+              () => Expr.splice(emptyCollExpr),
+              (collection: A, item: Item) => { collection.add(item); () }
+            )
           }
           @scala.annotation.nowarn
           override def build: CtorLikeOf[scala.collection.mutable.Builder[Item, CtorResult], A] = {
@@ -115,11 +111,7 @@ final class IsCollectionProviderForJavaCollection extends StandardMacroExtension
         implicit val Item: Type[Item] = itemType
         Existential[IsCollectionOf[A, *], Item](new IsCollectionOf[A, Item] {
           override def asIterable(value: Expr[A]): Expr[Iterable[Item]] = Expr.quote {
-            scala.jdk.javaapi.CollectionConverters
-              .asScala(
-                Expr.splice(value).asInstanceOf[java.util.Set[Item]].iterator()
-              )
-              .to(Iterable)
+            scala.jdk.javaapi.CollectionConverters.asScala(Expr.splice(value).asInstanceOf[java.util.Collection[Item]])
           }
           override def sizeHintForBuilder(value: Expr[A]): Option[Expr[Int]] = Some(Expr.quote {
             Expr.splice(value).asInstanceOf[java.util.Set[Item]].size()
@@ -128,37 +120,27 @@ final class IsCollectionProviderForJavaCollection extends StandardMacroExtension
           implicit override val CtorResult: Type[CtorResult] = A
           override def factory: Expr[scala.collection.Factory[Item, CtorResult]] =
             Expr.quote {
-              new scala.collection.Factory[Item, A] {
-                override def newBuilder: scala.collection.mutable.Builder[Item, A] =
-                  new scala.collection.mutable.Builder[Item, A] {
-                    @SuppressWarnings(Array("unchecked"))
-                    private val impl: java.util.EnumSet[?] = {
-                      // Bypass EnumSet.noneOf type bound (E <: Enum[E]) via reflection:
-                      // Scala 2 cannot infer E for the static method call due to
-                      // F-bounded polymorphism + Class invariance.
-                      //
-                      // Resolve the reflective classes via `Class.forName` STRINGS rather than
-                      // `classOf[java.util.EnumSet[?]]` / `classOf[java.lang.Class[?]]` wildcard literals: those print
-                      // RAW (`classOf[java.util.EnumSet]`) after a downstream `c.untypecheck` + re-typecheck on Scala 2
-                      // and fail with "class EnumSet takes type parameters". `Class.forName` strings survive re-typecheck
-                      // unchanged.
-                      val cls: java.lang.Class[?] = Expr.splice(enumClassExpr)
-                      java.lang.Class
-                        .forName("java.util.EnumSet")
-                        .getMethod("noneOf", java.lang.Class.forName("java.lang.Class"))
-                        .invoke(null, cls)
-                        .asInstanceOf[java.util.EnumSet[?]]
-                    }
-                    override def clear(): Unit = impl.clear()
-                    override def result(): A = impl.asInstanceOf[A]
-                    override def addOne(elem: Item): this.type = {
-                      impl.asInstanceOf[java.util.Set[AnyRef]].add(elem.asInstanceOf[AnyRef]);
-                      this
-                    }
-                  }
-                override def fromSpecific(it: IterableOnce[Item]): A =
-                  newBuilder.addAll(it).result()
-              }
+              new hearth.runtime.StatefulFactory[Item, java.util.Set[AnyRef], A](
+                () => {
+                  // Bypass EnumSet.noneOf type bound (E <: Enum[E]) via reflection:
+                  // Scala 2 cannot infer E for the static method call due to
+                  // F-bounded polymorphism + Class invariance.
+                  //
+                  // Resolve the reflective classes via `Class.forName` STRINGS rather than
+                  // `classOf[java.util.EnumSet[?]]` / `classOf[java.lang.Class[?]]` wildcard literals: those print
+                  // RAW (`classOf[java.util.EnumSet]`) after a downstream `c.untypecheck` + re-typecheck on Scala 2
+                  // and fail with "class EnumSet takes type parameters". `Class.forName` strings survive re-typecheck
+                  // unchanged.
+                  val cls: java.lang.Class[?] = Expr.splice(enumClassExpr)
+                  java.lang.Class
+                    .forName("java.util.EnumSet")
+                    .getMethod("noneOf", java.lang.Class.forName("java.lang.Class"))
+                    .invoke(null, cls)
+                    .asInstanceOf[java.util.Set[AnyRef]]
+                },
+                (enumSet: java.util.Set[AnyRef], item: Item) => { enumSet.add(item.asInstanceOf[AnyRef]); () },
+                (enumSet: java.util.Set[AnyRef]) => enumSet.asInstanceOf[A]
+              )
             }
           override def build: CtorLikeOf[scala.collection.mutable.Builder[Item, CtorResult], A] =
             CtorLikeOf.PlainValue(

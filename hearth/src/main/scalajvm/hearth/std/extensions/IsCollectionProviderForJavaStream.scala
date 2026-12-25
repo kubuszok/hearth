@@ -58,16 +58,11 @@ final class IsCollectionProviderForJavaStream extends StandardMacroExtension { l
           override type CtorResult = A
           implicit override val CtorResult: Type[CtorResult] = A
           override def factory: Expr[scala.collection.Factory[Item, CtorResult]] = Expr.quote {
-            new scala.collection.Factory[Item, A] {
-              override def newBuilder: scala.collection.mutable.Builder[Item, A] =
-                new scala.collection.mutable.Builder[Item, A] {
-                  private var impl = java.util.stream.Stream.builder[Item]()
-                  override def clear(): Unit = impl = java.util.stream.Stream.builder[Item]()
-                  override def result(): A = impl.build().asInstanceOf[A]
-                  override def addOne(elem: Item): this.type = { impl.add(elem); this }
-                }
-              override def fromSpecific(it: IterableOnce[Item]): A = newBuilder.addAll(it).result()
-            }
+            new hearth.runtime.StatefulFactory[Item, java.util.stream.Stream.Builder[Item], A](
+              () => java.util.stream.Stream.builder[Item](),
+              (builder: java.util.stream.Stream.Builder[Item], item: Item) => builder.accept(item),
+              (builder: java.util.stream.Stream.Builder[Item]) => builder.build().asInstanceOf[A]
+            )
           }
           @scala.annotation.nowarn
           override def build: CtorLikeOf[scala.collection.mutable.Builder[Item, CtorResult], A] = {
@@ -108,16 +103,11 @@ final class IsCollectionProviderForJavaStream extends StandardMacroExtension { l
           override type CtorResult = A
           implicit override val CtorResult: Type[CtorResult] = A
           override def factory: Expr[scala.collection.Factory[Int, CtorResult]] = Expr.quote {
-            new scala.collection.Factory[Int, A] {
-              override def newBuilder: scala.collection.mutable.Builder[Int, A] =
-                new scala.collection.mutable.Builder[Int, A] {
-                  private var impl = java.util.stream.IntStream.builder()
-                  override def clear(): Unit = impl = java.util.stream.IntStream.builder()
-                  override def result(): A = impl.build().asInstanceOf[A]
-                  override def addOne(elem: Int): this.type = { impl.add(elem); this }
-                }
-              override def fromSpecific(it: IterableOnce[Int]): A = newBuilder.addAll(it).result()
-            }
+            new hearth.runtime.StatefulFactory[Int, java.util.stream.IntStream.Builder, A](
+              () => java.util.stream.IntStream.builder(),
+              (builder: java.util.stream.IntStream.Builder, item: Int) => builder.accept(item),
+              (builder: java.util.stream.IntStream.Builder) => builder.build().asInstanceOf[A]
+            )
           }
           @scala.annotation.nowarn
           override def build: CtorLikeOf[scala.collection.mutable.Builder[Int, CtorResult], A] = {
@@ -158,16 +148,11 @@ final class IsCollectionProviderForJavaStream extends StandardMacroExtension { l
           override type CtorResult = A
           implicit override val CtorResult: Type[CtorResult] = A
           override def factory: Expr[scala.collection.Factory[Long, CtorResult]] = Expr.quote {
-            new scala.collection.Factory[Long, A] {
-              override def newBuilder: scala.collection.mutable.Builder[Long, A] =
-                new scala.collection.mutable.Builder[Long, A] {
-                  private var impl = java.util.stream.LongStream.builder()
-                  override def clear(): Unit = impl = java.util.stream.LongStream.builder()
-                  override def result(): A = impl.build().asInstanceOf[A]
-                  override def addOne(elem: Long): this.type = { impl.add(elem); this }
-                }
-              override def fromSpecific(it: IterableOnce[Long]): A = newBuilder.addAll(it).result()
-            }
+            new hearth.runtime.StatefulFactory[Long, java.util.stream.LongStream.Builder, A](
+              () => java.util.stream.LongStream.builder(),
+              (builder: java.util.stream.LongStream.Builder, item: Long) => builder.accept(item),
+              (builder: java.util.stream.LongStream.Builder) => builder.build().asInstanceOf[A]
+            )
           }
           @scala.annotation.nowarn
           override def build: CtorLikeOf[scala.collection.mutable.Builder[Long, CtorResult], A] = {
@@ -209,16 +194,11 @@ final class IsCollectionProviderForJavaStream extends StandardMacroExtension { l
           override type CtorResult = A
           implicit override val CtorResult: Type[CtorResult] = A
           override def factory: Expr[scala.collection.Factory[Double, CtorResult]] = Expr.quote {
-            new scala.collection.Factory[Double, A] {
-              override def newBuilder: scala.collection.mutable.Builder[Double, A] =
-                new scala.collection.mutable.Builder[Double, A] {
-                  private var impl = java.util.stream.DoubleStream.builder()
-                  override def clear(): Unit = impl = java.util.stream.DoubleStream.builder()
-                  override def result(): A = impl.build().asInstanceOf[A]
-                  override def addOne(elem: Double): this.type = { impl.add(elem); this }
-                }
-              override def fromSpecific(it: IterableOnce[Double]): A = newBuilder.addAll(it).result()
-            }
+            new hearth.runtime.StatefulFactory[Double, java.util.stream.DoubleStream.Builder, A](
+              () => java.util.stream.DoubleStream.builder(),
+              (builder: java.util.stream.DoubleStream.Builder, item: Double) => builder.accept(item),
+              (builder: java.util.stream.DoubleStream.Builder) => builder.build().asInstanceOf[A]
+            )
           }
           @scala.annotation.nowarn
           override def build: CtorLikeOf[scala.collection.mutable.Builder[Double, CtorResult], A] = {

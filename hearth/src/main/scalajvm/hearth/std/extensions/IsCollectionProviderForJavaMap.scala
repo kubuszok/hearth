@@ -65,11 +65,9 @@ final class IsCollectionProviderForJavaMap extends StandardMacroExtension { load
 
         Existential[IsCollectionOf[A, *], Pair](new IsMapOf[A, Pair] {
           override def asIterable(value: Expr[A]): Expr[Iterable[Pair]] = Expr.quote {
-            scala.jdk.javaapi.CollectionConverters
-              .asScala(
-                Expr.splice(value).asInstanceOf[java.util.Map[Key0, Value0]].entrySet().iterator()
-              )
-              .to(Iterable)
+            scala.jdk.javaapi.CollectionConverters.asScala(
+              Expr.splice(value).asInstanceOf[java.util.Map[Key0, Value0]].entrySet(): java.util.Collection[Pair]
+            )
           }
           override def sizeHintForBuilder(value: Expr[A]): Option[Expr[Int]] = Some(Expr.quote {
             Expr.splice(value).asInstanceOf[java.util.Map[Key0, Value0]].size()
@@ -84,21 +82,14 @@ final class IsCollectionProviderForJavaMap extends StandardMacroExtension { load
           override type CtorResult = A
           implicit override val CtorResult: Type[CtorResult] = A
           override def factory: Expr[scala.collection.Factory[Pair, CtorResult]] = Expr.quote {
-            new scala.collection.Factory[Pair, A] {
-              override def newBuilder: scala.collection.mutable.Builder[Pair, A] =
-                new scala.collection.mutable.Builder[Pair, A] {
-                  @SuppressWarnings(Array("unchecked"))
-                  private val impl = new java.util.EnumMap[Nothing, Value0](
-                    Expr.splice(keyClassExpr).asInstanceOf[java.lang.Class[Nothing]]
-                  ).asInstanceOf[java.util.Map[Key0, Value0]]
-                  override def clear(): Unit = impl.clear()
-                  override def result(): A = impl.asInstanceOf[A]
-                  override def addOne(elem: Pair): this.type = {
-                    impl.put(elem.getKey(), elem.getValue()); this
-                  }
-                }
-              override def fromSpecific(it: IterableOnce[Pair]): A = newBuilder.addAll(it).result()
-            }
+            new hearth.runtime.StatefulFactory[Pair, java.util.Map[Key0, Value0], A](
+              () =>
+                new java.util.EnumMap[Nothing, Value0](
+                  Expr.splice(keyClassExpr).asInstanceOf[java.lang.Class[Nothing]]
+                ).asInstanceOf[java.util.Map[Key0, Value0]],
+              (map: java.util.Map[Key0, Value0], entry: Pair) => { map.put(entry.getKey(), entry.getValue()); () },
+              (map: java.util.Map[Key0, Value0]) => map.asInstanceOf[A]
+            )
           }
           @scala.annotation.nowarn
           override def build: CtorLikeOf[scala.collection.mutable.Builder[Pair, CtorResult], A] = {
@@ -136,8 +127,10 @@ final class IsCollectionProviderForJavaMap extends StandardMacroExtension { load
         implicit val Pair: Type[Pair] = Entry[Key0, Value0](keyType, valueType)
 
         Existential[IsCollectionOf[A, *], Pair](new IsMapOf[A, Pair] {
+          // Typed as a `java.util.Collection`, so that `asScala` wraps it as a plain `Iterable` and not as a Set:
+          // a `mutable.Set` wrapper would make `map` on the result drop elements that map to equal values.
           override def asIterable(value: Expr[A]): Expr[Iterable[Pair]] = Expr.quote {
-            scala.jdk.javaapi.CollectionConverters.asScala(Expr.splice(value).entrySet().iterator()).to(Iterable)
+            scala.jdk.javaapi.CollectionConverters.asScala(Expr.splice(value).entrySet(): java.util.Collection[Pair])
           }
           override def sizeHintForBuilder(value: Expr[A]): Option[Expr[Int]] = Some(Expr.quote {
             Expr.splice(value).size()
@@ -153,16 +146,10 @@ final class IsCollectionProviderForJavaMap extends StandardMacroExtension { load
           override type CtorResult = A
           implicit override val CtorResult: Type[CtorResult] = A
           override def factory: Expr[scala.collection.Factory[Pair, CtorResult]] = Expr.quote {
-            new scala.collection.Factory[Pair, A] {
-              override def newBuilder: scala.collection.mutable.Builder[Pair, A] =
-                new scala.collection.mutable.Builder[Pair, A] {
-                  private val impl: A = Expr.splice(emptyMapExpr)
-                  override def clear(): Unit = impl.clear()
-                  override def result(): A = impl
-                  override def addOne(elem: Pair): this.type = { impl.put(elem.getKey(), elem.getValue()); this }
-                }
-              override def fromSpecific(it: IterableOnce[Pair]): A = newBuilder.addAll(it).result()
-            }
+            hearth.runtime.StatefulFactory.ofResult[Pair, A](
+              () => Expr.splice(emptyMapExpr),
+              (map: A, entry: Pair) => { map.put(entry.getKey(), entry.getValue()); () }
+            )
           }
           @scala.annotation.nowarn
           override def build: CtorLikeOf[scala.collection.mutable.Builder[Pair, CtorResult], A] = {

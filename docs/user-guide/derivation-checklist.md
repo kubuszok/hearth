@@ -98,7 +98,7 @@ For detailed guidance on each topic, see [Best Practices](best-practices.md) and
 
 - [ ] Check runtime utilities with [MiMa](https://github.com/lightbend-labs/mima) — see also the [Library Author Guide](https://docs.scala-lang.org/overviews/contributors/index.html)
 - [ ] Generated code must only call public, MiMa-checked runtime helpers — what is accessible at the expansion site differs from what is accessible inside the library
-- [ ] Build final instances through factory methods taking lambdas instead of an anonymous class per expansion (fewer classes, less metaspace)
+- [ ] Build final instances through factory methods taking lambdas instead of an anonymous class per expansion (fewer classes, less metaspace, not slower) - see [How to make a macro fast?](best-practices.md#how-to-make-a-macro-fast)
 - [ ] Inline built-ins and compile-time-known configuration, and benchmark the generated code (JMH) against hand-written code or the library being replaced
 
 ### Keep the generated code linear

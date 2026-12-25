@@ -120,12 +120,15 @@ freely. In shared code, declare an abstract method and implement it per platform
 
 ## Do Cross Quotes add overhead?
 
-**No measurable overhead, and only when your macro library is compiled.**
+**No overhead compared to native quotes: the rewriting happens once, when your macro library is compiled.**
 
 Cross Quotes (`Expr.quote`/`Expr.splice`, `Type.of`) are rewritten into native quotes on Scala 3 (by a compiler
 plugin) and into quasiquotes on Scala 2 (by macros) once, when the macro library itself is compiled. When users
-expand your macro, it runs the same native quotes you would have written by hand. And they are optional: a Scala
-3-only macro can use `'{ ... }`/`${ ... }` with all of Hearth's other utilities.
+expand your macro, it runs the same native quotes you would have written by hand, so it costs what those quotes cost.
+On Scala 3 that is a few microseconds per use of a quote compared to a tree built with `quotes.reflect` (see
+[Quotes cost a few microseconds per use on Scala 3](best-practices.md#quotes-cost-a-few-microseconds-per-use-on-scala-3)),
+whether you write the quote natively or as a Cross Quote. And they are optional: a Scala 3-only macro can use
+`'{ ... }`/`${ ... }` with all of Hearth's other utilities.
 
 ## Is Hearth only for type class derivation?
 
@@ -324,6 +327,7 @@ code which Hearth's macros generate in our test suite refers only to the package
 |---------------------------------------|----------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `hearth.source`                       | `hearth` | `Line`, `File`, `FileName`, `MethodName`, `Location`, `Text` - values materialized by macros at the call site and then passed around in your code                                                                                              |
 | `hearth.typename`                     | `hearth` | `TypeName[A]` - the instances created by `TypeName.derived` are generated code that runs in your program                                                                                                                                       |
+| `hearth.runtime`                      | `hearth` | `StatefulFactory` - the `Factory` that the code generated for Java collections (`IsCollection` of the standard extensions) builds them with                                                                                                      |
 | `hearth` (classes directly in it only) | `hearth` | `HearthVersion`, `ScalaVersion`, `JDKVersion`, `LanguageVersion`, `Platform` - usable at runtime (e.g. `JDKVersion.runtimeJDKVersion`), and macros can lift them into the generated code. The other classes there (`MacroCommons`, `Environments`, `MacroAdapters`, `GenerateCtor`, ...) run only during compilation, but they are small, so the simplest rule is to keep the whole package |
 
 ### Used at runtime, but probably only in tests

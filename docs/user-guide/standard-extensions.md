@@ -504,6 +504,17 @@ but also out-of-the-box supports types what are not Scala collections, but we wa
 
 with a possibility to support even more types, with the same API, just by adding a macro extension implementation to the class-path!
 
+!!! note "What the standard providers emit (since 0.4.8)"
+
+    - `factory` refers to the collection's own `Factory` (also for `Option`, `::`, `String` and `Iterator`), or, for
+      Java collections, creates `hearth.runtime.StatefulFactory` with lambdas - no anonymous `Factory`/`Builder`
+      classes are added to the user's program
+    - `foreach` iterates without copying: arrays and `String`s by index, `Option` with `isDefined`, iterators and Java
+      collections with their own iterators
+    - `asIterable` of a `java.lang.Iterable`, `java.util.Collection` or `java.util.Map` is a view of it (a wrapper
+      from `scala.jdk.javaapi.CollectionConverters`), not a copy; single-pass sources (iterators, enumerations,
+      streams) are still copied, because an `Iterable` can be traversed more than once
+
 How could we use this API?
 
 !!! example "Cross-compilable `IsCollection`"
