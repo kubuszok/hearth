@@ -308,8 +308,8 @@ val mimaSettings = Seq(
     val previousVersions = moduleName.value match {
       case "hearth-better-printers" | "hearth-cross-quotes" | "hearth-micro-fp" | "hearth" | "hearth-munit" =>
         Set(mimaPreviousVersion)
-      case "hearth-build" | "hearth-tests" | "hearth-tests-without-scala-reflect" | "hearth-tests-unused-nowarn" | "hearth-sandwich-examples-213" |
-          "hearth-sandwich-examples-3" | "hearth-sandwich-tests" | "debug-hearth-better-printers" | "debug-hearth" =>
+      case "hearth-build" | "hearth-tests" | "hearth-tests-without-scala-reflect" | "hearth-tests-unused-nowarn" |
+          "hearth-sandwich-examples-213" | "hearth-sandwich-examples-3" | "hearth-sandwich-tests" | "debug-hearth-better-printers" | "debug-hearth" =>
         Set()
       case name => sys.error(s"All modules should be explicitly checked or ignored for MiMa, missing: $name")
     }
@@ -323,8 +323,8 @@ val mimaSettings = Seq(
     moduleName.value match {
       case "hearth-better-printers" | "hearth-cross-quotes" | "hearth-micro-fp" | "hearth" | "hearth-munit" =>
         true
-      case "hearth-build" | "hearth-tests" | "hearth-tests-without-scala-reflect" | "hearth-tests-unused-nowarn" | "hearth-sandwich-examples-213" |
-          "hearth-sandwich-examples-3" | "hearth-sandwich-tests" | "debug-hearth-better-printers" | "debug-hearth" =>
+      case "hearth-build" | "hearth-tests" | "hearth-tests-without-scala-reflect" | "hearth-tests-unused-nowarn" |
+          "hearth-sandwich-examples-213" | "hearth-sandwich-examples-3" | "hearth-sandwich-tests" | "debug-hearth-better-printers" | "debug-hearth" =>
         false
       case name => sys.error(s"All modules should be explicitly checked or ignored for MiMa, missing: $name")
     }
