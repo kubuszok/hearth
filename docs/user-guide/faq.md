@@ -223,6 +223,16 @@ Currently Hearth is built against:
 
 with **JDK 11** bytecode.
 
+On Scala.js and Scala Native a library's artifacts depend on the standard libraries of the Scala.js/Scala Native
+version that it was built with, and those win the dependency resolution over the older ones of your plugin - so a build
+using it has to use at least that version. Hearth's artifacts are built with:
+
+ - **Scala.js 1.23.0** - use sbt-scalajs 1.23.0+, the version of the `scalajs-library` it brings in
+ - **Scala Native 0.5.12** (since Hearth 0.4.8; Hearth 0.4.7 was built with 0.5.13) - so your build needs
+   sbt-scala-native 0.5.12+. It is the oldest Scala Native with the standard library of Scala 3.3.9, which Hearth is
+   built with, and Hearth needs nothing newer (its Native code is the shared code plus a `ServiceLoader` call made only
+   during macro expansion)
+
 The features introduced by later versions of Scala/JDK (when already supported) are handled via runtime reflection and feature discovery.
 
 These requirements might change, but we'll **try to stay on the lowest version** of Scala/JDK possible, **while testing against the newest**

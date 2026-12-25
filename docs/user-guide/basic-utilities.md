@@ -51,6 +51,11 @@ backed by abstract methods that we later implement for a particular macro system
     //> using dep org.scala-lang:scala-compiler:2.13.16
     ```
 
+!!! note "Scala.js and Scala Native versions"
+
+    Hearth's Scala.js artifacts are built with Scala.js **1.23.0** (use sbt-scalajs 1.23.0+) and its Scala Native
+    artifacts need sbt-scala-native **0.5.12+** (the versions they are built with, see the [FAQ](faq.md#what-are-the-requirements-to-use-this-library)).
+
 !!! warning
 
     If you want to cross-compile, you most likely also want to [add cross-quotes compiler plugin for Scala 3](cross-quotes.md#installation).
