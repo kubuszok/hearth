@@ -181,6 +181,27 @@ trait ClassesFixturesImpl { this: MacroCommons =>
     }
   }
 
+  /** The names of the case fields, in order. */
+  def testCaseClassCaseFieldNames[A: Type]: Expr[String] = Expr(
+    CaseClass.parse[A].toOption.fold("<no case class>")(_.caseFields.map(_.name).mkString("(", ", ", ")"))
+  )
+
+  /** The methods of `A` that claim to be a case field or a constructor argument, with those flags. */
+  def testCaseFieldAndConstructorArgumentFlags[A: Type]: Expr[Data] = Expr(
+    Data(
+      Type[A].methods
+        .filter(m => m.isCaseField || m.isConstructorArgument || m.asUntyped.constructorArgumentIndex.isDefined)
+        .map { m =>
+          Data.map(
+            "name" -> Data(m.name),
+            "isCaseField" -> Data(m.isCaseField),
+            "isConstructorArgument" -> Data(m.isConstructorArgument),
+            "constructorArgumentIndex" -> Data(m.asUntyped.constructorArgumentIndex.fold("<none>")(_.toString))
+          )
+        }
+    )
+  )
+
   /** The names of all case fields, in the order `caseFieldValuesAt` returns them. */
   def testCaseClassAllCaseFieldNamesInOrder[A: Type](expr: Expr[A]): Expr[String] = Expr {
     CaseClass.parse[A].toOption.fold("<no case class>") { caseClass =>

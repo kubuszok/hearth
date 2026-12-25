@@ -363,7 +363,7 @@ trait Classes { this: MacroCommons =>
       *
       * @since 0.1.0
       */
-    lazy val caseFields: List[Method] = sortedMethodsMatching(_.isCaseField)
+    lazy val caseFields: List[Method] = UntypedMethod.sortMethodsBy(Method.unsortedCaseFieldsOf[A])(_.asUntyped)
 
     /** The canonical, compiler-synthesized `copy` method, if one exists.
       *

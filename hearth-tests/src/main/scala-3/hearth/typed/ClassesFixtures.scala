@@ -33,6 +33,15 @@ object ClassesFixtures {
   private def testCaseClassCaseFieldNamesInOrderImpl[A: Type](expr: Expr[A])(using q: Quotes): Expr[String] =
     new ClassesFixtures(q).testCaseClassCaseFieldNamesInOrder[A](expr)
 
+  // Transparent, so that a val with an inferred type that calls it is typed by expanding it.
+  transparent inline def testCaseClassCaseFieldNames[A]: String = ${ testCaseClassCaseFieldNamesImpl[A] }
+  private def testCaseClassCaseFieldNamesImpl[A: Type](using q: Quotes): Expr[String] =
+    new ClassesFixtures(q).testCaseClassCaseFieldNames[A]
+
+  inline def testCaseFieldAndConstructorArgumentFlags[A]: Data = ${ testCaseFieldAndConstructorArgumentFlagsImpl[A] }
+  private def testCaseFieldAndConstructorArgumentFlagsImpl[A: Type](using q: Quotes): Expr[Data] =
+    new ClassesFixtures(q).testCaseFieldAndConstructorArgumentFlags[A]
+
   inline def testCaseClassAllCaseFieldNamesInOrder[A](inline expr: A): String = ${
     testCaseClassAllCaseFieldNamesInOrderImpl[A]('expr)
   }

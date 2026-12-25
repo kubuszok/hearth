@@ -941,6 +941,10 @@ trait UntypedMethodsScala2 extends UntypedMethods { this: MacroCommonsScala2 =>
       }.filter(_.name == name)
     }
 
+    override private[hearth] def unsortedCaseFields(instanceTpe: UntypedType): List[UntypedMethod] =
+      unsortedMethodsAmong(instanceTpe)(_.members.filter(s => s.isMethod && s.asMethod.isCaseAccessor))
+        .filter(_.isCaseField)
+
     private def unsortedMethodsAmong(instanceTpe: UntypedType)(
         membersOf: UntypedType => Iterable[Symbol]
     ): List[UntypedMethod] = {
@@ -1007,8 +1011,9 @@ trait UntypedMethodsScala2 extends UntypedMethods { this: MacroCommonsScala2 =>
           val module = moduleBySymbol.get(s)
           parseOption(
             isDeclared = declared(s) && !methodsConsideredSynthetic(s),
-            isConstructorArgument = (constructorArguments.keySet & fieldNames).nonEmpty,
-            constructorArgumentIndex = fieldNames.flatMap(constructorArguments.get).headOption,
+            isConstructorArgument = module.isEmpty && (constructorArguments.keySet & fieldNames).nonEmpty,
+            constructorArgumentIndex =
+              if (module.isEmpty) fieldNames.flatMap(constructorArguments.get).headOption else None,
             isCaseField = s.isMethod && s.asMethod.isCaseAccessor,
             module = module
           )(s)

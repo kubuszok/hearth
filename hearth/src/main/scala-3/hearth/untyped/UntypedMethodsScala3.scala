@@ -1447,6 +1447,15 @@ trait UntypedMethodsScala3 extends UntypedMethods { this: MacroCommonsScala3 =>
     override def unsortedMethodsNamed(instanceTpe: UntypedType, name: String): List[UntypedMethod] =
       unsortedMethodsMatching(instanceTpe, fromDeclarations = true)(_.name == name).filter(_.name == name)
 
+    override private[hearth] def unsortedCaseFields(instanceTpe: UntypedType): List[UntypedMethod] = {
+      val cls = dealiasRecursive(instanceTpe).typeSymbol
+      val caseFieldNames = cls.caseFields.iterator.map(_.name).toSet
+      // The owner is checked before anything else: reading the flags of a companion's `val` completes it, and one
+      // whose type is inferred from this very expansion cannot be completed yet.
+      unsortedMethodsMatching(instanceTpe, fromDeclarations = true)(s => s.owner == cls && caseFieldNames(s.name))
+        .filter(_.isCaseField)
+    }
+
     // `wanted` drops member symbols before they are described, as a cheaper equivalent of filtering the result.
     private def unsortedMethodsMatching(instanceTpe: UntypedType, fromDeclarations: Boolean = false)(
         wanted: Symbol => Boolean
@@ -1625,11 +1634,13 @@ trait UntypedMethodsScala3 extends UntypedMethods { this: MacroCommonsScala3 =>
           // field `paths`): only the member without value parameters is the field itself.
           val isField = !isSetter && !(s.isDefDef && s.paramSymss.exists(_.exists(_.isTerm)))
           val module = moduleBySymbol.get(s)
+          // A companion member can be named like a constructor argument, but it is not one.
+          val isOwnField = isField && module.isEmpty
           UntypedMethod.parseOption(
             isDeclared = declared(s) && !methodsConsideredSynthetic(s),
-            isConstructorArgument = constructorArguments.contains(fieldName) && isField,
-            constructorArgumentIndex = if isField then constructorArguments.get(fieldName) else None,
-            isCaseField = caseFields(fieldName) && isField,
+            isConstructorArgument = constructorArguments.contains(fieldName) && isOwnField,
+            constructorArgumentIndex = if isOwnField then constructorArguments.get(fieldName) else None,
+            isCaseField = caseFields(fieldName) && isOwnField,
             module = module
           )(s)
         }

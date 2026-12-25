@@ -314,6 +314,12 @@ trait UntypedMethods { this: MacroCommons =>
       */
     def unsortedMethodsNamed(instanceTpe: UntypedType, name: String): List[UntypedMethod]
 
+    /** The case fields of `instanceTpe` - the same methods as `unsortedMethods(instanceTpe).filter(_.isCaseField)` -
+      * without describing the other members, the companion's included: a macro expanded in a case class's companion
+      * (e.g. computing the inferred type of its `val`) lists the case fields while that companion is being typed.
+      */
+    private[hearth] def unsortedCaseFields(instanceTpe: UntypedType): List[UntypedMethod]
+
     def defaultValue(instanceTpe: UntypedType)(param: UntypedParameter): Option[UntypedMethod]
 
     def enclosing: Option[UntypedMethod]

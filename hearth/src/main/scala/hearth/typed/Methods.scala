@@ -775,6 +775,20 @@ trait Methods { this: MacroCommons =>
           }
         )
 
+    /** The case fields of `A` in raw discovery order - `unsortedMethodsOf[A].filter(_.isCaseField)`, but unless all the
+      * methods of `A` were already listed in this expansion, only the case fields are looked up and converted.
+      */
+    private[hearth] def unsortedCaseFieldsOf[A: Type]: List[Method] =
+      unsortedMethodsOfCache.get(Type[A]) match {
+        case Some(methods) => methods.filter(_.isCaseField)
+        case None          =>
+          val untyped = untypedMethodsOfCache.get(Type[A]) match {
+            case Some(methods) => methods.filter(_.isCaseField)
+            case None          => UntypedMethod.unsortedCaseFields(UntypedType.fromTyped[A])
+          }
+          untyped.map(_.asTyped[A])
+      }
+
     /** Sorts methods into the same STABLE order as [[methodsOf]] (constructor arguments by ctor position, then declared
       * methods by source position, then inherited/synthetic by natural-language name order).
       *
@@ -1145,7 +1159,7 @@ trait Methods { this: MacroCommons =>
           knownReturning0: Option[() => ??],
           parameters: Parameters,
           next: UntypedArguments => Method
-      )(instanceEvidence: ??, appliedState: AppliedState) =
+      )(instanceEvidence: ??, appliedState: AppliedState) = {
         this(
           asUntyped,
           untypedInstanceType,
@@ -1157,6 +1171,7 @@ trait Methods { this: MacroCommons =>
             next(arguments)
           }
         )(instanceEvidence, appliedState)
+      }
 
       type Instance = instanceEvidence.Underlying
       @ImportedCrossTypeImplicit
