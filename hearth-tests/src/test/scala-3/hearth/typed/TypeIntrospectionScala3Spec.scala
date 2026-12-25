@@ -71,6 +71,18 @@ final class TypeIntrospectionScala3Spec extends MacroSuite {
         )
       }
 
+      test("the singleton type of a value of a union is not a union") {
+        val leftOrRight: Left | Right = new Left {}
+        testIntersectionAndUnionMembers[leftOrRight.type] <==> Data.map(
+          "Type.isIntersectionType" -> Data(false),
+          "Type.intersectionMembers" -> Data("<none>"),
+          "Type.intersectionOf(members) =:= A" -> Data("<none>"),
+          "Type.isUnionType" -> Data(false),
+          "Type.unionMembers" -> Data("<none>"),
+          "Type.unionOf(members) =:= A" -> Data("<none>")
+        )
+      }
+
       test("a union is built from types") {
         testUnionOf[Left, Right, Left | Right] <==> Data.map(
           "Type.unionOf(A, B) =:= A | B" -> Data(true),

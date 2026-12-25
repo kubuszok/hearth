@@ -30,6 +30,15 @@ package typeintrospection {
   final case class WildcardLeaf(value: Int) extends WildcardParent
   case object WildcardObject extends WildcardParent
 
+  object SingletonValues {
+    val intDerivation: Refinements.IntDerivation = new Derivation {
+      type Context = Int
+      type Result[A] = Vector[A]
+      type Bounded = String
+    }
+    val leftAndRight: Left with Right = new Left with Right {}
+  }
+
   class TopLevel
   object Container {
     class Nested

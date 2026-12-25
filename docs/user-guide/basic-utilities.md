@@ -965,7 +965,9 @@ val isJvmEnumClass = Type[A].isJavaEnum ||
     object, a refinement or a type argument gives the type it is fixed to (`Some(Type[Int])` for `Context` of
     `Derivation { type Context = Int }`). A member with type parameters gives a type constructor - wrap it with
     `Type.Ctor1.fromUntyped[F](member.Underlying.asUntyped)` (or `Ctor2`, ...) to apply it. `None` when there is no such
-    member or it is still abstract (or only bounded) there.
+    member or it is still abstract (or only bounded) there. The singleton type of a value (`pd.type` for
+    `val pd: Derivation { type Context = Int }` - on Scala 3 the type of a reference to a `val`) has the members of the
+    value's type, so it gives the same answers as `Derivation { type Context = Int }`.
 11. `prefixObject` (since 0.4.8) returns the object of which the type is a member: the prefix of the fully dealiased
     type, when it is a stable path to an object (not a package or a package object), typed with the object's singleton
     type. `Obj` for `Obj.Value` (of a `scala.Enumeration`, whose `Value` is declared in `Enumeration`), for an alias of
@@ -996,7 +998,8 @@ val isJvmEnumClass = Type[A].isJavaEnum ||
 
 The members come as written (nested intersections/unions are flattened, aliases of them too), and `unionMembers` keeps
 `Null` - unlike `directChildren`, which treats a union as an enum and refuses one whose members cannot be told apart at
-runtime. A refinement (`A { type T = Int }`, `(A with B) { def x: Int }`) is not an intersection, so it gives `None`.
+runtime. A refinement (`A { type T = Int }`, `(A with B) { def x: Int }`) is not an intersection, so it gives `None`, and
+neither is the singleton type of a value (`x.type` for `val x: A & B`) - on both Scala versions.
 `intersectionOf`/`unionOf` take a `NonEmptyList[??]`; a single member gives the member itself (`unionOf` on Scala 3).
 
 !!! example "`T | Null` to `T` (Scala 3)"
