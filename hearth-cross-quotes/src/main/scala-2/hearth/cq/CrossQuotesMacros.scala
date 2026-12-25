@@ -2112,9 +2112,12 @@ final class CrossQuotesMacros(val c: blackbox.Context) extends ShowCodePrettySca
     /** Whether the traversal is inside a definition written in the quote (a lambda, a `def`, a `lazy val`, a class). */
     private var insideDefinition = false
 
-    /** A splice inside a definition of the quote gets that definition as its new owner, see `inDefinitionOfQuote`. */
+    /** A splice inside a definition of the quote gets that definition as its new owner, see `inDefinitionOfQuote`, a
+      * splice outside of them the expansion's owner, see `atTopLevelOfQuote`.
+      */
     private def inItsOwner(splicedExpr: String): String =
-      if (insideDefinition) s"CrossQuotes.inDefinitionOfQuote($splicedExpr)" else splicedExpr
+      if (insideDefinition) s"CrossQuotes.inDefinitionOfQuote($splicedExpr)"
+      else s"CrossQuotes.atTopLevelOfQuote($splicedExpr)"
 
     /** Finds local type param symbols referenced in a tree.
       *

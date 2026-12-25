@@ -449,6 +449,42 @@ trait DestructuredExprsFixturesImpl { this: MacroCommons =>
   /** Renders lambdas with their type parameters, and marks the types that refer to the enclosing lambdas' type
     * parameters, so that a polymorphic lambda can be compared across its compiler representations.
     */
+  /** The function passed to `filter` inside `lambda`'s body, taken out of it and applied to `List(1, 5, 10)` outside of
+    * `lambda`: bound to a `val` (`mode = "val"`), spliced into a quote (`"quote"`) or into a generated lambda
+    * (`"lambda"`).
+    */
+  def testLambdaPartMovedOutOfLambda(mode: Expr[String], lambda: Expr[List[Int] => List[Int]]): Expr[Data] = {
+    implicit val IntType: Type[Int] = Type.of[Int]
+    implicit val BooleanType: Type[Boolean] = Type.of[Boolean]
+    implicit val PredicateType: Type[Int => Boolean] = Type.of[Int => Boolean]
+    implicit val LambdaType: Type[List[Int] => List[Int]] = Type.of[List[Int] => List[Int]]
+    val predicate = DestructuredExpr
+      .parse(lambda)(LambdaType)
+      .collect {
+        case call: DestructuredExpr.MethodCall if call.method.name == "filter" =>
+          call.applied.collect { case values: DestructuredExpr.MethodCall.AppliedValues => values.args }.flatten
+      }
+      .flatten
+      .headOption
+      .map(_.toUntypedExpr.asTyped[Int => Boolean])
+      .getOrElse(Environment.reportErrorAndAbort("Expected a lambda calling filter"))
+    val filtered: Expr[String] = Expr.unapply(mode) match {
+      case Some("val") =>
+        ValDefs.createVal(predicate, FreshName.FromPrefix("predicate")).use { ref =>
+          Expr.quote(List(1, 5, 10).filter(Expr.splice(ref)).toString)
+        }
+      case Some("quote") =>
+        Expr.quote(List(1, 5, 10).filter(Expr.splice(predicate)).toString)
+      case Some("lambda") =>
+        val applied = LambdaBuilder
+          .of1[Int]("value")
+          .buildWith[Boolean](value => Expr.quote(Expr.splice(predicate).apply(Expr.splice(value))))
+        Expr.quote(List(1, 5, 10).filter(Expr.splice(applied)).toString)
+      case other => Environment.reportErrorAndAbort(s"Unknown mode $other")
+    }
+    Expr.quote(Data(Expr.splice(filtered)))
+  }
+
   def testParsePolymorphic[A: Type](expr: Expr[A]): Expr[Data] = {
     def renderType(tpe: ??, typeParams: List[DestructuredExpr.Lambda.TypeParam]): Data =
       typeParams.find(_.tpe.Underlying =:= tpe.Underlying) match {

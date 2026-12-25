@@ -94,6 +94,14 @@ object DestructuredExprsFixtures {
   private def testReceiverImpl[A: Type](expr: Expr[A])(using q: Quotes): Expr[Data] =
     new DestructuredExprsFixtures(q).testReceiver[A](expr)
 
+  inline def testLambdaPartMovedOutOfLambda(inline mode: String, inline lambda: List[Int] => List[Int]): Data = ${
+    testLambdaPartMovedOutOfLambdaImpl('mode, 'lambda)
+  }
+  private def testLambdaPartMovedOutOfLambdaImpl(mode: Expr[String], lambda: Expr[List[Int] => List[Int]])(using
+      q: Quotes
+  ): Expr[Data] =
+    new DestructuredExprsFixtures(q).testLambdaPartMovedOutOfLambda(mode, lambda)
+
   inline def testLocalBindings[A](inline expr: A): Data = ${ testLocalBindingsImpl[A]('expr) }
   private def testLocalBindingsImpl[A: Type](expr: Expr[A])(using q: Quotes): Expr[Data] =
     new DestructuredExprsFixtures(q).testLocalBindings[A](expr)
