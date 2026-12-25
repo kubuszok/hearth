@@ -1340,12 +1340,31 @@ trait ExprsScala2 extends Exprs { this: MacroCommonsScala2 =>
       private def invokeGetter(receiver: Any, name: String): Result =
         invokeMethod(receiver, name, Nil)
 
-      private def invokeMethod(receiver: Any, sym: Symbol, name: String, args: List[Any]): Result =
-        invokeReflectively(receiver, name, args).getOrElse {
-          evalPrimitiveOp(receiver, name, args).left.flatMap { errors =>
-            invokeValueClassExtension(receiver, sym, name, args).toRight(errors)
+      private def invokeMethod(receiver: Any, sym: Symbol, name: String, args: List[Any]): Result = {
+        // `s.split('.')` calls `StringOps.split(Char)` on the erased value class, i.e. on the `String` itself, and
+        // `String` has its own `split(String)`: looking the method up on the receiver by name would call that one.
+        val onErasedValueClass =
+          if (isErasedValueClassReceiver(receiver, sym)) invokeValueClassExtension(receiver, sym, name, args)
+          else None
+        onErasedValueClass.getOrElse {
+          invokeReflectively(receiver, name, args).getOrElse {
+            evalPrimitiveOp(receiver, name, args).left.flatMap { errors =>
+              invokeValueClassExtension(receiver, sym, name, args).getOrElse(Left(errors))
+            }
           }
         }
+      }
+
+      private def isErasedValueClassReceiver(receiver: Any, sym: Symbol): Boolean =
+        receiver != null && valueClassOwnerOf(sym).exists { owner =>
+          runtimeClassOf(owner.asClass.toType).exists(valueClass => !valueClass.isInstance(receiver))
+        }
+
+      private def valueClassOwnerOf(sym: Symbol): Option[Symbol] = {
+        val owner = if (sym == null || sym == NoSymbol) NoSymbol else sym.owner
+        if (owner == NoSymbol || !owner.isClass || !(owner.asClass.toType <:< c.universe.definitions.AnyValTpe)) None
+        else Some(owner)
+      }
 
       // `s` and `raw` are compiler intrinsics with no method to call at runtime; Scala 2 rewrites them before a macro
       // sees them, except when the receiver is not a literal `StringContext`.
@@ -1365,20 +1384,30 @@ trait ExprsScala2 extends Exprs { this: MacroCommonsScala2 =>
       // A value class (e.g. `StringOps` from `augmentString`, `RichInt` from `intWrapper`) is erased to its underlying
       // value, so its methods are not on the receiver's class but are `name$extension(underlying, args...)` methods of
       // its companion module.
-      private def invokeValueClassExtension(receiver: Any, sym: Symbol, name: String, args: List[Any]): Option[Any] = {
-        val owner = if (sym == null || sym == NoSymbol) NoSymbol else sym.owner
-        if (owner == NoSymbol || !owner.isClass || !(owner.asClass.toType <:< c.universe.definitions.AnyValTpe)) None
-        else
+      // `None` when the value class has no extension method accepting these arguments.
+      private def invokeValueClassExtension(
+          receiver: Any,
+          sym: Symbol,
+          name: String,
+          args: List[Any]
+      ): Option[Result] =
+        valueClassOwnerOf(sym).flatMap { owner =>
           moduleCandidates(owner.fullName).iterator
             .collectFirst { case ModuleSingleton(module) => module }
             .flatMap { module =>
               val extensionName = scala.reflect.NameTransformer.encode(name) + "$extension"
               val candidates = ReflectMethodsCache.methodsOf(module.getClass, extensionName)
               findMatchingMethod(candidates, receiver :: args).toOption.flatMap { case (method, preparedArgs) =>
-                scala.util.Try(method.invoke(module, preparedArgs.map(_.asInstanceOf[AnyRef])*)).toOption
+                try Some(Right(method.invoke(module, preparedArgs.map(_.asInstanceOf[AnyRef])*)))
+                catch {
+                  case e: Throwable if semiEvalErrorsIn(e).isDefined  => Some(Left(semiEvalErrorsIn(e).get))
+                  case e: java.lang.reflect.InvocationTargetException =>
+                    Some(Left(NonEmptyVector.one(s"Method '$name' threw: ${messageOf(e)}")))
+                  case _: Throwable => None
+                }
               }
             }
-      }
+        }
 
       private def invokeMethod(receiver: Any, name: String, args: List[Any]): Result =
         invokeReflectively(receiver, name, args).getOrElse(evalPrimitiveOp(receiver, name, args))

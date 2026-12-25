@@ -1420,18 +1420,40 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
       // kept: replacing them with "cannot invoke" would hide that the call happened.
       private def invokeMethod(receiver: Any, sym: Symbol, name: String, args: List[Any]): Result = {
         val bytecodeName = bytecodeNameOf(sym)
+        // `s.split('.')` calls `StringOps.split(Char)` on the erased value class, i.e. on the `String` itself, and
+        // `String` has its own `split(String)`: looking the method up on the receiver by name would call that one.
+        val onErasedValueClass =
+          if isErasedValueClassReceiver(receiver, sym) then invokeValueClassExtension(receiver, sym, bytecodeName, args)
+          else None
+        onErasedValueClass.getOrElse(invokeOnReceiver(receiver, sym, name, bytecodeName, args))
+      }
+
+      private def isErasedValueClassReceiver(receiver: Any, sym: Symbol): Boolean = {
+        val owner = sym.owner
+        receiver != null && owner.isClassDef && owner.typeRef <:< TypeRepr.of[AnyVal] &&
+        runtimeClassOf(owner.typeRef).exists(valueClass => !valueClass.isInstance(receiver))
+      }
+
+      private def invokeOnReceiver(
+          receiver: Any,
+          sym: Symbol,
+          name: String,
+          bytecodeName: String,
+          args: List[Any]
+      ): Result =
         invokeReflectively(receiver, bytecodeName, args)
           .orElse(if bytecodeName != name then invokeReflectively(receiver, name, args) else None)
           .getOrElse {
             evalPrimitiveOp(receiver, name, args).left.flatMap { _ =>
-              invokeValueClassExtension(receiver, sym, bytecodeName, args).toRight(
-                NonEmptyVector.one(
-                  s"Cannot invoke method '$name' on ${receiver.getClass.getName} with ${args.size} args"
+              invokeValueClassExtension(receiver, sym, bytecodeName, args).getOrElse(
+                Left(
+                  NonEmptyVector.one(
+                    s"Cannot invoke method '$name' on ${receiver.getClass.getName} with ${args.size} args"
+                  )
                 )
               )
             }
           }
-      }
 
       // `s` and `raw` are compiler intrinsics with no method to call at runtime (Scala 2 rewrites them before the macro
       // sees them, Scala 3 does not), so they are interpreted the way the standard library implements them.
@@ -1451,7 +1473,13 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
       // A value class (e.g. `StringOps` from `augmentString`, `RichInt` from `intWrapper`) is erased to its underlying
       // value, so its methods are not on the receiver's class but are `name$extension(underlying, args...)` methods of
       // its companion module.
-      private def invokeValueClassExtension(receiver: Any, sym: Symbol, name: String, args: List[Any]): Option[Any] = {
+      // `None` when the value class has no extension method accepting these arguments.
+      private def invokeValueClassExtension(
+          receiver: Any,
+          sym: Symbol,
+          name: String,
+          args: List[Any]
+      ): Option[Result] = {
         val owner = sym.owner
         if !(owner.isClassDef && owner.typeRef <:< TypeRepr.of[AnyVal]) then None
         else
@@ -1461,7 +1489,13 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
               val extensionName = scala.reflect.NameTransformer.encode(name) + "$extension"
               val candidates = module.getClass.getMethods.filter(_.getName == extensionName).toList
               findMatchingMethod(candidates, receiver :: args).toOption.flatMap { case (method, preparedArgs) =>
-                scala.util.Try(method.invoke(module, preparedArgs.iterator.map(_.asInstanceOf[AnyRef]).toSeq*)).toOption
+                try Some(Right(method.invoke(module, preparedArgs.iterator.map(_.asInstanceOf[AnyRef]).toSeq*)))
+                catch {
+                  case e: Throwable if semiEvalErrorsIn(e).isDefined  => Some(Left(semiEvalErrorsIn(e).get))
+                  case e: java.lang.reflect.InvocationTargetException =>
+                    Some(Left(NonEmptyVector.one(s"Method '$name' threw: ${messageOf(e)}")))
+                  case _: Throwable => None
+                }
               }
             }
       }
