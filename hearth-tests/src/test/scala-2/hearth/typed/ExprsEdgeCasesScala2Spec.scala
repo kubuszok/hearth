@@ -8,17 +8,6 @@ final class ExprsEdgeCasesScala2Spec extends MacroSuite {
 
   group("trait typed.Exprs edge cases (Scala 2)") {
 
-    // Scala 2 has no source syntax for a Java enum value's singleton type (`JEnum.VALUE.type` is `JEnum`), so such a
-    // type comes only from the enum's children, as a constant type of the value.
-    test("Expr.singletonOf of a Java enum child is typed with the child's type") {
-      import ExprsFixtures.testChildrenSingletonOfTypes
-
-      testChildrenSingletonOfTypes[hearth.examples.enums.ExampleJavaEnum] <==> Data.map(
-        "VALUE1" -> Data(true),
-        "VALUE2" -> Data(true)
-      )
-    }
-
     test("VarArgs of a splatted Seq give a single Seq-typed expression, which toIterableOption reports as None") {
       import ExprsEdgeCasesFixtures.testVarArgsConversions
 

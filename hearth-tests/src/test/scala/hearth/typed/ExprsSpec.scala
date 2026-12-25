@@ -659,20 +659,34 @@ final class ExprsSpec extends MacroSuite {
 
       test("method Expr.singletonOf should type the references to children with their singleton types") {
         import ExprsFixtures.testChildrenSingletonOfTypes
-        import examples.enums.{ExampleSealedTrait, WeekDay}
+        import examples.enums.{ExampleJavaEnum, ExampleSealedTrait, WeekDay}
+
+        def typedWith(tpe: String) = Data.map(
+          "type" -> Data(tpe),
+          "childType" -> Data(tpe),
+          "=:=" -> Data(true),
+          "<:<" -> Data(true),
+          ">:>" -> Data(true)
+        )
 
         testChildrenSingletonOfTypes[WeekDay.Value] <==> Data.map(
-          "Fri" -> Data(true),
-          "Mon" -> Data(true),
-          "Sat" -> Data(true),
-          "Sun" -> Data(true),
-          "Thu" -> Data(true),
-          "Tue" -> Data(true),
-          "Wed" -> Data(true)
+          "Fri" -> typedWith("hearth.examples.enums.WeekDay.Fri.type"),
+          "Mon" -> typedWith("hearth.examples.enums.WeekDay.Mon.type"),
+          "Sat" -> typedWith("hearth.examples.enums.WeekDay.Sat.type"),
+          "Sun" -> typedWith("hearth.examples.enums.WeekDay.Sun.type"),
+          "Thu" -> typedWith("hearth.examples.enums.WeekDay.Thu.type"),
+          "Tue" -> typedWith("hearth.examples.enums.WeekDay.Tue.type"),
+          "Wed" -> typedWith("hearth.examples.enums.WeekDay.Wed.type")
         )
         testChildrenSingletonOfTypes[ExampleSealedTrait] <==> Data.map(
           "ExampleSealedTraitClass" -> Data("none"),
-          "ExampleSealedTraitObject" -> Data(true)
+          "ExampleSealedTraitObject" -> typedWith(
+            "hearth.examples.enums.ExampleSealedTrait.ExampleSealedTraitObject.type"
+          )
+        )
+        testChildrenSingletonOfTypes[ExampleJavaEnum] <==> Data.map(
+          "VALUE1" -> typedWith("hearth.examples.enums.ExampleJavaEnum.VALUE1.type"),
+          "VALUE2" -> typedWith("hearth.examples.enums.ExampleJavaEnum.VALUE2.type")
         )
       }
 

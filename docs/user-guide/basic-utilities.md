@@ -1591,8 +1591,9 @@ Expr.summoning[T].resolveAsOption.map(_.asUntyped)
 or plain `object`), a Java enum value, a Scala 2 `Enumeration` value (`WeekDay.Mon.type`), a stable `val`
 (`Config.default.type`) or a Scala 3 parameterless enum case; for any other type (including literal types like `1024`,
 which have no reference to point to) it returns `None`. The reference is typed with `A` itself, so it can be used
-where `A` is expected without a cast (on Scala 2 before Hearth 0.4.8 a reference to an `Enumeration` value or a `val`
-was typed with the declared type of the `val`, e.g. `WeekDay.Value`).
+where `A` is expected without a cast, and `expr.tpe =:= Type[A]` holds (before Hearth 0.4.8 on Scala 2 a reference to
+an `Enumeration` value or a `val` was typed with the declared type of the `val`, e.g. `WeekDay.Value`, and on Scala 3
+the type of a Java enum constant listed by `directChildren` was not `=:=` to the type of the reference to it).
 
 `expr.annotated[Ann](args*)` generates the equivalent of `{ @Ann(args...) val fresh: A = expr; fresh }`. It takes the
 annotation *type* (and its constructor arguments as `UntypedExpr`s), so it also works for Java annotations, which

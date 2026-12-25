@@ -159,10 +159,11 @@ trait UntypedTypesScala3 extends UntypedTypes { this: MacroCommonsScala3 =>
       }
 
       private def subtypeTypeOfSymbol(instanceTpe: UntypedType, subtype: Symbol): UntypedType =
-        // A parameterless enum case is a `val`: the compiler refers to it with a `TermRef` (`Color.Red.type`), and only
-        // that resolves the case's own `Mirror.Singleton` and `ValueOf`. A `TypeRef` on the term prints and compares
-        // the same, but implicit search treats it as the enum.
-        if subtype.isTerm && !subtype.flags.is(Flags.JavaDefined) then subtype.termRef
+        // A parameterless enum case or a Java enum constant is a `val`: the compiler refers to it with a `TermRef`
+        // (`Color.Red.type`), and only that resolves the case's own `Mirror.Singleton` and `ValueOf`, and is a supertype
+        // of a reference to the value. A `TypeRef` on the term prints the same, but implicit search treats it as the
+        // enum, and a reference to the value is not its subtype.
+        if subtype.isTerm then subtype.termRef
         else
           subtype.primaryConstructor.paramSymss match {
             // subtype takes type parameters
@@ -677,17 +678,18 @@ trait UntypedTypesScala3 extends UntypedTypes { this: MacroCommonsScala3 =>
       val A = classificationSymbol(instanceTpe) // resolve `export`-created aliases of classes
       !A.isNoSymbol && A.flags.is(Flags.Sealed)
     }
-    override def isJavaEnum(instanceTpe: UntypedType): Boolean = !isWildcard(instanceTpe) && {
-      val flags = instanceTpe.typeSymbol.flags
+    // `classificationSymbol`, because the type symbol of a constant's `TermRef` (`JEnum.VALUE.type`) is the enum class.
+    override def isJavaEnum(instanceTpe: UntypedType): Boolean = {
+      val A = classificationSymbol(instanceTpe)
       // Java enum classes have Enum | JavaDefined but may not have Final (e.g. enums with abstract methods)
       // A Java enum nested in a class is a static nested class: it has `JavaStatic` too, like the constants.
-      instanceTpe <:< fromTyped[java.lang.Enum[?]] && flags.is(Flags.Enum | Flags.JavaDefined) &&
-      (!flags.is(Flags.JavaStatic) || instanceTpe.typeSymbol.isClassDef)
+      !A.isNoSymbol && instanceTpe <:< fromTyped[java.lang.Enum[?]] && A.flags.is(Flags.Enum | Flags.JavaDefined) &&
+      (!A.flags.is(Flags.JavaStatic) || A.isClassDef)
     }
-    override def isJavaEnumValue(instanceTpe: UntypedType): Boolean = !isWildcard(instanceTpe) && {
-      val flags = instanceTpe.typeSymbol.flags
-      instanceTpe <:< fromTyped[java.lang.Enum[?]] && flags.is(Flags.Enum | Flags.JavaDefined) &&
-      flags.is(Flags.JavaStatic) && !instanceTpe.typeSymbol.isClassDef
+    override def isJavaEnumValue(instanceTpe: UntypedType): Boolean = {
+      val A = classificationSymbol(instanceTpe)
+      !A.isNoSymbol && instanceTpe <:< fromTyped[java.lang.Enum[?]] && A.flags.is(Flags.Enum | Flags.JavaDefined) &&
+      A.flags.is(Flags.JavaStatic) && !A.isClassDef
     }
     override def isEnumeration(instanceTpe: UntypedType): Boolean = {
       val A = instanceTpe.typeSymbol
