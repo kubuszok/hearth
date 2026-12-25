@@ -941,11 +941,21 @@ trait UntypedMethodsScala2 extends UntypedMethods { this: MacroCommonsScala2 =>
       }.filter(_.name == name)
     }
 
+    /** What `unsortedMethods(instanceTpe).filter(_.symbol == symbol)` gives, without describing every other member. */
+    private[hearth] def unsortedMethodsOfSymbol(instanceTpe: UntypedType, symbol: Symbol): List[UntypedMethod] = {
+      // An instance member is never a member of the companion, which is costly to find.
+      val found = unsortedMethodsAmong(instanceTpe, withCompanion = symbol.owner.isModuleClass) { tpe =>
+        tpe.member(symbol.name).alternatives.filter(_ == symbol)
+      }
+      // `member` leaves out some of what `members` lists, e.g. the bridge `compareTo(Object)` of a Java class.
+      if (found.nonEmpty) found else unsortedMethods(instanceTpe).filter(_.symbol == symbol)
+    }
+
     override private[hearth] def unsortedCaseFields(instanceTpe: UntypedType): List[UntypedMethod] =
       unsortedMethodsAmong(instanceTpe)(_.members.filter(s => s.isMethod && s.asMethod.isCaseAccessor))
         .filter(_.isCaseField)
 
-    private def unsortedMethodsAmong(instanceTpe: UntypedType)(
+    private def unsortedMethodsAmong(instanceTpe: UntypedType, withCompanion: Boolean = true)(
         membersOf: UntypedType => Iterable[Symbol]
     ): List[UntypedMethod] = {
       // Defined in the type or its parent, or synthetic
@@ -960,7 +970,7 @@ trait UntypedMethodsScala2 extends UntypedMethods { this: MacroCommonsScala2 =>
       def isDeclaredIn(owner: UntypedType)(s: Symbol): Boolean = owner.decl(s.name).alternatives.contains(s)
       val classDeclared: Symbol => Boolean = isDeclaredIn(declaringType)
 
-      val (members, declared, moduleBySymbol) = instanceTpe.companionObject
+      val (members, declared, moduleBySymbol) = (if (withCompanion) instanceTpe.companionObject else None)
         .map { case (companionTpe, companionRef) =>
           // Defined in the companion object or its parent, or synthetic
           val companionMembers = membersOf(companionTpe).filterNot(methodsSkippedInCompanion)

@@ -5480,10 +5480,10 @@ trait ExprsScala2 extends Exprs { this: MacroCommonsScala2 =>
 
   private def dstrResolveMethod(qualTpe: c.Type, methodSym: Symbol): Option[Method] = {
     val instanceTpe: UntypedType = qualTpe.widen
-    val methods = UntypedMethod.unsortedMethods(instanceTpe) // order-independent: `.find` by symbol identity
     val termSym = if (methodSym.isMethod) methodSym.asMethod else methodSym.asTerm
-    methods
-      .find(_.symbol == termSym)
+    UntypedMethod
+      .unsortedMethodsOfSymbol(instanceTpe, termSym)
+      .headOption
       .map(_.asTyped(using UntypedType.toTyped[Any](instanceTpe)))
   }
 

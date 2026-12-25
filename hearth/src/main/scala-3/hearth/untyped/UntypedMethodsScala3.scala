@@ -1447,6 +1447,12 @@ trait UntypedMethodsScala3 extends UntypedMethods { this: MacroCommonsScala3 =>
     override def unsortedMethodsNamed(instanceTpe: UntypedType, name: String): List[UntypedMethod] =
       unsortedMethodsMatching(instanceTpe, fromDeclarations = true)(_.name == name).filter(_.name == name)
 
+    /** What `unsortedMethods(instanceTpe).filter(_.symbol == symbol)` gives, without describing every other member. */
+    private[hearth] def unsortedMethodsOfSymbol(instanceTpe: UntypedType, symbol: Symbol): List[UntypedMethod] = {
+      val found = unsortedMethodsMatching(instanceTpe, fromDeclarations = true)(_ == symbol).filter(_.symbol == symbol)
+      if found.nonEmpty then found else unsortedMethods(instanceTpe).filter(_.symbol == symbol)
+    }
+
     override private[hearth] def unsortedCaseFields(instanceTpe: UntypedType): List[UntypedMethod] = {
       val cls = dealiasRecursive(instanceTpe).typeSymbol
       val caseFieldNames = cls.caseFields.iterator.map(_.name).toSet

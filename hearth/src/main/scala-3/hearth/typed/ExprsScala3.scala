@@ -6937,9 +6937,9 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
     val qualTpe = qualTpeAny.asInstanceOf[TypeRepr]
     val methodSym = methodSymAny.asInstanceOf[Symbol]
     val instanceTpe: UntypedType = qualTpe.widen
-    val methods = UntypedMethod.unsortedMethods(instanceTpe) // order-independent: `.find` by symbol identity
-    methods
-      .find(_.symbol == methodSym)
+    UntypedMethod
+      .unsortedMethodsOfSymbol(instanceTpe, methodSym)
+      .headOption
       .map(_.asTyped(using UntypedType.toTyped[Any](instanceTpe)))
   }
 
