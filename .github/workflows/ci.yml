@@ -166,13 +166,14 @@ jobs:
             echo "Unknown tier: ${{ matrix.tier }}" >&2
             exit 1
           fi
-      - name: Check that code expanded by macros in tests refers only to packages the FAQ lists as needed at runtime
+      - name: Check that code expanded by macros in tests, and classes needed at runtime, refer only to packages the FAQ lists as needed at runtime
         if: matrix.tier == 'lts' && matrix.platform == 'jvm'
         run: |
-          target=hearth-tests/target/jvm-${{ matrix.scala == '2_13' && '2' || '3' }}
+          target=jvm-${{ matrix.scala == '2_13' && '2' || '3' }}
           scala-cli run scripts/check-runtime-packages.scala -- \
-            --test-classes "$target/test-classes" \
-            --own-classes "$target/classes"
+            --test-classes "hearth-tests/target/$target/test-classes" \
+            --own-classes "hearth-tests/target/$target/classes" \
+            --published-target "$target"
       - uses: codecov/codecov-action@v7
         with:
           token: ${{ secrets.CODECOV_TOKEN }}

@@ -1,7 +1,9 @@
 package hearth
-package source
+package internal
 
-private[source] trait SourceMacros { this: MacroCommons =>
+import source.{File, FileName, Line, MethodName, Text}
+
+private[hearth] trait SourceMacros { this: MacroCommons =>
 
   def methodName: Expr[MethodName] = {
     val method = currentMethod

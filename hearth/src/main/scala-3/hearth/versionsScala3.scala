@@ -6,21 +6,12 @@ private[hearth] trait LanguageVersionCompanionCompat { this: LanguageVersion.typ
   val byHearth: LanguageVersion = LanguageVersion.Scala3
 }
 
-import scala.quoted.*
-
-final private[hearth] class VersionsMacros(val q: Quotes) extends MacroCommonsScala3(using q), VersionsMacrosImpl
-private[hearth] object VersionsMacros {
-
-  def compiletimeJDKVersionImpl(using q: Quotes): Expr[JDKVersion] = new VersionsMacros(q).jdkVersionByJVMCompileTime
-  def byCompileTimeImpl(using q: Quotes): Expr[ScalaVersion] = new VersionsMacros(q).scalaVersionByJVMCompileTime
-}
-
 private[hearth] trait JDKVersionsCompanionCompat { this: JDKVersion.type =>
 
-  inline def compiletimeJDKVersion: JDKVersion = ${ VersionsMacros.compiletimeJDKVersionImpl }
+  inline def compiletimeJDKVersion: JDKVersion = ${ internal.VersionsMacros.compiletimeJDKVersionImpl }
 }
 
 private[hearth] trait ScalaVersionsCompanionCompat { this: ScalaVersion.type =>
 
-  inline def byCompileTime: ScalaVersion = ${ VersionsMacros.byCompileTimeImpl }
+  inline def byCompileTime: ScalaVersion = ${ internal.VersionsMacros.byCompileTimeImpl }
 }

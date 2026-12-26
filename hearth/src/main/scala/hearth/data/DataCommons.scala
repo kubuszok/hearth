@@ -1,7 +1,6 @@
 package hearth
 package data
 
-import fp.data.NonEmptyList
 import scala.collection.immutable.ListMap
 
 /** Implementation for [[Data]] companion object. */
@@ -54,12 +53,15 @@ private[data] trait DataCommons {
 
   final def parseList(strings: List[String]): Either[String, Data] =
     parsePairs(strings.collect { case s"$name=$value" =>
-      (NonEmptyList.fromList(name.split('.').toList).get, value)
+      val keys = name.split('.').toList
+      ((keys.head, keys.tail), value)
     }).left.map(_.mkString("\n"))
 
-  private def parsePairs(pairs: List[(NonEmptyList[String], String)]): Either[List[String], Data] = {
-    val x = pairs.groupMap(k => k._1.head) { case (k, v) =>
-      k.tail -> v
+  // Keys are split into the head and the tail, rather than kept in a `NonEmptyList`, because `Data` is needed at
+  // runtime and must not depend on micro-FP, which users may remove from their fat JARs.
+  private def parsePairs(pairs: List[((String, List[String]), String)]): Either[List[String], Data] = {
+    val x = pairs.groupMap { case ((head, _), _) => head } { case ((_, tail), v) =>
+      tail -> v
     }
     val (errors, data) = x.partitionMap[List[String], (String, Data)] {
       case (key, List()) =>
@@ -68,9 +70,9 @@ private[data] trait DataCommons {
         parseString(str).map(data => key -> data).left.map(e => List(s"$key: $e"))
       case (key, values) =>
         val (nested, leafs) = values.partitionMap { case (keys, str) =>
-          NonEmptyList.fromList(keys) match {
-            case Some(keys) => Left(keys -> str)
-            case None       => Right(str)
+          keys match {
+            case head :: tail => Left((head, tail) -> str)
+            case Nil          => Right(str)
           }
         }
         if (nested.isEmpty) {
@@ -82,7 +84,7 @@ private[data] trait DataCommons {
           else
             Left(
               List(
-                s"$key: values: ${leafs.mkString(", ")} AND nested values: ${nested.map(_._1.toList.mkString(".")).mkString(", ")}"
+                s"$key: values: ${leafs.mkString(", ")} AND nested values: ${nested.map { case ((head, tail), _) => (head :: tail).mkString(".") }.mkString(", ")}"
               )
             )
         }

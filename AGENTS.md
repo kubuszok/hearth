@@ -219,8 +219,11 @@ Agents should:
   tables of the FAQ (`docs/user-guide/faq.md`, "Which parts of Hearth end up in my application at runtime?") and run
   `scala-cli run scripts/check-runtime-packages.scala`. If a macro starts generating code that refers to a package
   listed as compile-time only, move that package to the runtime table - CI checks this on the compiled `hearth-tests`
-  test classes (pass `--test-classes`/`--own-classes` to run it locally). See "Runtime and compile-time packages" in
-  [Architecture overview](docs/contributing/architecture-overview.md)
+  test classes (pass `--test-classes`/`--own-classes` to run it locally). Runtime packages contain only runtime code:
+  macro implementations (also of runtime utilities like `TypeName.derived`) live in compile-time packages such as
+  `hearth.internal`, and the script checks that classes needed at runtime refer only to runtime classes and the
+  standard library (pass `--published-target jvm-3`/`jvm-2` to run it locally). See "Runtime and compile-time
+  packages" in [Architecture overview](docs/contributing/architecture-overview.md)
 - **when the change is visible to users**, update the user guide and the `hearth` agent skills - see
   [User documentation and agent skills](#user-documentation-and-agent-skills)
 - **also run regression tiers**: `sbt --client "quick-clean-next-lts ; quick-test-next-lts"` to verify

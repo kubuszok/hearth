@@ -345,12 +345,3 @@ object Platform extends PlatformCompanionCompat {
   /** Scala Native platform. */
   case object Native extends Platform
 }
-
-private[hearth] trait VersionsMacrosImpl { this: MacroCommons =>
-
-  def scalaVersionByJVMCompileTime: Expr[ScalaVersion] =
-    Expr(Environment.currentScalaVersion)
-
-  def jdkVersionByJVMCompileTime: Expr[JDKVersion] =
-    Expr(Environment.currentJDKVersion)
-}

@@ -1,7 +1,9 @@
 package hearth
-package typename
+package internal
 
-private[typename] trait TypeNameMacros { this: MacroCommons =>
+import typename.TypeName
+
+private[hearth] trait TypeNameMacros { this: MacroCommons =>
 
   private lazy val typeNameCtor: Type.Ctor1[TypeName] = Type.Ctor1.of[TypeName]
 

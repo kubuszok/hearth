@@ -3,35 +3,25 @@ package source
 
 import scala.language.experimental.macros
 import scala.language.implicitConversions
-import scala.reflect.macros.blackbox
-
-final private[source] class Source(val c: blackbox.Context) extends MacroCommonsScala2 with SourceMacros {
-
-  def methodNameImpl: c.Expr[MethodName] = methodName
-  def lineImpl: c.Expr[Line] = line
-  def fileImpl: c.Expr[File] = file
-  def fileNameImpl: c.Expr[FileName] = fileName
-  def textImpl[T: c.WeakTypeTag](value: c.Expr[T]): c.Expr[Text[T]] = text[T](value)
-}
 
 private[source] trait MethodNameCompanion {
 
-  implicit def derived: MethodName = macro Source.methodNameImpl
+  implicit def derived: MethodName = macro internal.SourceDerived.methodNameImpl
 }
 
 private[source] trait LineCompanion {
 
-  implicit def derived: Line = macro Source.lineImpl
+  implicit def derived: Line = macro internal.SourceDerived.lineImpl
 }
 
 private[source] trait FileCompanion {
 
-  implicit def derived: File = macro Source.fileImpl
+  implicit def derived: File = macro internal.SourceDerived.fileImpl
 }
 
 private[source] trait FileNameCompanion {
 
-  implicit def derived: FileName = macro Source.fileNameImpl
+  implicit def derived: FileName = macro internal.SourceDerived.fileNameImpl
 }
 
 private[source] trait TextCompanion {
@@ -40,5 +30,5 @@ private[source] trait TextCompanion {
     *
     * @since 0.4.0
     */
-  implicit def generate[T](value: T): Text[T] = macro Source.textImpl[T]
+  implicit def generate[T](value: T): Text[T] = macro internal.SourceDerived.textImpl[T]
 }

@@ -319,7 +319,8 @@ the compiler, while macros are being expanded. Your application never loads it.
     part of Hearth is dropped from the output anyway.
 
 The tables below list packages, not single classes, so they stay valid when the library grows. Our CI checks that the
-code which Hearth's macros generate in our test suite refers only to the packages listed as used at runtime.
+code which Hearth's macros generate in our test suite refers only to the packages listed as used at runtime, and that
+the classes of these packages need nothing else from Hearth.
 
 ### Used at runtime: keep
 
@@ -344,6 +345,7 @@ code which Hearth's macros generate in our test suite refers only to the package
 | `hearth.typed`, `hearth.untyped`                                   | `hearth`                                  | the core macro APIs - by far the largest part of the library                                                                  |
 | `hearth.std` (with `hearth.std.extensions`), `META-INF/services/hearth.*` | `hearth`                           | standard extensions, which are loaded with `ServiceLoader` by the compiler during macro expansion                             |
 | `hearth.debug`                                                     | `hearth`                                  | `Debug.withFinalCodeInIDE` etc. expand to the expression they were given, so the generated code never calls them              |
+| `hearth.internal`                                                  | `hearth`                                  | macro implementations of the runtime utilities (`TypeName.derived`, `Line`, `File`, `Text`, `JDKVersion.compiletimeJDKVersion`, ...) |
 | `hearth.fp`                                                        | `hearth-micro-fp` (whole artifact)        | unless you use micro-FP in your own production code, which [is not recommended](#can-i-use-micro-fpmio-in-the-production-code) |
 | `hearth.treeprinter`                                               | `hearth-better-printers` (whole artifact) |                                                                                                                               |
 | `hearth.cq`                                                        | `hearth-cross-quotes` (whole artifact)    | on Scala 2 it is a library dependency; on Scala 3 it is a compiler plugin, which never gets on the runtime classpath          |
@@ -387,7 +389,7 @@ assembly / assemblyExcludedJars := {
 }
 
 assembly / assemblyMergeStrategy := {
-  case PathList("hearth", "typed" | "untyped" | "std" | "debug", _*)                => MergeStrategy.discard
+  case PathList("hearth", "typed" | "untyped" | "std" | "debug" | "internal", _*) => MergeStrategy.discard
   case PathList("META-INF", "services", service) if service.startsWith("hearth.") => MergeStrategy.discard
   // uncomment if nothing in your production code uses hearth.data.Data:
   // case PathList("hearth", "data", _*) => MergeStrategy.discard

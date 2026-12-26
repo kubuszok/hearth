@@ -294,6 +294,15 @@ Each package of a published module belongs to one of the groups in its tables:
  * **used at runtime, but probably only in tests** (e.g. `hearth.data`)
  * **used only during macro expansion** (e.g. `hearth.typed`, `hearth.untyped`)
 
+Runtime packages contain only runtime code. Macro implementations - including the ones that materialize runtime values,
+such as `TypeName.derived`, `Line` or `JDKVersion.compiletimeJDKVersion` - live in compile-time packages (`hearth.internal`
+for these), and the runtime classes only point at them from macro definitions (`def ... = macro ...` on Scala 2,
+`inline def ... = ${ ... }` on Scala 3), which leave no reference in the bytecode. On Scala 3 the implementation
+object has to be public for that: for a non-public one the compiler emits a public accessor that returns it. The root `hearth` package is the only
+mixed one: the FAQ keeps all of it, but only the classes listed in `rootPackageClassesNeededAtRuntime` in the script
+(`HearthVersion`, `ScalaVersion`, ...) are needed at runtime, and they may use the other root classes only if these do not
+need compile-time code either.
+
 When you add a package to a published module, or move code between packages, update these tables. In particular:
 
  * a new subpackage of a listed package (other than the root `hearth` package) is covered by its parent's row - make sure
@@ -302,7 +311,7 @@ When you add a package to a published module, or move code between packages, upd
    runtime table, otherwise users who follow the FAQ will get a `NoClassDefFoundError`
  * classes added directly to the root `hearth` package are kept by the sbt-assembly example, so they are safe either way
 
-`scripts/check-runtime-packages.scala` checks the tables in two ways:
+`scripts/check-runtime-packages.scala` checks the tables in three ways:
 
  1. it fails when a package of a published module is not covered by the tables, when the tables list a package that no
     longer exists, or when a published module is not mentioned (the "Check that the FAQ classifies every published
@@ -330,5 +339,23 @@ When you add a package to a published module, or move code between packages, upd
     unit tests listed in `specsCallingCompileTimeApisDirectly`. Add a spec to that list only when it tests a
     compile-time API directly - never to silence a reference that comes from an expanded macro.
 
+ 3. given the compiled classes of the published modules, it also checks the other direction: every class in a package
+    that the tables list as used at runtime (or in tests) may refer only to classes of such packages (a runtime class
+    may not need a test-only one), to the standard library - the JDK, `scala-library` and `scala3-library`, which every
+    Scala program has at runtime, unlike `scala-reflect` or `scala3-compiler` - and to the declared runtime dependencies
+    of its module (`runtimeDependenciesOfModule`, e.g. MUnit for `hearth-munit`). It reads the same constant pool
+    entries as check 2, so a class mentioned only in a signature counts too: reflection (or a framework that scans
+    classes) would still fail to load it. It runs in the same CI step as check 2, after the classes were compiled with
+    coverage instrumentation, so calls to scoverage's runtime are accepted:
+
+    ```bash
+    sbt --client "hearth/compile ; hearth2/compile ; hearthMunit/compile ; hearthMunit2/compile"
+    scala-cli run scripts/check-runtime-packages.scala -- --published-target jvm-3 --published-target jvm-2
+    ```
+
+    When it fails, move the macro code out of the runtime package (into `hearth.internal`, or another compile-time
+    package) rather than reclassifying the runtime package - unless the package really is not needed at runtime.
+
 The script cannot tell whether a package is in the right group on its own - that still needs a human (or agent)
-decision; check 2 only catches the case where generated code needs a package the tables say can be removed.
+decision; checks 2 and 3 only catch the cases where generated code, or a runtime class, needs a package the tables say
+can be removed.
