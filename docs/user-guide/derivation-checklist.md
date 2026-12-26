@@ -104,7 +104,9 @@ For detailed guidance on each topic, see [Best Practices](best-practices.md) and
 
 ### Keep the generated code linear
 
-Methods over 8000 bytes of bytecode are never JIT-compiled by HotSpot (`DontCompileHugeMethods` is on by default), and 64 KB is "Method too large". Big types reach both limits unless the code grows linearly with the number of fields/subtypes:
+Methods over 8000 bytes of bytecode are never JIT-compiled by HotSpot (`DontCompileHugeMethods` is on by default), and 64 KB is "Method too large". Big types reach both limits unless the code grows linearly with the number of fields/subtypes. HotSpot stops even earlier (measured on JDK 25): C1 gives up on methods from about 4 KB ("out of virtual registers"), and C2 on any method containing a call with 72 or more arguments ("unsupported calling sequence"), so one flat method that handles every field of a ~70-field type can stay interpreted although it is under 8000 bytes:
+
+- [ ] Flat per-field statements for more than ~32 fields are cut into local `def`s of ~32 fields each, every one well under 4 KB
 
 - [ ] One local `def` per field/subtype and flat statements in the method that calls them
 - [ ] An `Expr` spliced more than once (e.g. once per field) is copied at every use - bind it to a `val` with `ValDefs.createVal` first, or one expansion over a wide inline argument fails with "Method too large" (64 KB)
@@ -144,7 +146,7 @@ Small models hide size and complexity problems. Run these on Scala 2.13 and 3, w
 ### Big types
 
 - [ ] A wide case class (~100 fields, with default values and `Option`s; much larger fixtures can exhaust the compiler's memory) compiles within the derivation timeout
-- [ ] No generated method in it exceeds 8000 bytes — check with a test reading the `Code` attribute lengths of the compiled class files, or with `javap -c -p` (the last instruction's offset)
+- [ ] No generated method in it exceeds 4 KB (C1's limit; 8000 bytes is the limit for any JIT compilation) — check with a test reading the `Code` attribute lengths of the compiled class files, or with `javap -c -p` (the last instruction's offset)
 - [ ] A large sealed hierarchy / enum (100+ subtypes) compiles, and the generated dispatch stays under the same limit
 - [ ] Deep nesting (a chain of 20+ nested case classes) compiles and works
 - [ ] The same field type repeated many times is derived once (a cache hit in the derivation log), and compile time grows linearly with the number of fields (compare e.g. 50 and 100)
