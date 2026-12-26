@@ -1151,6 +1151,9 @@ trait Methods { this: MacroCommons =>
     ) extends Method {
 
       // Keeps the constructor signature of the previous releases.
+      // Formatting is off because scalafmt drops the braces that Scala 3's `-rewrite -source 3.3-migration` puts back,
+      // and a source patched during compilation makes the next incremental compile hit a spurious cyclic reference.
+      // format: off
       private[Methods] def this(
           asUntyped: UntypedMethod,
           untypedInstanceType: UntypedType,
@@ -1159,7 +1162,7 @@ trait Methods { this: MacroCommons =>
           knownReturning0: Option[() => ??],
           parameters: Parameters,
           next: UntypedArguments => Method
-      )(instanceEvidence: ??, appliedState: AppliedState) =
+      )(instanceEvidence: ??, appliedState: AppliedState) = {
         this(
           asUntyped,
           untypedInstanceType,
@@ -1171,6 +1174,8 @@ trait Methods { this: MacroCommons =>
             next(arguments)
           }
         )(instanceEvidence, appliedState)
+      }
+      // format: on
 
       type Instance = instanceEvidence.Underlying
       @ImportedCrossTypeImplicit
