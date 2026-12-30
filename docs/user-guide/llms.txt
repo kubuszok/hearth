@@ -5,7 +5,7 @@
 Identity (do not guess these):
 
 - Source: https://github.com/kubuszok/hearth (older links to `MateuszKubuszok/hearth` redirect here). Author: Mateusz Kubuszok (also author of Chimney).
-- Artifacts: `"com.kubuszok" %% "hearth" % "<version>"` (use `%%%` for Scala.js / Scala Native). Optional Cross Quotes compiler plugin for Scala 3: `hearth-cross-quotes` (see the Cross Quotes page). Since 0.4.8 it rewrites after type checking, only calls of Hearth's own `Expr.quote`/`Expr.splice`/`Type.of`/`Type.CtorN.of` (by symbol), and finds the `Type`s quotes need by implicit search; `-P:hearth.cross-quotes:typed=false` restores the old syntactic rewriting. Look up the latest version on Maven Central (https://central.sonatype.com/namespace/com.kubuszok) or GitHub releases - do not guess it.
+- Artifacts: `"com.kubuszok" %% "hearth" % "<version>"` (use `%%%` for Scala.js / Scala Native). Since 0.5.0 `hearth` has no code: it depends on `hearth-runtime` (what generated code and applications use at runtime: `TypeName`, `hearth.source`, `Data`, the version classes) and `hearth-compiletime` (the macro API, standard extensions, debugging). An application that uses only the runtime utilities can depend on `hearth-runtime` and add `hearth-compiletime` as `% Provided` (Scala CLI `//> using compileOnly.dep`), so it stays out of fat JARs; the macros of `hearth-runtime` find it on the compile classpath and explain when it is missing. Macro libraries keep depending on `hearth` (or `hearth-compiletime`). Optional Cross Quotes compiler plugin for Scala 3: `hearth-cross-quotes` (see the Cross Quotes page). Since 0.4.8 it rewrites after type checking, only calls of Hearth's own `Expr.quote`/`Expr.splice`/`Type.of`/`Type.CtorN.of` (by symbol), and finds the `Type`s quotes need by implicit search; `-P:hearth.cross-quotes:typed=false` restores the old syntactic rewriting. Look up the latest version on Maven Central (https://central.sonatype.com/namespace/com.kubuszok) or GitHub releases - do not guess it.
 - Docs: https://scala-hearth.readthedocs.io/en/latest/ - NOT `hearth.readthedocs.io`, which is an unrelated Python library.
 - Built against Scala 2.13 and Scala 3 LTS (3.3), JDK 11 bytecode, tested on JVM, Scala.js and Scala Native.
 
@@ -92,7 +92,7 @@ In order of importance:
 - [Standard Extensions](https://scala-hearth.readthedocs.io/en/latest/standard-extensions/): rule-based derivation and classpath-pluggable support for collections, maps, options, eithers and value types - integrate a library once for every Hearth-based macro
 - [Better Printers](https://scala-hearth.readthedocs.io/en/latest/better-printers/): readable printing of types and code on both Scala versions
 - [Debug Utilities](https://scala-hearth.readthedocs.io/en/latest/debug-utilities/): inspecting what a macro sees and generates
-- [FAQ](https://scala-hearth.readthedocs.io/en/latest/faq/): do I need it without cross-compiling, low-level API access, Cross Quotes overhead, beyond derivation, requirements
+- [FAQ](https://scala-hearth.readthedocs.io/en/latest/faq/): do I need it without cross-compiling, low-level API access, Cross Quotes overhead, beyond derivation, requirements, which artifacts and packages are needed at runtime
 
 ## Examples
 

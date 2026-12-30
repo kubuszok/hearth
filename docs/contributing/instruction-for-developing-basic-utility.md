@@ -7,12 +7,12 @@ This instruction covers adding new utilities or extending support for new types 
 When adding a new utility, both the API and implementations must be updated:
 
 1. **Add the method to the shared API:**
-   - Add the method signature to the appropriate trait in `hearth/src/main/scala/hearth/`
+   - Add the method signature to the appropriate trait in `hearth-compiletime/src/main/scala/hearth/`
    - If applicable, add a corresponding extension method
 
 2. **Implement for both Scala versions:**
-   - Add Scala 2 implementation in `hearth/src/main/scala-2/hearth/`
-   - Add Scala 3 implementation in `hearth/src/main/scala-3/hearth/`
+   - Add Scala 2 implementation in `hearth-compiletime/src/main/scala-2/hearth/`
+   - Add Scala 3 implementation in `hearth-compiletime/src/main/scala-3/hearth/`
 
 3. **Add or update test fixtures:**
    - If possible, use an existing test fixture rather than creating a new one
@@ -86,11 +86,11 @@ This shortens the feedback loop significantly compared to running sbt commands d
 The `Method` API has a layered architecture: untyped (platform-specific) → typed (shared). When adding
 new functionality:
 
-1. Add the abstract method to `UntypedMethodMethods` in `hearth/src/main/scala/hearth/untyped/UntypedMethods.scala`
-2. Implement in Scala 2: `hearth/src/main/scala-2/hearth/untyped/UntypedMethodsScala2.scala`
-3. Implement in Scala 3: `hearth/src/main/scala-3/hearth/untyped/UntypedMethodsScala3.scala`
+1. Add the abstract method to `UntypedMethodMethods` in `hearth-compiletime/src/main/scala/hearth/untyped/UntypedMethods.scala`
+2. Implement in Scala 2: `hearth-compiletime/src/main/scala-2/hearth/untyped/UntypedMethodsScala2.scala`
+3. Implement in Scala 3: `hearth-compiletime/src/main/scala-3/hearth/untyped/UntypedMethodsScala3.scala`
    - Also implement in `SyntheticNamedTupleConstructor` (Scala 3.7+ NamedTuple support)
-4. Forward to typed `Method` in `hearth/src/main/scala/hearth/typed/Methods.scala`:
+4. Forward to typed `Method` in `hearth-compiletime/src/main/scala/hearth/typed/Methods.scala`:
    ```scala
    final lazy val myProp: Boolean = asUntyped.myProp
    ```

@@ -44,7 +44,7 @@ the glue exists (the method needs the bundle's `Expr`/`Type` and implicit eviden
 anyway. Since the generated glue is type-checked when the macro library compiles, a typo in the string is still a
 compile error there.
 
-### Scala 2: macro annotation (`hearth/src/main/scala-2/hearth/MacroAdapters.scala`)
+### Scala 2: macro annotation (`hearth-compiletime/src/main/scala-2/hearth/MacroAdapters.scala`)
 
 `MacroAdaptersMacros.transform` (private to `hearth`) rewrites each entry point into
 `def ... = macro Holder.MacroAdapters$Glue.name[A, ...]` and adds

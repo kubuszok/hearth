@@ -6,8 +6,8 @@ This instruction covers adding new features, fixing bugs, or extending `Type.Cto
 
 Every type constructor - `Type.Ctor1` through `Type.Ctor22`, their `Bounded`/`UpperBounded` variants, `Type.CtorK1` -
 is a thin, generated wrapper over one engine: `CrossQuotes.CtorEngine` (`private[hearth]`, in
-`hearth/src/main/scala-2/hearth/EnvironmentCrossQuotes.scala` and
-`hearth/src/main/scala-3/hearth/EnvironmentCrossQuotesSupport.scala`). The engine works on the untyped representation
+`hearth-compiletime/src/main/scala-2/hearth/EnvironmentCrossQuotes.scala` and
+`hearth-compiletime/src/main/scala-3/hearth/EnvironmentCrossQuotesSupport.scala`). The engine works on the untyped representation
 and on lists of arguments, so it does not depend on the arity or on the kinds of the parameters:
 
 - `applyUntyped(args)` / `applyTypes(args)` - the constructor applied to the arguments (`appliedType(...).dealias` on
