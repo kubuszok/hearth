@@ -17,6 +17,17 @@ final class CrossMacroThisSpec extends MacroSuite {
         "chain: 1,two,3 (scala.Short, scala.Byte, scala.Char)"
     }
 
+    test("pass this into an entry point's only parameter list when it is implicit") {
+      implicit val config: AdapterConfig = AdapterConfig(" + ")
+      new CrossMacroBuilder[Long, Boolean, String](List(1, 2)).describeWithConfig <==>
+        "1 + 2 (scala.Long, scala.Boolean, java.lang.String)"
+    }
+
+    test("pass this and parameters to a bundle method declaring their supertypes, unchanged") {
+      new CrossMacroBuilder[Long, Boolean, String](List(1, 2)).describeSupertypes(List("v")) <==>
+        "hearth.CrossMacroBuilder[scala.Long, scala.Boolean, java.lang.String] / scala.collection.immutable.List[java.lang.String]: 2 values, List(v)"
+    }
+
     test("evaluate the object the macro is called on once") {
       var created = 0
       def builder() = { created += 1; new CrossMacroBuilder[Int, Int, Int](List("x")) }

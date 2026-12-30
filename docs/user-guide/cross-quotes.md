@@ -914,7 +914,12 @@ Entry points can be defined:
    The bundle method takes an `Expr` of the holder's type: `Builder[From, Cfg]` for a class or a trait (with its type
    parameters), `Holder.type` for an object. `this` goes into the entry point's first parameter list, also when that
    list is implicit: `def transform(implicit tc: TypeClass): To` passes `_.transform(this, tc)` to a bundle method
-   taking `(holder: Expr[Holder], tc: Expr[TypeClass])`. Parameter types written with the holder's own type aliases
+   taking `(holder: Expr[Holder], tc: Expr[TypeClass])`. A bundle method may declare supertypes of what entry points pass
+   (`def withFieldConst(dsl: Expr[WithRuntimeDataStore], value: Expr[Any])` called as `_.withFieldConst(this, value)`):
+   it type-checks by ordinary subtyping, the trees are passed unchanged (no cast, no `upcast` ascription), and
+   `expr.tpe` still gives the argument's own type. For `this` that type can be a singleton type (`b.type` when called
+   on a `val b`, and on Scala 3 the type of the inlined `this` proxy); widen it with `UntypedType.typeConstructor` and
+   `UntypedType.typeArguments` when you need the class. Parameter types written with the holder's own type aliases
    work too (on Scala 3 they are expanded, since the implementation is in the companion object),
  - in the file of the bundle trait, in other files and in other modules than it,
  - in an implicit class (`implicit class Ops[A](value: A)`) of an object, a class or a trait, for macros called as

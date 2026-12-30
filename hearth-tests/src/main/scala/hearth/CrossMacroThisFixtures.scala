@@ -12,6 +12,31 @@ private[hearth] trait CrossMacroThisBundle { this: MacroCommons & CrossMacroHelp
   ): Expr[CrossMacroBuilder[A, B, C]] =
     Expr.quote(Expr.splice(builder).add(Expr.splice(value)))
 
+  def describeWithConfig[A: Type, B: Type, C: Type](
+      builder: Expr[CrossMacroBuilder[A, B, C]],
+      config: Expr[hearth.examples.adapters.AdapterConfig]
+  ): Expr[String] = {
+    val typeNames = Expr(Type[A].plainPrint + ", " + Type[B].plainPrint + ", " + Type[C].plainPrint)
+    Expr.quote(
+      Expr.splice(builder).values.mkString(Expr.splice(config).separator) + " (" + Expr.splice(typeNames) + ")"
+    )
+  }
+
+  // Declares supertypes of what the entry points pass; the trees (and their types) are what the entry points passed.
+  def describeThroughSupertypes(holder: Expr[CrossMacroValues], value: Expr[Any]): Expr[String] = {
+    // `this` can have a singleton type (`b.type` for a val, or the inline proxy of `this` on Scala 3).
+    def widened[A](expr: Expr[A]): String = {
+      val untyped = UntypedType.fromTyped(using expr.tpe)
+      val applied = UntypedType.applyTypeArgs(UntypedType.typeConstructor(untyped), UntypedType.typeArguments(untyped))
+      UntypedType.toTyped[Any](applied).plainPrint
+    }
+    val typeNames = Expr(widened(holder) + " / " + widened(value))
+    Expr.quote(
+      Expr.splice(typeNames) + ": " + Expr.splice(holder).values.size.toString + " values, " +
+        Expr.splice(value).toString
+    )
+  }
+
   def describeBuilder[A: Type, B: Type, C: Type](
       builder: Expr[CrossMacroBuilder[A, B, C]],
       label: Expr[String]
@@ -111,7 +136,11 @@ private[hearth] trait CrossMacroThisBundle { this: MacroCommons & CrossMacroHelp
 /** An immutable builder whose type parameters are its configuration, like DSLs that read the object their macro is
   * called on.
   */
-final class CrossMacroBuilder[A, B, C](val values: List[Any]) {
+trait CrossMacroValues {
+  def values: List[Any]
+}
+
+final class CrossMacroBuilder[A, B, C](val values: List[Any]) extends CrossMacroValues {
 
   def add(value: Any): CrossMacroBuilder[A, B, C] = new CrossMacroBuilder[A, B, C](values :+ value)
 
@@ -121,6 +150,15 @@ final class CrossMacroBuilder[A, B, C](val values: List[Any]) {
 
   @CrossMacro
   def describe(label: String): String = CrossMacroBundle[CrossMacroThisBundle](_.describeBuilder[A, B, C](this, label))
+
+  @CrossMacro
+  def describeSupertypes[V](value: V): String =
+    CrossMacroBundle[CrossMacroThisBundle](_.describeThroughSupertypes(this, value))
+
+  // The only parameter list is implicit, so `this` goes into it.
+  @CrossMacro
+  def describeWithConfig(implicit config: hearth.examples.adapters.AdapterConfig): String =
+    CrossMacroBundle[CrossMacroThisBundle](_.describeWithConfig[A, B, C](this, config))
 }
 
 final class CrossMacroWideHolder[
