@@ -998,6 +998,9 @@ Scala versions, e.g.:
    holes (`F[_ <: X]`) or kinds other than `A`, `F[_, ...]` and `Alg[_[_]]`, bundle traits with type parameters,
    bundles with constructor parameters other than the context, entry points that read `this` of their class or the
    macro application itself (`c.macroApplication`). Keep hand-written adapters for them.
+ - Scala 3.9.0 crashes in the backend ("Cyclic reference involving trait CrossQuotesModule") when an entry point is
+   compiled in another module than the bundle trait - also with hand-written code creating a bundle from another
+   module (fixed for 3.9.1). Keep such entry points in the bundle's module on 3.9.0.
  - The annotations are recognized by name on Scala 3 (`@CrossMacro`, `@hearth.CrossMacro`), so do not rename them in
    an import.
  - As with any macro, changing a bundle method's body does not recompile the code that already expanded the macro in

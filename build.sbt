@@ -213,6 +213,13 @@ val jvmOnlySettings = Seq(
   scalacOptions ++= { if (scalaVersion.value == versions.scala3) Seq("-Yfuture-lazy-vals") else Seq.empty }
 )
 
+// Scala 3.9.0 crashes in the backend ("Cyclic reference involving trait CrossQuotesModule") on code that creates a
+// Hearth bundle compiled in an earlier compilation, which the generated entry points of this test do (fixed for 3.9.1).
+val withoutBundlesFromEarlierCompilations: Seq[Setting[?]] = Seq(
+  Test / unmanagedSources / excludeFilter :=
+    (Test / unmanagedSources / excludeFilter).value || "CrossMacroOtherModule*.scala"
+)
+
 // Source directory settings for each test tier. LTS rows include scala-lts* dirs (shared with Next-LTS).
 // Next-LTS rows additionally include scala-next-lts* dirs. Next rows include scala-next* dirs only.
 // All of them include scala-typed-cq* dirs, which only the untyped cross-quotes rows leave out.
@@ -976,6 +983,7 @@ lazy val hearthTests = projectMatrix
     p.settings(scalaVersion := versions.scala3NextLts)
       .settings(noPublishSettings *)
       .settings(nextLtsSourceDirs *)
+      .settings(withoutBundlesFromEarlierCompilations *)
       .settings(
         ideSkipProject := true,
         bspEnabled := false,
@@ -1039,6 +1047,7 @@ lazy val hearthTests = projectMatrix
     p.settings(scalaVersion := versions.scala3NextLts)
       .settings(noPublishSettings *)
       .settings(untypedCqNextLtsSourceDirs *)
+      .settings(withoutBundlesFromEarlierCompilations *)
       .settings(untypedCqJvmSourceDirs *)
       .settings(
         ideSkipProject := true,

@@ -76,7 +76,7 @@ holder is mixed into its own package's package object (tested by `hearth.example
 | What | Where |
 |------|-------|
 | Every supported shape, both versions | `hearth-tests/src/main/scala/hearth/CrossMacroFixtures.scala` (the bundle trait and entry points in one shared file), `hearth-tests/src/test/scala/hearth/CrossMacroSpec.scala` |
-| Entry points in another compilation than the bundle | `hearth-tests/src/test/scala/hearth/CrossMacroOtherModule.scala` |
+| Entry points in another compilation than the bundle | `hearth-tests/src/test/scala/hearth/CrossMacroOtherModule.scala`, `CrossMacroOtherModuleSpec.scala` - left out of the Scala 3.9.0 rows (`withoutBundlesFromEarlierCompilations` in `build.sbt`): 3.9.0 crashes in the backend ("Cyclic reference involving trait CrossQuotesModule") on any code, hand-written too, that creates a Hearth bundle compiled in an earlier compilation (fixed for 3.9.1) |
 | The `macro` feature with and without an import (Scala 2) | `hearth-tests/src/main/scala/hearth/examples/adaptersnoimport/`, `hearth-tests/src/main/scala-2/hearth/examples/adaptersimport/` |
 | `Expr.macroReceiver` (Scala 2) | `hearth-tests/src/test/scala-2/hearth/CrossMacroScala2Spec.scala` |
 | Every reported mistake, both versions (in a separate compiler, because `compileErrors` runs neither macro annotations nor the plugin) | `hearth-tests/src/test/scalajvm/hearth/CrossMacroCompileErrorsSpec.scala` |

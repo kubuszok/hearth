@@ -99,7 +99,7 @@ final class CrossMacroSpec extends MacroSuite {
     }
   }
 
-  group("@CrossMacro entry points in classes, traits and other compilations") {
+  group("@CrossMacro entry points in classes, traits and other files") {
 
     test("see the type parameters of the enclosing class") {
       new CrossMacroGenericHolder[Short].withOwn[String, Long] <==> Data.list(
@@ -124,18 +124,6 @@ final class CrossMacroSpec extends MacroSuite {
     test("provide an implicit derivation from a trait mixed into a companion") {
       implicitly[AdapterShow[AdapterDerived]].show(AdapterDerived(1)) <==>
         "hearth.examples.adapters.AdapterDerived(AdapterDerived(1))"
-    }
-
-    test("work in another compilation than the bundle trait") {
-      implicit val config: AdapterConfig = AdapterConfig(" & ")
-      CrossMacroOtherModule.typeParameters[Int, String, Long] <==> Data.list(
-        Data("scala.Int"),
-        Data("java.lang.String"),
-        Data("scala.Long")
-      )
-      CrossMacroOtherModule.implicitConfig("x") <==> "x & x"
-      val refined: Data = CrossMacroOtherModule.whiteboxResult[Int, Int, Int]
-      refined <==> Data.list(Data("scala.Int"), Data("scala.Int"), Data("scala.Int"))
     }
   }
 
