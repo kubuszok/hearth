@@ -12,3 +12,5 @@ dependencyOverrides += Defaults.sbtPluginExtra(
   (pluginCrossBuild / sbtBinaryVersion).value,
   (update / scalaBinaryVersion).value
 )
+// fat JAR of the application that ships only hearth-runtime (hearth-runtime-only-tests)
+addSbtPlugin("com.eed3si9n" % "sbt-assembly" % "2.3.1")

@@ -13,14 +13,15 @@ private[runtime] object MacroImplementationLoader {
   private val runtimeArtifact = "hearth-runtime"
   private val compileTimeArtifact = "hearth-compiletime"
 
-  /** Loads the only factory of `factoryClass`, or explains which dependency is missing.
+  /** Loads the only factory of `services`, or explains which dependency is missing.
     *
-    * The service is looked up in the class loader of `factoryClass` - the macro class loader, which sees the whole
-    * compile classpath - not in the thread's context class loader, which build tools set to something else.
+    * Callers look the service up in the class loader of the factory's interface - the macro class loader, which sees
+    * the whole compile classpath - not in the thread's context class loader, which build tools set to something else.
+    * They call `ServiceLoader.load` themselves, because Scala Native accepts only a `classOf` literal as its argument.
     */
-  def load[Factory](factoryClass: Class[Factory], macrosOf: String): Either[String, Factory] =
+  def load[Factory](macrosOf: String)(services: => java.util.ServiceLoader[Factory]): Either[String, Factory] =
     try {
-      val factories = java.util.ServiceLoader.load(factoryClass, factoryClass.getClassLoader).iterator()
+      val factories = services.iterator()
       if (!factories.hasNext) Left(missingCompileTimeModule(macrosOf))
       else {
         val factory = factories.next()

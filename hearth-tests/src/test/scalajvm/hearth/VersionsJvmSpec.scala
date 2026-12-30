@@ -90,6 +90,29 @@ final class VersionsJvmSpec extends MacroSuite {
     }
   }
 
+  group("HearthVersion.fromJarName") {
+
+    test("reads the version, language and platform from the jar names of hearth-runtime") {
+      HearthVersion.fromJarName("hearth-runtime_2.13-0.5.0.jar") ==>
+        Some(HearthVersion("0.5.0", LanguageVersion.Scala2_13, Platform.Jvm))
+      HearthVersion.fromJarName("hearth-runtime_3-0.5.0-RC1.jar") ==>
+        Some(HearthVersion("0.5.0-RC1", LanguageVersion.Scala3, Platform.Jvm))
+      HearthVersion.fromJarName("hearth-runtime_sjs1_2.13-0.5.0.jar") ==>
+        Some(HearthVersion("0.5.0", LanguageVersion.Scala2_13, Platform.Js))
+      HearthVersion.fromJarName("hearth-runtime_sjs1_3-0.5.0.jar") ==>
+        Some(HearthVersion("0.5.0", LanguageVersion.Scala3, Platform.Js))
+      HearthVersion.fromJarName("hearth-runtime_native0.5_2.13-0.5.0.jar") ==>
+        Some(HearthVersion("0.5.0", LanguageVersion.Scala2_13, Platform.Native))
+      HearthVersion.fromJarName("hearth-runtime_native0.5_3-0.5.0.jar") ==>
+        Some(HearthVersion("0.5.0", LanguageVersion.Scala3, Platform.Native))
+    }
+
+    test("finds nothing in the jars of other artifacts") {
+      HearthVersion.fromJarName("hearth-compiletime_3-0.5.0.jar") ==> None
+      HearthVersion.fromJarName("hearth_3-0.5.0.jar") ==> None
+    }
+  }
+
   group("object LibraryJar") {
 
     test("jarNameInUrl reads the jar name from a class file URL of a URLClassLoader") {

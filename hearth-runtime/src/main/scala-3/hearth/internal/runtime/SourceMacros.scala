@@ -30,7 +30,9 @@ object SourceMacrosProxy {
   private val macrosOf = "hearth.source"
 
   private lazy val factory: Either[String, SourceMacrosFactory] =
-    MacroImplementationLoader.load(classOf[SourceMacrosFactory], macrosOf)
+    MacroImplementationLoader.load(macrosOf)(
+      java.util.ServiceLoader.load(classOf[SourceMacrosFactory], classOf[SourceMacrosFactory].getClassLoader)
+    )
 
   private def macros(using q: Quotes): SourceMacros =
     MacroImplementationLoader.instantiate(factory, macrosOf)(_(q)).fold(q.reflect.report.errorAndAbort(_), identity)
