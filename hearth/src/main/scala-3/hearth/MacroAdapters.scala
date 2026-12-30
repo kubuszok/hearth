@@ -47,7 +47,7 @@ import scala.annotation.{compileTimeOnly, StaticAnnotation}
   * `@MacroAdapters(MacroAdapters.Whitebox)` makes all the generated implementations of the holder whitebox.
   *
   * @see
-  *   [[https://scala-hearth.readthedocs.io/en/latest/basic-utilities/#generated-adapters]] for supported shapes
+  *   [[https://scala-hearth.readthedocs.io/en/latest/cross-quotes/#generated-adapters]] for supported shapes
   *
   * @since 0.4.8
   *

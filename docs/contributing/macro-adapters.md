@@ -44,9 +44,12 @@ the glue exists (the method needs the bundle's `Expr`/`Type` and implicit eviden
 anyway. Since the generated glue is type-checked when the macro library compiles, a typo in the string is still a
 compile error there.
 
-### Scala 2: macro annotation (`hearth/src/main/scala-2/hearth/MacroAdapters.scala`)
+### Scala 2: macro annotation (`hearth-cross-quotes/src/main/scala-2/hearth/cq/MacroAdaptersMacros.scala`)
 
-`MacroAdaptersMacros.transform` (private to `hearth`) rewrites each entry point into
+The annotation class and `object MacroAdapters` (options, `forward`) are the user-facing API in `hearth`
+(`hearth/src/main/scala-{2,3}/hearth/MacroAdapters.scala`); the implementation lives with the other generators of the
+cross-quotes module, which `hearth` depends on on Scala 2. `hearth.cq.MacroAdaptersMacros.transform` (private to
+`hearth`) rewrites each entry point into
 `def ... = macro Holder.MacroAdapters$Glue.name[A, ...]` and adds
 `private class MacroAdapters$Glue(val c: blackbox.Context)` with one implementation per entry point:
 
