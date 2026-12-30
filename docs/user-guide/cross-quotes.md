@@ -912,8 +912,10 @@ Entry points can be defined:
     ```
 
    The bundle method takes an `Expr` of the holder's type: `Builder[From, Cfg]` for a class or a trait (with its type
-   parameters), `Holder.type` for an object. Parameter types written with the holder's own type aliases work too (on
-   Scala 3 they are expanded, since the implementation is in the companion object),
+   parameters), `Holder.type` for an object. `this` goes into the entry point's first parameter list, also when that
+   list is implicit: `def transform(implicit tc: TypeClass): To` passes `_.transform(this, tc)` to a bundle method
+   taking `(holder: Expr[Holder], tc: Expr[TypeClass])`. Parameter types written with the holder's own type aliases
+   work too (on Scala 3 they are expanded, since the implementation is in the companion object),
  - in the file of the bundle trait, in other files and in other modules than it,
  - in an implicit class (`implicit class Ops[A](value: A)`) of an object, a class or a trait, for macros called as
    methods of a value (`value.toJson`, string interpolators): the receiver is passed **first**, then the parameters,
@@ -1034,9 +1036,11 @@ Scala versions, e.g.:
    bundles with constructor parameters other than the context, entry points that read the macro application itself
    (`c.macroApplication`). Keep hand-written adapters for them.
  - A bundle trait cannot be named `Bundle` or `WhiteboxBundle`, the names of the classes generated in its companion.
- - Scala 3.9.0 crashes in the backend ("Cyclic reference involving trait CrossQuotesModule") when an entry point is
-   compiled in another module than the bundle trait - also with hand-written code creating a bundle from another
-   module (fixed for 3.9.1). Keep such entry points in the bundle's module on 3.9.0.
+ - Scala 3.9.0 crashes in the backend ("Cyclic reference involving trait CrossQuotesModule") when code creating a
+   Hearth bundle is compiled against bundle classes from an earlier compilation - also with hand-written code (fixed
+   for 3.9.1). That happens to entry points in another module than the bundle trait, but also in incremental builds
+   of the bundle's own module, e.g. against outputs restored from the sbt 2 disk cache. On 3.9.0 keep entry points in
+   the bundle's module, and clean the module if the crash appears.
  - Scala 2 compiler bugs that `-Ymacro-annotations` or the bundle shape can trigger (no Hearth code involved, so they
    happen with hand-written bundles too):
      - with `-Ymacro-annotations`, a local case class that shadows a local case class of an enclosing block resolves
