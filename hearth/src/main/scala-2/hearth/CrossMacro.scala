@@ -17,8 +17,8 @@ import scala.language.experimental.macros
   *
   * The entry point passes all of its parameters to the bundle's method, in order and in the same parameter lists
   * (implicit ones included; a method of an implicit class passes the class's parameter first), and type arguments of
-  * its choice. The bundle method takes an `Expr[X]` for each parameter `x: X` (`VarArgs[X]` for `xs: X*`, `Expr[X]`
-  * for a by-name `=> X`) and returns an `Expr` of the def's result type (or of its subtype).
+  * its choice. The bundle method takes an `Expr[X]` for each parameter `x: X` (`VarArgs[X]` for `xs: X*`, `Expr[X]` for
+  * a by-name `=> X`) and returns an `Expr` of the def's result type (or of its subtype).
   *
   * On Scala 2 it is a macro annotation, which turns the def into
   *
@@ -34,8 +34,8 @@ import scala.language.experimental.macros
   * }}}
   *
   * (`transparent inline` with `.whitebox`, `implicit` becomes `using`, every parameter is `inline`, so the macro sees
-  * the arguments as written, as on Scala 2), with the implementation in the holder object (in the companion object of
-  * a class or trait holder).
+  * the arguments as written, as on Scala 2), with the implementation in the holder object (in the companion object of a
+  * class or trait holder).
   *
   * Entry points can be defined in objects, classes, traits (e.g. mixed into companion objects for implicit scope) and
   * implicit classes, in the module of the bundle trait or in another one.

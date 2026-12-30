@@ -33,9 +33,9 @@ import scala.language.experimental.macros
   * `Expr[...]` and takes only `Expr[...]` parameters (the last one may be `VarArgs[...]`) and implicit `Type[A]`,
   * `Type.Ctor1[F]`, ..., `Type.CtorK1[F]` for its own type parameters. They are recognized by how they are written,
   * because the annotation runs before the typer: write them without aliases or prefixes. A method that cannot have a
-  * forwarder (e.g. an overloaded one, as Scala 2 binds a macro to a method by name) is reported by the entry points that
-  * call it, with the reason. The traits of the self-type other than `MacroCommons` and `StdExtensions` are mixed into
-  * the bundle class as well, and a `private[pkg]` trait keeps the generated classes `private[pkg]`.
+  * forwarder (e.g. an overloaded one, as Scala 2 binds a macro to a method by name) is reported by the entry points
+  * that call it, with the reason. The traits of the self-type other than `MacroCommons` and `StdExtensions` are mixed
+  * into the bundle class as well, and a `private[pkg]` trait keeps the generated classes `private[pkg]`.
   *
   * On Scala 3 the `hearth-cross-quotes` compiler plugin puts `final class Bundle(q: Quotes) extends
   * MacroCommonsScala3(using q), ShowMacros` into the companion.
@@ -50,7 +50,9 @@ import scala.language.experimental.macros
   *
   * @since 0.4.8
   */
-@compileTimeOnly("@CrossMacroBundle needs the -Ymacro-annotations compiler option on Scala 2 (in the module that defines it)")
+@compileTimeOnly(
+  "@CrossMacroBundle needs the -Ymacro-annotations compiler option on Scala 2 (in the module that defines it)"
+)
 final class CrossMacroBundle extends StaticAnnotation {
 
   def macroTransform(annottees: Any*): Any = macro cq.CrossMacroMacros.bundle
@@ -101,8 +103,8 @@ object CrossMacroBundle {
   /** How the body of an entry point sees the bundle: its `Expr[A]` is `A`, its `VarArgs[A]` is `Seq[A]`, so that its
     * methods take the entry point's parameters as they are.
     *
-    * Every implicit parameter of a bundle method (`Type[A]`, `Type.Ctor1[F]`, ...) is found when it is seen this way, so
-    * an implicit parameter that an entry point cannot provide is reported by `@CrossMacro`, not by IDEs.
+    * Every implicit parameter of a bundle method (`Type[A]`, `Type.Ctor1[F]`, ...) is found when it is seen this way,
+    * so an implicit parameter that an entry point cannot provide is reported by `@CrossMacro`, not by IDEs.
     *
     * @since 0.4.8
     */

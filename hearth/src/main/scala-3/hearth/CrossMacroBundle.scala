@@ -28,8 +28,8 @@ import scala.annotation.{compileTimeOnly, StaticAnnotation}
   * The traits of the self-type other than `MacroCommons` and `StdExtensions` are mixed into the bundle class as well,
   * and a `private[pkg]` trait keeps the generated class `private[pkg]`.
   *
-  * On Scala 2 it is a macro annotation that generates the Scala 2 bundle classes, with a forwarder (the method a Scala 2
-  * macro is bound to) for each public method of the trait returning `Expr[...]`, see the Scala 2 documentation.
+  * On Scala 2 it is a macro annotation that generates the Scala 2 bundle classes, with a forwarder (the method a Scala
+  * 2 macro is bound to) for each public method of the trait returning `Expr[...]`, see the Scala 2 documentation.
   *
   * Generating bundles and entry points is optional: hand-written bundles and adapters keep working and can be mixed
   * with generated ones.
@@ -88,8 +88,8 @@ object CrossMacroBundle {
   /** How the body of an entry point sees the bundle: its `Expr[A]` is `A`, its `VarArgs[A]` is `Seq[A]`, so that its
     * methods take the entry point's parameters as they are.
     *
-    * Every implicit parameter of a bundle method (`Type[A]`, `Type.Ctor1[F]`, ...) is found when it is seen this way, so
-    * an implicit parameter that an entry point cannot provide is reported by the compiler plugin, not by IDEs.
+    * Every implicit parameter of a bundle method (`Type[A]`, `Type.Ctor1[F]`, ...) is found when it is seen this way,
+    * so an implicit parameter that an entry point cannot provide is reported by the compiler plugin, not by IDEs.
     *
     * @since 0.4.8
     */

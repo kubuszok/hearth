@@ -54,9 +54,9 @@ final private[hearth] class CrossMacroMacros(val c: whitebox.Context) {
     }
   }
 
-  private sealed trait Evidence
-  private final case class TypeOf(tparam: TypeName) extends Evidence
-  private final case class CtorOf(tparam: TypeName, ctor: String) extends Evidence
+  sealed private trait Evidence
+  final private case class TypeOf(tparam: TypeName) extends Evidence
+  final private case class CtorOf(tparam: TypeName, ctor: String) extends Evidence
 
   private def ctorFor(tparam: TypeDef): Option[String] = tparam.tparams match {
     case Nil                                                                            => None
@@ -82,12 +82,12 @@ final private[hearth] class CrossMacroMacros(val c: whitebox.Context) {
         Right(CtorOf(name, ctor))
       case _ =>
         Left(
-          s"its implicit parameter ${param.name.decodedName} is ${written}, but entry points can only provide Type[A], Type.Ctor1[F], Type.Ctor2[F], ..., Type.CtorK1[F] for its own type parameters (written exactly like that, @$bundleAnnotation reads them before they are type-checked)"
+          s"its implicit parameter ${param.name.decodedName} is $written, but entry points can only provide Type[A], Type.Ctor1[F], Type.Ctor2[F], ..., Type.CtorK1[F] for its own type parameters (written exactly like that, @$bundleAnnotation reads them before they are type-checked)"
         )
     }
   }
 
-  private final case class BundleMethod(
+  final private case class BundleMethod(
       dd: DefDef,
       explicit: List[List[(ValDef, Tree, Boolean)]], // parameter, the A of Expr[A]/VarArgs[A], whether VarArgs
       evidences: List[Evidence],
@@ -110,16 +110,19 @@ final private[hearth] class CrossMacroMacros(val c: whitebox.Context) {
       _ <- tparams.find(hasBoundedHoles).map(t => s"its type parameter ${t.name} has bounded holes").toLeft(())
       _ <- tparams
         .find(t => ctorFor(t).contains(""))
-        .map(t => s"the kind of its type parameter ${t.name} is not supported (only A, F[_], F[_, _], ... and Alg[_[_]])")
+        .map(t =>
+          s"the kind of its type parameter ${t.name} is not supported (only A, F[_], F[_, _], ... and Alg[_[_]])"
+        )
         .toLeft(())
       explicit <- traverse(explicitLists.zipWithIndex) { case (list, listIndex) =>
         traverse(list.zipWithIndex) { case (param, index) =>
           notByName(param).flatMap(_.tpt match {
-            case Applied("Expr", arg)                                                               => Right((param, arg, false))
+            case Applied("Expr", arg) => Right((param, arg, false))
             case Applied("VarArgs", arg) if listIndex == explicitLists.size - 1 && index == list.size - 1 =>
               Right((param, arg, true))
-            case Applied("VarArgs", _) => Left(s"its parameter ${param.name.decodedName} is VarArgs, but not the last one")
-            case other                 =>
+            case Applied("VarArgs", _) =>
+              Left(s"its parameter ${param.name.decodedName} is VarArgs, but not the last one")
+            case other =>
               Left(
                 s"its parameter ${param.name.decodedName} is ${showCode(other)}, not Expr[...] or VarArgs[...] (written exactly like that, @$bundleAnnotation reads them before they are type-checked)"
               )
@@ -146,7 +149,12 @@ final private[hearth] class CrossMacroMacros(val c: whitebox.Context) {
     if (hole.tparams.isEmpty) tq"_root_.scala.Any"
     else {
       val params = hole.tparams.zipWithIndex.map { case (param, i) =>
-        TypeDef(Modifiers(Flag.PARAM), TypeName(s"x$i"), param.tparams.map(_.duplicate), TypeBoundsTree(EmptyTree, EmptyTree))
+        TypeDef(
+          Modifiers(Flag.PARAM),
+          TypeName(s"x$i"),
+          param.tparams.map(_.duplicate),
+          TypeBoundsTree(EmptyTree, EmptyTree)
+        )
       }
       tq"({ type L[..$params] = _root_.scala.Any })#L"
     }
@@ -161,10 +169,15 @@ final private[hearth] class CrossMacroMacros(val c: whitebox.Context) {
     val BundleMethod(dd, explicit, evidences, _) = method
     val tparams = dd.tparams
     val treeType = tq"$ctxRef.Tree"
-    def exprOf(arg: Tree, tree: Tree): Tree = q"$ctxRef.Expr[${arg.duplicate}]($tree)($ctxRef.WeakTypeTag[${arg.duplicate}]($tree.tpe))"
+    def exprOf(arg: Tree, tree: Tree): Tree =
+      q"$ctxRef.Expr[${arg.duplicate}]($tree)($ctxRef.WeakTypeTag[${arg.duplicate}]($tree.tpe))"
     val paramLists = explicit.map(_.map { case (param, _, isVarArgs) =>
       val tpe =
-        if (isVarArgs) AppliedTypeTree(Select(Select(Ident(termNames.ROOTPKG), TermName("scala")), definitions.RepeatedParamClass.name.toTypeName), List(treeType))
+        if (isVarArgs)
+          AppliedTypeTree(
+            Select(Select(Ident(termNames.ROOTPKG), TermName("scala")), definitions.RepeatedParamClass.name.toTypeName),
+            List(treeType)
+          )
         else treeType
       ValDef(Modifiers(Flag.PARAM), param.name, tpe, EmptyTree)
     })
@@ -183,7 +196,12 @@ final private[hearth] class CrossMacroMacros(val c: whitebox.Context) {
         (if (lists.head.isEmpty) lists.tail else lists, (receiverArg :: args.head.tail) :: args.tail)
       }
     val tags = tparams.map { tparam =>
-      ValDef(Modifiers(Flag.PARAM | Flag.IMPLICIT), tagName(tparam.name), tq"$ctxRef.WeakTypeTag[${appliedToAny(tparam)}]", EmptyTree)
+      ValDef(
+        Modifiers(Flag.PARAM | Flag.IMPLICIT),
+        tagName(tparam.name),
+        tq"$ctxRef.WeakTypeTag[${appliedToAny(tparam)}]",
+        EmptyTree
+      )
     }
     val evidenceArgs = evidences.map {
       case TypeOf(name)       => Ident(tagName(name))
@@ -195,7 +213,9 @@ final private[hearth] class CrossMacroMacros(val c: whitebox.Context) {
       val withLists = forwarderArgs.foldLeft[Tree](if (tparams.isEmpty) Ident(dd.name) else select)(Apply(_, _))
       if (evidenceArgs.isEmpty) withLists else Apply(withLists, evidenceArgs)
     }
-    val name = TermName(if (receiver) receiverForwarder(dd.name.decodedName.toString) else forwarder(dd.name.decodedName.toString))
+    val name = TermName(
+      if (receiver) receiverForwarder(dd.name.decodedName.toString) else forwarder(dd.name.decodedName.toString)
+    )
     DefDef(
       Modifiers(),
       name.encodedName.toTermName,
@@ -204,6 +224,53 @@ final private[hearth] class CrossMacroMacros(val c: whitebox.Context) {
       treeType,
       q"$call.tree"
     )
+  }
+
+  private def returnsExpr(dd: DefDef): Boolean = Applied.unapply(dd.tpt).exists(_._1 == "Expr")
+
+  /** A forwarder of a method that cannot have one, of the shape the entry points calling it are bound to: so that Scala
+    * 2 reports only why it cannot be called (from the check member), not also that the forwarder is missing.
+    */
+  private def stubOf(dd: DefDef, receiver: Boolean): Option[DefDef] = {
+    val explicitLists = dd.vparamss.filterNot(_.exists(_.mods.hasFlag(Flag.IMPLICIT)))
+    val treeType = tq"$ctxRef.Tree"
+    val lists = explicitLists.zipWithIndex.map { case (list, listIndex) =>
+      list.zipWithIndex.map { case (param, index) =>
+        val isVarArgs = Applied.unapply(param.tpt).exists(_._1 == "VarArgs") &&
+          listIndex == explicitLists.size - 1 && index == list.size - 1
+        val tpe =
+          if (isVarArgs)
+            AppliedTypeTree(
+              Select(
+                Select(Ident(termNames.ROOTPKG), TermName("scala")),
+                definitions.RepeatedParamClass.name.toTypeName
+              ),
+              List(treeType)
+            )
+          else treeType
+        ValDef(Modifiers(Flag.PARAM), param.name, tpe, EmptyTree)
+      }
+    }
+    val shaped =
+      if (!receiver) Some(lists)
+      else
+        lists match {
+          case (_ :: rest) :: others => Some(if (rest.isEmpty) others else rest :: others)
+          case _                     => None
+        }
+    val name = dd.name.decodedName.toString
+    shaped.map { paramLists =>
+      DefDef(
+        Modifiers(),
+        TermName(if (receiver) receiverForwarder(name) else forwarder(name)).encodedName.toTermName,
+        dd.tparams.map(t =>
+          TypeDef(Modifiers(Flag.PARAM), t.name, t.tparams.map(_.duplicate), TypeBoundsTree(EmptyTree, EmptyTree))
+        ),
+        paramLists,
+        treeType,
+        q"$ctxRef.abort($ctxRef.enclosingPosition, ${s"$name cannot be called by an entry point"})"
+      )
+    }
   }
 
   private val hearthCake = Set("MacroCommons", "MacroCommonsScala2", "StdExtensions")
@@ -241,12 +308,18 @@ final private[hearth] class CrossMacroMacros(val c: whitebox.Context) {
       def takesReceiver(method: BundleMethod) = method.explicit.headOption.flatMap(_.headOption).exists(!_._3)
       val forwarders = read.flatMap {
         case (_, Right(method)) =>
-          forwarderOf(method, receiver = false) :: (if (takesReceiver(method)) List(forwarderOf(method, receiver = true)) else Nil)
+          forwarderOf(method, receiver = false) :: (if (takesReceiver(method))
+                                                      List(forwarderOf(method, receiver = true))
+                                                    else Nil)
+        case (dd, Left(_)) if returnsExpr(dd) && !overloaded(dd.name) =>
+          stubOf(dd, receiver = false).toList ++ stubOf(dd, receiver = true).toList
         case _ => Nil
-      }
+      } ++ read.collect {
+        case (dd, Right(method)) if !takesReceiver(method) => stubOf(dd, receiver = true)
+      }.flatten
       // Methods that do not return an Expr are not meant to be entry points, so they do not need a reason.
       val notForwarded = read.flatMap {
-        case (dd, Left(reason)) if Applied.unapply(dd.tpt).exists(_._1 == "Expr") =>
+        case (dd, Left(reason)) if returnsExpr(dd) =>
           val name = dd.name.decodedName.toString
           List(forwarder(name) -> reason, receiverForwarder(name) -> reason)
         case (dd, Right(method)) if !takesReceiver(method) =>
@@ -265,16 +338,24 @@ final private[hearth] class CrossMacroMacros(val c: whitebox.Context) {
       val generated = List(
         q"""$bundleMods class ${TypeName(bundleClass)}(val c: _root_.scala.reflect.macros.blackbox.Context)
               extends ..$parents { ..$forwarders }""",
-        q"""${Modifiers(Flag.FINAL, cd.mods.privateWithin)} class ${TypeName(whiteboxBundleClass)}(override val c: _root_.scala.reflect.macros.whitebox.Context)
+        q"""${Modifiers(Flag.FINAL, cd.mods.privateWithin)} class ${TypeName(
+            whiteboxBundleClass
+          )}(override val c: _root_.scala.reflect.macros.whitebox.Context)
               extends ${Ident(TypeName(bundleClass))}(c)"""
       )
       val companion = rest match {
         case List(module @ ModuleDef(mods, name, Template(parents, self, body))) =>
-          body.collectFirst {
-            case member: MemberDef if Set(bundleClass, whiteboxBundleClass)(member.name.decodedName.toString) => member
-          }.foreach { member =>
-            c.abort(member.pos, s"$bundlePrefix: the companion object of ${cd.name} cannot define ${member.name}, it is generated")
-          }
+          body
+            .collectFirst {
+              case member: MemberDef if Set(bundleClass, whiteboxBundleClass)(member.name.decodedName.toString) =>
+                member
+            }
+            .foreach { member =>
+              c.abort(
+                member.pos,
+                s"$bundlePrefix: the companion object of ${cd.name} cannot define ${member.name}, it is generated"
+              )
+            }
           treeCopy.ModuleDef(module, mods, name, treeCopy.Template(module.impl, parents, self, body ++ generated))
         case Nil => q"$access object ${cd.name.toTermName} { ..$generated }"
         case _   => c.abort(cd.pos, s"$bundlePrefix: unexpected annottees")
@@ -293,9 +374,10 @@ final private[hearth] class CrossMacroMacros(val c: whitebox.Context) {
   /** `CrossMacroBundle[B](select)` or `CrossMacroBundle[B].option1.option2(select)`. */
   private object Marker {
     def unapply(tree: Tree): Option[(Tree, List[(String, Position)], Tree)] = tree match {
-      case Apply(builder, List(select)) => steps(builder, Nil).map { case (bundle, options) => (bundle, options, select) }
-      case Block(Nil, inner)            => unapply(inner)
-      case _                            => None
+      case Apply(builder, List(select)) =>
+        steps(builder, Nil).map { case (bundle, options) => (bundle, options, select) }
+      case Block(Nil, inner) => unapply(inner)
+      case _                 => None
     }
     private def steps(tree: Tree, options: List[(String, Position)]): Option[(Tree, List[(String, Position)])] =
       tree match {
@@ -311,12 +393,12 @@ final private[hearth] class CrossMacroMacros(val c: whitebox.Context) {
   }
 
   private def bundleModule(tpt: Tree): Option[Tree] = tpt match {
-    case Ident(name: TypeName)  => Some(Ident(name.toTermName))
+    case Ident(name: TypeName)     => Some(Ident(name.toTermName))
     case Select(q, name: TypeName) => Some(Select(q.duplicate, name.toTermName))
-    case _                      => None
+    case _                         => None
   }
 
-  private final class Invalid(val pos: Position, val message: String) extends Exception(message)
+  final private class Invalid(val pos: Position, val message: String) extends Exception(message)
   private def invalid(pos: Position, message: String): Nothing = throw new Invalid(pos, message)
 
   def entryPoint(annottees: Tree*): Tree = annottees.toList match {
@@ -334,10 +416,13 @@ final private[hearth] class CrossMacroMacros(val c: whitebox.Context) {
   private def rewriteEntryPoint(dd: DefDef): Tree = {
     val DefDef(mods, name, tparams, vparamss, tpt, rhs) = dd
     val entryName = name.decodedName.toString
-    if (mods.hasFlag(Flag.MACRO)) invalid(dd.pos, s"$entryName is already a macro")
-    if (tpt.isEmpty) invalid(dd.pos, s"$entryName needs an explicit result type")
+    if (mods.hasFlag(Flag.MACRO)) invalid(c.enclosingPosition, s"$entryName is already a macro")
+    if (tpt.isEmpty) invalid(c.enclosingPosition, s"$entryName needs an explicit result type")
     vparamss.flatten.find(_.name.decodedName.toString.startsWith("evidence$")).foreach { _ =>
-      invalid(dd.pos, s"context bounds of $entryName are not supported, write an implicit parameter list instead")
+      invalid(
+        c.enclosingPosition,
+        s"context bounds of $entryName are not supported, write an implicit parameter list instead"
+      )
     }
     val (bundleTpt, steps, selectFn) = rhs match {
       case Marker(bundle, options, select) => (bundle, options, select)
@@ -355,13 +440,14 @@ final private[hearth] class CrossMacroMacros(val c: whitebox.Context) {
     val (core, argss) = peel(call, Nil)
     val (methodSelect, targs) = core match {
       case TypeApply(select @ Select(Ident(`lambdaParam`), _: TermName), types) => (select, types)
-      case select @ Select(Ident(`lambdaParam`), _: TermName)                  => (select, Nil)
+      case select @ Select(Ident(`lambdaParam`), _: TermName)                   => (select, Nil)
       case other => invalid(other.pos, "expected a call of a method of the bundle, like _.method[A](a)")
     }
     val method = methodSelect.name.decodedName.toString
     val owner = c.internal.enclosingOwner
     val receiver =
-      if (owner.isClass && owner.isImplicit) argss.headOption.flatMap(_.headOption).collect { case Ident(n: TermName) => n.decodedName.toString }
+      if (owner.isClass && owner.isImplicit)
+        argss.headOption.flatMap(_.headOption).collect { case Ident(n: TermName) => n.decodedName.toString }
       else None
     val arguments = argss.map(_.map {
       case Ident(n: TermName)                                        => Argument.Name(n.decodedName.toString)
@@ -390,7 +476,13 @@ final private[hearth] class CrossMacroMacros(val c: whitebox.Context) {
     // Scala 2 requires the implementation's parameters to have the def's names, unless the def's are synthetic; the
     // forwarder has the bundle method's names, and macros cannot be called with named arguments anyway.
     val syntheticParams = vparamss.map(_.map { p =>
-      treeCopy.ValDef(p, Modifiers(p.mods.flags | Flag.SYNTHETIC, p.mods.privateWithin, p.mods.annotations), p.name, p.tpt, p.rhs)
+      treeCopy.ValDef(
+        p,
+        Modifiers(p.mods.flags | Flag.SYNTHETIC, p.mods.privateWithin, p.mods.annotations),
+        p.name,
+        p.tpt,
+        p.rhs
+      )
     })
     val macroDef = treeCopy.DefDef(
       dd,
@@ -403,7 +495,9 @@ final private[hearth] class CrossMacroMacros(val c: whitebox.Context) {
     )
     val checkName = TermName(checkMember(entryName)).encodedName.toTermName
     val checkCall = atPos(rhs.pos) {
-      val checker = if (usesReceiver) q"_root_.hearth.internal.CrossMacroCheck.receiver" else q"_root_.hearth.internal.CrossMacroCheck.apply"
+      val checker =
+        if (usesReceiver) q"_root_.hearth.internal.CrossMacroCheck.receiver"
+        else q"_root_.hearth.internal.CrossMacroCheck.apply"
       val builder = rhs match { case Apply(fun, _) => fun.duplicate; case other => other.duplicate }
       q"$checker[${bundleTpt.duplicate}, ${tpt.duplicate}]($builder)(${selectFn.duplicate})"
     }
@@ -412,7 +506,16 @@ final private[hearth] class CrossMacroMacros(val c: whitebox.Context) {
       Modifiers(Flag.PRIVATE, typeNames.EMPTY, List(q"new _root_.scala.annotation.unused()")),
       checkName,
       tparams.map(t => TypeDef(Modifiers(Flag.PARAM), t.name, t.tparams.map(_.duplicate), t.rhs.duplicate)),
-      vparamss.map(_.map(p => ValDef(Modifiers(if (p.mods.hasFlag(Flag.IMPLICIT)) Flag.PARAM | Flag.IMPLICIT else Flag.PARAM), p.name, p.tpt.duplicate, EmptyTree))),
+      vparamss.map(
+        _.map(p =>
+          ValDef(
+            Modifiers(if (p.mods.hasFlag(Flag.IMPLICIT)) Flag.PARAM | Flag.IMPLICIT else Flag.PARAM),
+            p.name,
+            p.tpt.duplicate,
+            EmptyTree
+          )
+        )
+      ),
       tpt.duplicate,
       checkCall
     )
@@ -491,11 +594,11 @@ final private[hearth] class CrossMacroMacros(val c: whitebox.Context) {
 
   private def checkSelection(bundleTrait: Symbol, select: Tree, receiver: Boolean): Tree = {
     def peel(tree: Tree, acc: List[List[Tree]]): (Tree, List[List[Tree]]) = tree match {
-      case Apply(fun, args)    => peel(fun, args :: acc)
-      case TypeApply(fun, _)   => peel(fun, acc)
-      case Typed(expr, _)      => peel(expr, acc)
-      case Block(Nil, expr)    => peel(expr, acc)
-      case other               => (other, acc)
+      case Apply(fun, args)  => peel(fun, args :: acc)
+      case TypeApply(fun, _) => peel(fun, acc)
+      case Typed(expr, _)    => peel(expr, acc)
+      case Block(Nil, expr)  => peel(expr, acc)
+      case other             => (other, acc)
     }
     select match {
       case Function(List(_), body) =>
@@ -509,26 +612,33 @@ final private[hearth] class CrossMacroMacros(val c: whitebox.Context) {
               q"_root_.scala.Predef.???"
             }
             if (method == null || method == NoSymbol || method.owner != bundleTrait)
-              fail(s"$name is not declared in ${bundleTrait.fullName} (only the methods declared in a @$bundleAnnotation trait can be called by entry points)")
+              fail(
+                s"$name is not declared in ${bundleTrait.fullName} (only the methods declared in a @$bundleAnnotation trait can be called by entry points)"
+              )
             else {
               val companion = bundleTrait.companion
               val generated = if (companion == NoSymbol) NoSymbol else companion.info.member(TypeName(bundleClass))
               val forwarderName = if (receiver) receiverForwarder(name) else forwarder(name)
               if (generated == NoSymbol)
-                fail(s"${bundleTrait.fullName} is not annotated with @$bundleAnnotation (or it was compiled without -Ymacro-annotations)")
-              else if (generated.info.member(TermName(forwarderName).encodedName) != NoSymbol) {
-                if (receiver) checkReceiverArgument(argss)
-                checkTypeArguments(body)
-                q"_root_.scala.Predef.???"
-              } else {
+                fail(
+                  s"${bundleTrait.fullName} is not annotated with @$bundleAnnotation (or it was compiled without -Ymacro-annotations)"
+                )
+              else {
+                // A method that cannot be called has a stub forwarder, so the reason is looked up first.
                 val reason = generated.annotations.collectFirst {
-                  case annotation if annotation.tree.tpe.typeSymbol.fullName == "hearth.internal.CrossMacroNotForwarded" &&
+                  case annotation
+                      if annotation.tree.tpe.typeSymbol.fullName == "hearth.internal.CrossMacroNotForwarded" &&
                         literalArgs(annotation.tree).headOption.contains(forwarderName) =>
                     literalArgs(annotation.tree).drop(1).headOption.getOrElse("")
                 }
-                fail(
-                  s"$name of ${bundleTrait.fullName} cannot be called by an entry point: ${reason.getOrElse("@" + bundleAnnotation + " generates forwarders only for the public methods of the trait that return Expr[...] (written exactly like that)")}"
-                )
+                if (reason.isEmpty && generated.info.member(TermName(forwarderName).encodedName) != NoSymbol) {
+                  if (receiver) checkReceiverArgument(argss)
+                  checkTypeArguments(body)
+                  q"_root_.scala.Predef.???"
+                } else
+                  fail(
+                    s"$name of ${bundleTrait.fullName} cannot be called by an entry point: ${reason.getOrElse("@" + bundleAnnotation + " generates forwarders only for the public methods of the trait that return Expr[...] (written exactly like that)")}"
+                  )
               }
             }
           case other =>
@@ -546,9 +656,9 @@ final private[hearth] class CrossMacroMacros(val c: whitebox.Context) {
     */
   private def checkTypeArguments(body: Tree): Unit = {
     def typeArgs(tree: Tree): List[Tree] = tree match {
-      case Apply(fun, _)         => typeArgs(fun)
-      case TypeApply(_, targs)   => targs
-      case _                     => Nil
+      case Apply(fun, _)       => typeArgs(fun)
+      case TypeApply(_, targs) => targs
+      case _                   => Nil
     }
     typeArgs(body).foreach { targ =>
       val tpe = targ.tpe
@@ -568,8 +678,13 @@ final private[hearth] class CrossMacroMacros(val c: whitebox.Context) {
   private def checkReceiverArgument(argss: List[List[Tree]]): Unit =
     argss.headOption.flatMap(_.headOption).foreach { receiver =>
       val symbol = receiver.symbol
-      if (symbol == null || !symbol.isTerm || !(symbol.asTerm.isParamAccessor || symbol.owner.isClass && symbol.owner.isImplicit))
-        c.error(receiver.pos, s"$entryPrefix: ${receiver} is not the parameter of the implicit class enclosing the entry point")
+      if (
+        symbol == null || !symbol.isTerm || !(symbol.asTerm.isParamAccessor || symbol.owner.isClass && symbol.owner.isImplicit)
+      )
+        c.error(
+          receiver.pos,
+          s"$entryPrefix: $receiver is not the parameter of the implicit class enclosing the entry point"
+        )
     }
 
   private def literalArgs(annotation: Tree): List[String] = annotation.children.collect {

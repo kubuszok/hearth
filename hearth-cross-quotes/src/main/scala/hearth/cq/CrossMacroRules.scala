@@ -94,10 +94,11 @@ private[hearth] object CrossMacroRules {
     if (passed == params) Right(false)
     else if (withReceiver.contains(passed)) Right(true)
     else {
-      def show(lists: List[List[String]]) = if (lists.isEmpty) "no arguments" else lists.map(_.mkString("(", ", ", ")")).mkString
+      def show(lists: List[List[String]]) =
+        if (lists.isEmpty) "no arguments" else lists.map(_.mkString("(", ", ", ")")).mkString
       val expected = withReceiver.fold(show(params))(lists => s"${show(params)} or, with the receiver, ${show(lists)}")
       Left(
-        s"$entryPoint has to pass all of its parameters to $method, in order and in the same parameter lists: expected ${expected}, found ${show(passed)}"
+        s"$entryPoint has to pass all of its parameters to $method, in order and in the same parameter lists: expected $expected, found ${show(passed)}"
       )
     }
   }
