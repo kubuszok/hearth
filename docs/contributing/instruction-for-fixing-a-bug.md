@@ -11,7 +11,8 @@ Use `compileErrors(...)` to test compilation failures, or standard assertions (`
 2. **Identify the affected module(s):**
    - `hearth-better-printers` — AST printing / quasiquote generation
    - `hearth-cross-quotes` — `Expr.quote`/`Expr.splice`/`Type.of` cross-platform macro support
-   - `hearth` — main library utilities
+   - `hearth-compiletime` — main library utilities (the macro API)
+   - `hearth-runtime` — what generated code uses at runtime (`TypeName`, `hearth.source`, `Data`, version classes)
    - `hearth-micro-fp` — FP utilities (rarely buggy)
 3. **Identify the affected Scala version(s):** 2.13, 3, or both
 4. **Check if the issue matches a known error pattern** — if so, use the dedicated instruction:

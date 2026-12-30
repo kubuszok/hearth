@@ -16,8 +16,11 @@ Everything lives in `build.sbt`:
 
 - `mimaPreviousVersion` — the last released version we compare against. **Bump it on every release.**
 - `mimaSettings` — sets `mimaPreviousArtifacts` for the published modules
-  (`hearth-better-printers`, `hearth-cross-quotes`, `hearth-micro-fp`, `hearth`, `hearth-munit`) and
-  `mimaFailOnNoPrevious := true` for them (a missing previous artifact is an error, never a silent skip).
+  (`hearth-better-printers`, `hearth-cross-quotes`, `hearth-micro-fp`, `hearth-runtime`, `hearth-compiletime`,
+  `hearth-munit`) and `mimaFailOnNoPrevious := true` for them (a missing previous artifact is an error, never a silent
+  skip). `hearth-runtime` and `hearth-compiletime` were split out of `hearth`, so until they have releases of their own
+  both are compared with the last release of `hearth`, each limited to the classes it took over (`isInHearthRuntime`).
+  `hearth` itself has no code since the split, so it is not checked.
 - `mimaBinaryIssueFilters` — the allow-list of suppressed breakages. Keep it minimal and commented.
 
 The previous artifact is built with `.cross(crossVersion.value)` rather than `%%`, so each project compares against the
