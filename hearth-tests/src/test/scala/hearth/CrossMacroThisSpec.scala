@@ -26,8 +26,27 @@ final class CrossMacroThisSpec extends MacroSuite {
 
     test("pass this of a class with 22 type parameters of different types") {
       new CrossMacroWideHolder[
-        Int, Long, Short, Byte, Char, Boolean, Float, Double, String, Option[String], BigInt, BigDecimal, Option[Int],
-        List[Int], Vector[Int], Set[Int], Map[Int, Int], Either[String, Int], (Int, Int), AdapterSubject, AdapterConfig,
+        Int,
+        Long,
+        Short,
+        Byte,
+        Char,
+        Boolean,
+        Float,
+        Double,
+        String,
+        Option[String],
+        BigInt,
+        BigDecimal,
+        Option[Int],
+        List[Int],
+        Vector[Int],
+        Set[Int],
+        Map[Int, Int],
+        Either[String, Int],
+        (Int, Int),
+        AdapterSubject,
+        AdapterConfig,
         scala.util.Try[Int]
       ]("wide").describe <==> "wide (" + List(
         "scala.Int",

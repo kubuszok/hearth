@@ -22,8 +22,70 @@ private[hearth] trait CrossMacroThisBundle { this: MacroCommons with CrossMacroH
     )
   }
 
-  def describeWide[A1: Type, A2: Type, A3: Type, A4: Type, A5: Type, A6: Type, A7: Type, A8: Type, A9: Type, A10: Type, A11: Type, A12: Type, A13: Type, A14: Type, A15: Type, A16: Type, A17: Type, A18: Type, A19: Type, A20: Type, A21: Type, A22: Type](holder: Expr[CrossMacroWideHolder[A1, A2, A3, A4, A5, A6, A7, A8, A9, A10, A11, A12, A13, A14, A15, A16, A17, A18, A19, A20, A21, A22]]): Expr[String] = {
-    val typeNames = Expr(Type[A1].plainPrint + ", " + Type[A2].plainPrint + ", " + Type[A3].plainPrint + ", " + Type[A4].plainPrint + ", " + Type[A5].plainPrint + ", " + Type[A6].plainPrint + ", " + Type[A7].plainPrint + ", " + Type[A8].plainPrint + ", " + Type[A9].plainPrint + ", " + Type[A10].plainPrint + ", " + Type[A11].plainPrint + ", " + Type[A12].plainPrint + ", " + Type[A13].plainPrint + ", " + Type[A14].plainPrint + ", " + Type[A15].plainPrint + ", " + Type[A16].plainPrint + ", " + Type[A17].plainPrint + ", " + Type[A18].plainPrint + ", " + Type[A19].plainPrint + ", " + Type[A20].plainPrint + ", " + Type[A21].plainPrint + ", " + Type[A22].plainPrint)
+  def describeWide[
+      A1: Type,
+      A2: Type,
+      A3: Type,
+      A4: Type,
+      A5: Type,
+      A6: Type,
+      A7: Type,
+      A8: Type,
+      A9: Type,
+      A10: Type,
+      A11: Type,
+      A12: Type,
+      A13: Type,
+      A14: Type,
+      A15: Type,
+      A16: Type,
+      A17: Type,
+      A18: Type,
+      A19: Type,
+      A20: Type,
+      A21: Type,
+      A22: Type
+  ](
+      holder: Expr[CrossMacroWideHolder[
+        A1,
+        A2,
+        A3,
+        A4,
+        A5,
+        A6,
+        A7,
+        A8,
+        A9,
+        A10,
+        A11,
+        A12,
+        A13,
+        A14,
+        A15,
+        A16,
+        A17,
+        A18,
+        A19,
+        A20,
+        A21,
+        A22
+      ]]
+  ): Expr[String] = {
+    val typeNames = Expr(
+      Type[A1].plainPrint + ", " + Type[A2].plainPrint + ", " + Type[A3].plainPrint + ", " + Type[
+        A4
+      ].plainPrint + ", " + Type[A5].plainPrint + ", " + Type[A6].plainPrint + ", " + Type[A7].plainPrint + ", " + Type[
+        A8
+      ].plainPrint + ", " + Type[A9].plainPrint + ", " + Type[A10].plainPrint + ", " + Type[
+        A11
+      ].plainPrint + ", " + Type[A12].plainPrint + ", " + Type[A13].plainPrint + ", " + Type[
+        A14
+      ].plainPrint + ", " + Type[A15].plainPrint + ", " + Type[A16].plainPrint + ", " + Type[
+        A17
+      ].plainPrint + ", " + Type[A18].plainPrint + ", " + Type[A19].plainPrint + ", " + Type[
+        A20
+      ].plainPrint + ", " + Type[A21].plainPrint + ", " + Type[A22].plainPrint
+    )
     Expr.quote(Expr.splice(holder).name + " (" + Expr.splice(typeNames) + ")")
   }
 
@@ -61,10 +123,37 @@ final class CrossMacroBuilder[A, B, C](val values: List[Any]) {
   def describe(label: String): String = CrossMacroBundle[CrossMacroThisBundle](_.describeBuilder[A, B, C](this, label))
 }
 
-final class CrossMacroWideHolder[A1, A2, A3, A4, A5, A6, A7, A8, A9, A10, A11, A12, A13, A14, A15, A16, A17, A18, A19, A20, A21, A22](val name: String) {
+final class CrossMacroWideHolder[
+    A1,
+    A2,
+    A3,
+    A4,
+    A5,
+    A6,
+    A7,
+    A8,
+    A9,
+    A10,
+    A11,
+    A12,
+    A13,
+    A14,
+    A15,
+    A16,
+    A17,
+    A18,
+    A19,
+    A20,
+    A21,
+    A22
+](val name: String) {
 
   @CrossMacro
-  def describe: String = CrossMacroBundle[CrossMacroThisBundle](_.describeWide[A1, A2, A3, A4, A5, A6, A7, A8, A9, A10, A11, A12, A13, A14, A15, A16, A17, A18, A19, A20, A21, A22](this))
+  def describe: String = CrossMacroBundle[CrossMacroThisBundle](
+    _.describeWide[A1, A2, A3, A4, A5, A6, A7, A8, A9, A10, A11, A12, A13, A14, A15, A16, A17, A18, A19, A20, A21, A22](
+      this
+    )
+  )
 }
 
 trait CrossMacroThisTrait[X] {
