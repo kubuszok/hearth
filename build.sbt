@@ -303,32 +303,68 @@ val publishSettings = Seq(
 // The last released version we check binary compatibility against. Bump this on every release.
 val mimaPreviousVersion = "0.4.7"
 
+// hearth-runtime and hearth-compiletime were split out of hearth after 0.4.x, so until they have releases of their own
+// each is compared with the last release of hearth, limited to the classes it took over.
+val hearthRuntimePackages = List("hearth.source.", "hearth.typename.", "hearth.data.", "hearth.runtime.")
+val hearthRuntimeRootClasses = List(
+  "HearthVersion",
+  "LibraryJar",
+  "JDKVersion",
+  "JDKVersionsCompanionCompat",
+  "ScalaVersion",
+  "ScalaVersionsCompanionCompat",
+  "LanguageVersion",
+  "LanguageVersionCompanionCompat",
+  "Platform",
+  "PlatformCompanionCompat"
+).map("hearth." + _)
+def isInHearthRuntime(problem: Problem): Boolean = problem.matchName.exists { name =>
+  hearthRuntimePackages.exists(name.startsWith) || hearthRuntimeRootClasses.exists { cls =>
+    name == cls || List(".", "$", "#").exists(separator => name.startsWith(cls + separator))
+  }
+}
+
 val mimaSettings = Seq(
   mimaPreviousArtifacts := {
     val previousVersions = moduleName.value match {
-      case "hearth-better-printers" | "hearth-cross-quotes" | "hearth-micro-fp" | "hearth" | "hearth-munit" =>
+      case "hearth-better-printers" | "hearth-cross-quotes" | "hearth-micro-fp" | "hearth-runtime" |
+          "hearth-compiletime" | "hearth-munit" =>
         Set(mimaPreviousVersion)
+      // No code of its own since the split: its binary compatibility is that of hearth-runtime and hearth-compiletime.
+      case "hearth" => Set()
       case "hearth-build" | "hearth-tests" | "hearth-tests-without-scala-reflect" | "hearth-tests-unused-nowarn" |
           "hearth-sandwich-examples-213" | "hearth-sandwich-examples-3" | "hearth-sandwich-tests" |
-          "debug-hearth-better-printers" | "debug-hearth" =>
+          "hearth-runtime-only-app" | "debug-hearth-better-printers" | "debug-hearth" =>
         Set()
       case name => sys.error(s"All modules should be explicitly checked or ignored for MiMa, missing: $name")
+    }
+    val previousModuleName = moduleName.value match {
+      case "hearth-runtime" | "hearth-compiletime" => "hearth"
+      case name                                    => name
     }
     // `.cross(crossVersion.value)` applies the project's own, platform-aware cross-version (CrossVersion.binary on
     // JVM, ScalaJSCrossVersion.binary on JS, ScalaNativeCrossVersion.binary on Native) so that MiMa compares each
     // artifact against the matching previous one (`hearth_sjs1_2.13`, `hearth_native0.5_2.13`, ...) instead of always
     // resolving the JVM artifact (`hearth_2.13`) - which would report all JVM-only classes as "missing".
-    previousVersions.map(v => (organization.value % moduleName.value % v).cross(crossVersion.value))
+    previousVersions.map(v => (organization.value % previousModuleName % v).cross(crossVersion.value))
   },
   mimaFailOnNoPrevious := {
     moduleName.value match {
-      case "hearth-better-printers" | "hearth-cross-quotes" | "hearth-micro-fp" | "hearth" | "hearth-munit" =>
+      case "hearth-better-printers" | "hearth-cross-quotes" | "hearth-micro-fp" | "hearth-runtime" |
+          "hearth-compiletime" | "hearth-munit" =>
         true
-      case "hearth-build" | "hearth-tests" | "hearth-tests-without-scala-reflect" | "hearth-tests-unused-nowarn" |
-          "hearth-sandwich-examples-213" | "hearth-sandwich-examples-3" | "hearth-sandwich-tests" |
-          "debug-hearth-better-printers" | "debug-hearth" =>
+      case "hearth" | "hearth-build" | "hearth-tests" | "hearth-tests-without-scala-reflect" |
+          "hearth-tests-unused-nowarn" | "hearth-sandwich-examples-213" | "hearth-sandwich-examples-3" |
+          "hearth-sandwich-tests" | "hearth-runtime-only-app" | "debug-hearth-better-printers" | "debug-hearth" =>
         false
       case name => sys.error(s"All modules should be explicitly checked or ignored for MiMa, missing: $name")
+    }
+  },
+  mimaBinaryIssueFilters ++= {
+    moduleName.value match {
+      case "hearth-runtime"     => Seq((problem: Problem) => isInHearthRuntime(problem))
+      case "hearth-compiletime" => Seq((problem: Problem) => !isInHearthRuntime(problem))
+      case _                    => Seq.empty
     }
   },
   // Binary-compatibility exceptions.
@@ -584,7 +620,7 @@ val noPublishSettings =
 
 // We keep a custom alias object since hearth has non-standard CI logic (hearthCrossQuotes is JVM-only, etc.)
 lazy val al = new Aliases(
-  published = Seq(hearthBetterPrinters, hearthCrossQuotes, hearthMicroFp, hearth, hearthMunit),
+  published = Seq(hearthBetterPrinters, hearthCrossQuotes, hearthMicroFp, hearthRuntime, hearthCompiletime, hearth, hearthMunit),
   testOnly = Seq(hearthTests, hearthSandwichTests, hearthTestsWithoutScalaReflect, hearthTestsUnusedNowarn)
 ) {
   private def isTierRow(id: String): Boolean =
@@ -617,6 +653,8 @@ lazy val root = (project in file("."))
   .aggregate(hearthCrossQuotes.projectRefs *)
   .aggregate(hearthMicroFp.projectRefs *)
   .aggregate(hearthMunit.projectRefs *)
+  .aggregate(hearthRuntime.projectRefs *)
+  .aggregate(hearthCompiletime.projectRefs *)
   .aggregate(hearth.projectRefs *)
   .aggregate(hearthTests.projectRefs *)
   .aggregate(hearthSandwichTests.projectRefs *)
@@ -648,7 +686,9 @@ lazy val root = (project in file("."))
          | - hearth-better-printers (obligatory)
          | - hearth-cross-quotes (obligatory)
          | - hearth-micro-fp (obligatory)
-         | - hearth (obligatory)
+         | - hearth-runtime (obligatory)
+         | - hearth-compiletime (obligatory)
+         | - hearth (obligatory, no code - depends on hearth-runtime and hearth-compiletime)
          | - hearth-munit (optional)
          |for the right Scala version and platform (see projects task).
          |""".stripMargin,
@@ -778,8 +818,29 @@ lazy val hearthMicroFp = projectMatrix
   .settings(mimaSettings *)
   .jvmPlatform(Seq(versions.scala3), jvmOnlySettings)
 
-lazy val hearth = projectMatrix
-  .in(file("hearth"))
+// What applications need at runtime: classes that macros generate code for (TypeName, Line, ...) or that users call
+// (JDKVersion.runtimeJDKVersion, Data, ...). Their macros are implemented in hearth-compiletime, which depends on this
+// module, so their companions only splice proxies that load the implementation with ServiceLoader.
+lazy val hearthRuntime = projectMatrix
+  .in(file("hearth-runtime"))
+  .defaultAxes(scala3DefaultAxes: _*)
+  .someVariations(List(versions.scala3), versions.platforms)(only1VersionInIDE *)
+  .pipe(Scala2Rows.allPlatforms(_, scala2Axis, scala2IdeSkip))
+  .disablePlugins(WelcomePlugin)
+  .settings(
+    moduleName := "hearth-runtime",
+    name := "hearth-runtime",
+    description := "The part of Hearth that code generated by macros, and applications, use at runtime"
+  )
+  .settings(settings *)
+  .settings(publishSettings *)
+  .settings(dependencies *)
+  .settings(mimaSettings *)
+  .jvmPlatform(Seq(versions.scala3), jvmOnlySettings)
+
+// Everything that runs only during macro expansion.
+lazy val hearthCompiletime = projectMatrix
+  .in(file("hearth-compiletime"))
   .defaultAxes(scala3DefaultAxes: _*)
   .someVariations(List(versions.scala3), versions.platforms)(((only1VersionInIDE ++ useCrossQuotes)) *)
   .pipe(
@@ -795,9 +856,9 @@ lazy val hearth = projectMatrix
   .enablePlugins(SourceGenPlugin)
   .disablePlugins(WelcomePlugin)
   .settings(
-    moduleName := "hearth",
-    name := "hearth",
-    description := "Utilities for writing cross-platform macro logic",
+    moduleName := "hearth-compiletime",
+    name := "hearth-compiletime",
+    description := "Utilities for writing cross-platform macro logic - the part used only during macro expansion",
     // Defining a macro annotation (`@MacroAdapters`) on Scala 2 needs the flag, just like expanding one.
     scalacOptions ++= foldVersion(scalaVersion.value)(for3 = Seq.empty, for2_13 = Seq("-Ymacro-annotations")),
     SourceGenPlugin.autoImport.generateHearthSources := {
@@ -813,10 +874,38 @@ lazy val hearth = projectMatrix
   .settings(publishSettings *)
   .settings(dependencies *)
   .settings(mimaSettings *)
-  .settings(macroExtensionTraits := Seq("hearth.std.StandardMacroExtension"))
+  .settings(
+    macroExtensionTraits := Seq(
+      "hearth.std.StandardMacroExtension",
+      // implementations of hearth-runtime's macros
+      "hearth.internal.runtime.SourceMacrosFactory",
+      "hearth.internal.runtime.TypeNameMacrosFactory",
+      "hearth.internal.runtime.VersionsMacrosFactory"
+    )
+  )
   .jvmPlatform(Seq(versions.scala3), jvmOnlySettings)
+  .dependsOn(hearthRuntime)
   .dependsOn(hearthMicroFp)
   .dependsOn(hearthBetterPrinters)
+
+// The artifact that existing builds depend on: no code, only hearth-runtime and hearth-compiletime as dependencies.
+lazy val hearth = projectMatrix
+  .in(file("hearth"))
+  .defaultAxes(scala3DefaultAxes: _*)
+  .someVariations(List(versions.scala3), versions.platforms)(only1VersionInIDE *)
+  .pipe(Scala2Rows.allPlatforms(_, scala2Axis, scala2IdeSkip))
+  .disablePlugins(WelcomePlugin)
+  .settings(
+    moduleName := "hearth",
+    name := "hearth",
+    description := "Utilities for writing cross-platform macro logic (hearth-runtime and hearth-compiletime together)"
+  )
+  .settings(settings *)
+  .settings(publishSettings *)
+  .settings(mimaSettings *)
+  .jvmPlatform(Seq(versions.scala3), jvmOnlySettings)
+  .dependsOn(hearthRuntime)
+  .dependsOn(hearthCompiletime)
 
 lazy val hearthMunit = projectMatrix
   .in(file("hearth-munit"))

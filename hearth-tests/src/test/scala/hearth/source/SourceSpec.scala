@@ -1,7 +1,7 @@
 package hearth
 package source
 
-/** Macro implementation is in [[hearth.internal.SourceMacros]] */
+/** Macro implementation is in `hearth.internal.SourceMacrosImpl` (hearth-compiletime) */
 final class SourceSpec extends MacroSuite {
 
   group("source.MethodName") {
