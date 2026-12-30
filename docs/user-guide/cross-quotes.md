@@ -32,11 +32,12 @@ Cross Quotes is a library that provides a unified way to write quoted expression
     `-P:hearth.cross-quotes:typed=false` switches back to the old rewriting - see
     [How the Scala 3 plugin rewrites Cross Quotes](#how-the-scala-3-plugin-rewrites-cross-quotes).
 
-!!! info "Since 0.4.8 the Scala 3 plugin also generates macro adapters"
+!!! info "Since 0.4.8 the Scala 3 plugin also generates macro entry points"
 
-    In objects annotated with `@MacroAdapters` it generates the implementations of `inline def`s written as
-    `MacroAdapters.forward[Bundle]("method")` - see [Generated adapters](basic-utilities.md#generated-adapters).
-    This is optional: hand-written adapters keep working, and files that do not use `@MacroAdapters` are left alone.
+    For `@CrossMacroBundle` traits and `@CrossMacro` defs it generates the Scala 3 bundle classes and `inline def`s, so
+    that one shared source file defines a cross-compiled macro - see [Generated entry points](#generated-entry-points).
+    This is optional: hand-written bundles and adapters keep working, and files that do not use the annotations are
+    left alone.
 
 !!! tip "Using a coding agent?"
 
@@ -764,6 +765,257 @@ to a local `implicit val` or using context bounds:
     - **Works on both Scala 2 and Scala 3** — on Scala 2, the free type symbols created by
       the workaround are passed through; on Scala 3, `Type.of[A]` is natively available inside
       splice bodies.
+
+## Generated entry points
+
+!!! info "Since 0.4.8"
+
+!!! note "Optional"
+
+    `@CrossMacroBundle` and `@CrossMacro` are an optional shortcut. Hand-written bundles and adapters, as in
+    [Your first Hearth-based macro](basic-utilities.md#your-first-hearth-based-macro), keep working and stay fully
+    supported - and are the only way for the shapes the generators do not handle. You can mix both styles, even in one
+    object. A macro library that does not use the annotations needs neither `-Ymacro-annotations` on Scala 2 nor
+    anything beyond the usual `hearth-cross-quotes` plugin on Scala 3.
+
+A cross-compiled macro needs, besides the shared logic, a macro bundle and an entry point per Scala version: a class
+taking a `blackbox.Context` and a `def ... = macro ...` on Scala 2, a class taking `Quotes` and an
+`inline def ... = ${ ... }` on Scala 3. `@CrossMacroBundle` and `@CrossMacro` generate both from **one shared source
+file**:
+
+```scala
+@CrossMacroBundle
+trait ShowMacros { this: MacroCommons =>
+  def deriveShow[A: Type](config: Expr[ShowConfig]): Expr[Show[A]] = ...
+}
+
+object Shows {
+  @CrossMacro
+  def derived[A](implicit config: ShowConfig): Show[A] = CrossMacroBundle[ShowMacros](_.deriveShow[A](config))
+}
+```
+
+ - `@CrossMacroBundle` on the trait with the shared logic generates its bundle class (on Scala 2 also the methods a
+   Scala 2 macro is bound to) in the trait's companion object,
+ - `@CrossMacro` on a `def` whose body is `CrossMacroBundle[Bundle](_.method(...))` turns it into a macro entry point
+   calling `method` of the bundle: a `macro` def on Scala 2, an `inline def` on Scala 3.
+
+!!! example "Generated entry points"
+
+    ```scala
+    // file: src/main/scala/example/Shows.scala - part of generated entry points example
+    //> using scala {{ scala.2_13 }} {{ scala.3 }}
+    //> using dep com.kubuszok::hearth:{{ hearth_version() }}
+    package example
+
+    import hearth.*
+
+    trait Show[A] { def show(value: A): String }
+
+    final case class ShowConfig(separator: String)
+
+    @CrossMacroBundle
+    trait ShowMacros { this: MacroCommons =>
+
+      def deriveShow[A: Type](config: Expr[ShowConfig]): Expr[Show[A]] = {
+        val name = Expr(Type[A].shortName)
+        Expr.quote {
+          new Show[A] {
+            def show(value: A): String = Expr.splice(name) + Expr.splice(config).separator + value.toString
+          }
+        }
+      }
+
+      def describe[A: Type, B: Type]: Expr[String] = Expr(Type[A].plainPrint + " and " + Type[B].plainPrint)
+
+      def refined: Expr[Int] = Expr(42)
+    }
+
+    object Shows {
+
+      @CrossMacro
+      def derived[A](implicit config: ShowConfig): Show[A] = CrossMacroBundle[ShowMacros](_.deriveShow[A](config))
+
+      @CrossMacro
+      def describe[A, B]: String = CrossMacroBundle[ShowMacros](_.describe[A, B])
+
+      @CrossMacro
+      def refined: Any = CrossMacroBundle[ShowMacros].whitebox(_.refined)
+    }
+    ```
+
+    ```scala
+    // file: src/main/scala-2/example/Scala2.scala - part of generated entry points example
+    //> using target.scala {{ scala.2_13 }}
+    //> using options -Xsource:3 -Ymacro-annotations
+    package example
+    ```
+
+    ```scala
+    // file: src/main/scala-3/example/Scala3.scala - part of generated entry points example
+    //> using target.scala {{ scala.3 }}
+    //> using plugin com.kubuszok::hearth-cross-quotes::{{ hearth_version() }}
+    package example
+    ```
+
+    ```scala
+    // file: src/test/scala/example/ShowSpec.scala - part of generated entry points example
+    //> using test.dep org.scalameta::munit::{{ libraries.munit }}
+    package example
+
+    final class ShowSpec extends munit.FunSuite {
+
+      test("generated entry points call the shared macro logic") {
+        implicit val config: ShowConfig = ShowConfig(": ")
+        assertEquals(Shows.derived[Int].show(1), "Int: 1")
+        assertEquals(Shows.describe[Int, String], "scala.Int and java.lang.String")
+        val refined: Int = Shows.refined // whitebox: the result type is refined to Int
+        assertEquals(refined, 42)
+      }
+    }
+    ```
+
+### Writing entry points
+
+An entry point **passes all of its parameters to the bundle method, in order and in the same parameter lists**
+(implicit ones included), and type arguments of its choice. The bundle method takes:
+
+| Entry point                         | Bundle method                                                        |
+|-------------------------------------|----------------------------------------------------------------------|
+| `x: X`, `x: => X` (by-name)          | `x: Expr[X]`                                                         |
+| `xs: X*`                            | `xs: VarArgs[X]` (passed as `xs`, without `: _*`)                    |
+| `(implicit c: C)`                   | `(c: Expr[C])` - an ordinary parameter list of `Expr`s               |
+| type argument `A`                   | type parameter with a `Type[A]` (a context bound or an implicit)    |
+| type argument `F[_]`, `F[_, _]`, ... | type parameter with an implicit `Type.Ctor1[F]`, `Type.Ctor2[F]`, ... |
+| type argument `Alg[_[_]]`           | type parameter with an implicit `Type.CtorK1[Alg]`                   |
+| result `R`                          | result `Expr[R]` (or `Expr` of a subtype of `R`)                     |
+
+The arguments cannot be reordered, dropped or computed, because the bundle method is called with the same arguments
+on both Scala versions (on Scala 2 the macro is bound to a method with the bundle method's parameter lists). When the
+shared logic needs another order or a subset, add a bundle method that takes the parameters as they are and calls it.
+
+Entry points can be defined:
+
+ - in objects, classes and traits - e.g. a `XxxCompanionCompat` trait with an
+   `@CrossMacro implicit def derived[A]: Codec[A]`, mixed into companion objects, so that it is found in implicit
+   scope. The type parameters of an enclosing class can be passed to the bundle method,
+ - in the file of the bundle trait, in other files and in other modules than it,
+ - in an implicit class (`implicit class Ops[A](value: A)`) of an object, a class or a trait, for macros called as
+   methods of a value (`value.toJson`, string interpolators): the receiver is passed **first**, then the parameters,
+   e.g. `_.toJson[A](value, config)`. On Scala 2 the receiver is read from the macro's prefix with
+   `Expr.macroReceiver[A]`; on Scala 3 the entry point becomes an extension
+   method next to the implicit class (which keeps its other members), taking the receiver as a parameter.
+
+Options are steps of the body, so that IDEs type-check and complete them:
+
+ - `CrossMacroBundle[B].whitebox(_.method(...))` makes a whitebox macro: bound to the bundle's `WhiteboxBundle` (taking
+   a `whitebox.Context`) on Scala 2, a `transparent inline def` on Scala 3. Whitebox and blackbox entry points can be
+   mixed in one object.
+
+### What is generated
+
+Scala 2 (macro annotations):
+
+```scala
+object ShowMacros { // the companion object, created if missing
+  class Bundle(val c: blackbox.Context) extends MacroCommonsScala2 with ShowMacros {
+    def deriveShow$crossMacro[A](config: c.Tree)(implicit A$crossMacroTag: c.WeakTypeTag[A]): c.Tree =
+      deriveShow[A](c.Expr[ShowConfig](config)(c.WeakTypeTag[ShowConfig](config.tpe)))(A$crossMacroTag).tree
+    // and deriveShow$crossMacroReceiver, for entry points in implicit classes
+  }
+  final class WhiteboxBundle(override val c: whitebox.Context) extends Bundle(c)
+}
+
+object Shows {
+  def derived[A](implicit config: ShowConfig): Show[A] = macro ShowMacros.Bundle.deriveShow$crossMacro[A]
+  // type-checks the body as an IDE sees it, so that mistakes are reported where they are written
+  @unused private def derived$crossMacroCheck[A](implicit config: ShowConfig): Show[A] =
+    hearth.internal.CrossMacroCheck[ShowMacros, Show[A]](CrossMacroBundle[ShowMacros])(_.deriveShow[A](config))
+}
+```
+
+Scala 3 (the `hearth-cross-quotes` plugin, before the typer):
+
+```scala
+object ShowMacros {
+  final class Bundle(q: Quotes) extends MacroCommonsScala3(using q), ShowMacros
+}
+
+object Shows {
+  inline def derived[A](using inline config: ShowConfig): Show[A] = ${ derived$crossMacro[A]('config) }
+  private def derived$crossMacro[A](config: Expr[ShowConfig])(using Type[A], Quotes): Expr[Show[A]] =
+    new ShowMacros.Bundle(quotes).deriveShow[A](config) // the selection you wrote, with your positions
+}
+```
+
+ - `implicit` becomes `using` (Scala 2.13 cannot parse `using` in a definition, so shared code writes `implicit`),
+ - every parameter becomes `inline`, so that the macro sees the arguments as written, as a Scala 2 macro does (e.g.
+   `VarArgs.toIterableOption` sees the written-out arguments, `Expr.semiEval` sees the configuration expression),
+ - in a class or a trait the implementation goes to its companion object (created if missing), where it is public,
+   because an inline method of a trait cannot call a private method of its companion in a macro.
+
+The bundle classes take the access of the trait: a `private[mylib]` trait (recommended, so that the macro
+implementation does not end up in your public API) gets `private[mylib]` bundle classes. The traits of the bundle
+trait's self-type other than `MacroCommons` and `StdExtensions` (`this: MacroCommons with MyHelpers =>`) are mixed
+into the generated bundle classes as well.
+
+### Errors and IDEs
+
+The body of an entry point is typed through `CrossMacroBundle.Selection`, which shows the bundle's methods taking the
+entry point's values instead of their `Expr`s (`Expr[A]` is seen as `A`, `VarArgs[A]` as `Seq[A]`, every `Type` is
+found). So an IDE that does not expand macro annotations (Scala 2) or run compiler plugins (the Scala 3 presentation
+compiler) still type-checks and completes `_.deriveShow[A](config)`: a misspelled method, a wrong argument type, an
+incompatible result and an unknown option are reported there, and when the library compiles, where they are written:
+
+```
+value deriveShw is not a member of example.ShowMacros with hearth.MacroCommons with hearth.CrossMacroBundle.Selection
+```
+
+Because every `Type`/`Type.CtorN` is found in that view, an evidence that the entry point does not provide (e.g. a
+`Type.Ctor1[F]` for a concrete `F` on Scala 3) is reported only by the compiler, not by IDEs. An implicit parameter
+of another kind (e.g. `Ordering[A]`) is not found by the IDE either.
+
+Mistakes in the shape of an entry point are reported as `@CrossMacro: ...` errors, with the same messages on both
+Scala versions, e.g.:
+
+```
+@CrossMacro: derived has to pass all of its parameters to deriveShow, in order and in the same parameter lists: expected (config), found no arguments
+```
+
+### Limitations
+
+ - **Scala 2 binds a macro to a bundle method by its name and by how it is written.** `@CrossMacroBundle` runs before
+   the typer, so it recognizes `Expr[...]`, `VarArgs[...]`, `Type[A]`, `Type.Ctor1[F]`, ..., `Type.CtorK1[F]` only
+   written exactly like that (not through aliases or prefixes), generates forwarders only for public methods declared
+   in the trait itself, and none for overloaded methods (on Scala 3 overloads that differ in arity work). An entry point
+   calling such a method gets `@CrossMacro: method of Bundle cannot be called by an entry point: <reason>`.
+ - **On Scala 2 a type argument of the bundle method has to be a type parameter of the entry point (or of its
+   class) or a type without type arguments** (`Int`, not `List[A]`): Scala 2 gives a macro implementation the type tag
+   of the type symbol of anything else. Add a type parameter to the bundle method instead (`_.method[A]` with
+   `Type[List[A]]` built inside).
+ - On Scala 3 a `Type.CtorN` evidence is provided for the entry point's own higher-kinded type parameters only.
+ - Not supported: context bounds on the entry point (write an implicit parameter list), type parameters with bounded
+   holes (`F[_ <: X]`) or kinds other than `A`, `F[_, ...]` and `Alg[_[_]]`, bundle traits with type parameters,
+   bundles with constructor parameters other than the context, entry points that read `this` of their class or the
+   macro application itself (`c.macroApplication`). Keep hand-written adapters for them.
+ - The annotations are recognized by name on Scala 3 (`@CrossMacro`, `@hearth.CrossMacro`), so do not rename them in
+   an import.
+ - As with any macro, changing a bundle method's body does not recompile the code that already expanded the macro in
+   another module: clean the modules using the macros after changing them.
+
+Setup:
+
+ - Scala 2: the module that **defines** the bundle trait or the entry points needs `scalacOptions +=
+   "-Ymacro-annotations"`. Modules that only **use** the macros do not. The files do not need
+   `import scala.language.experimental.macros`: when neither that import nor `-language:experimental.macros` enables
+   the feature, `@CrossMacro` enables it for the `macro` defs it generates.
+ - Scala 3: the [`hearth-cross-quotes` compiler plugin](#installation) generates the code (in both its default and
+   `typed=false` modes).
+
+!!! tip "Seeing the generated code"
+
+    On Scala 2 add `-Xmacro-settings:hearth.crossMacro.debug` to print the generated code. On Scala 3 the cross-quotes
+    logging option (`-P:hearth.cross-quotes:logging=true`, or a file/line filter) prints it as well.
 
 ## Examples
 

@@ -574,8 +574,9 @@ The majority of the macro code is shared by putting it into a mix-in trait.
     ```
 
 Then in Scala 2 and Scala 3-specific code you would write only adapters. They are written by hand below; since 0.4.8
-you can optionally let [`@MacroAdapters`](basic-utilities.md#generated-adapters) generate the forwarding part, but the
-hand-written adapters shown here keep working.
+you can optionally generate them, together with the bundles, from the shared file with
+[`@CrossMacroBundle` and `@CrossMacro`](cross-quotes.md#generated-entry-points), but the hand-written adapters shown
+here keep working.
 
 ??? example "`src/main/scala-2/demo_sanely_automatic/ShowCompanionCompat.scala` - adapter for Scala 2"
 

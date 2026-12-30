@@ -1,0 +1,85 @@
+# Generated macro entry points (`@CrossMacroBundle`, `@CrossMacro`)
+
+User documentation: [Generated entry points](../user-guide/cross-quotes.md#generated-entry-points). This page is for
+changing the generators.
+
+## Where the code is
+
+| Part | Scala 2 | Scala 3 |
+|------|---------|---------|
+| Annotations and `CrossMacroBundle[B]` builder (user-facing) | `hearth/src/main/scala-2/hearth/CrossMacroBundle.scala`, `CrossMacro.scala` | `hearth/src/main/scala-3/hearth/CrossMacroBundle.scala`, `CrossMacro.scala` |
+| Generator | `hearth-cross-quotes/src/main/scala-2/hearth/cq/CrossMacroMacros.scala` (macro annotations + the check macro) | `hearth-cross-quotes/src/main/scala-3/hearth/cq/CrossMacroPhase.scala` (plugin phase between the parser and the typer) |
+| Rules shared by both (entry point arguments, options, generated names) | `hearth-cross-quotes/src/main/scala/hearth/cq/CrossMacroRules.scala` | same |
+| Called by generated code only | `hearth/src/main/scala-2/hearth/internal/CrossMacroCheck.scala` (`CrossMacroCheck`, `CrossMacroNotForwarded`) | - |
+
+The implementations live in `hearth-cross-quotes`, next to `CrossQuotesMacros`, and are `private[hearth]`; only what
+the generated code calls is public, in `hearth.internal`.
+
+## Scala 2
+
+`@CrossMacroBundle` (a class annotation, so it can add the companion object) generates
+`class Bundle(val c: blackbox.Context) extends MacroCommonsScala2 with T` and
+`final class WhiteboxBundle(override val c: whitebox.Context) extends Bundle(c)` in the companion object of the trait,
+with forwarders: for each public method of the trait returning `Expr[R]`, `m$crossMacro` (and `m$crossMacroReceiver`
+when the first parameter is an `Expr`, for entry points in implicit classes, which read the receiver with
+`Expr.macroReceiver`).
+
+`@CrossMacro` (a member annotation) turns the def into `def m(...): R = macro T.Bundle.m$crossMacro[targs]` and adds a
+private `m$crossMacroCheck` with the original selection as the argument of `hearth.internal.CrossMacroCheck`.
+
+Facts of scalac that shape it (each was checked in a prototype before the implementation):
+
+ - Hearth's `Type[A]` alias is not accepted as a macro implementation's `WeakTypeTag` evidence, so the shared method
+   cannot be the implementation itself: a forwarder takes `c.WeakTypeTag`s and passes them as `Type`s.
+ - A macro implementation must be static, so it cannot be generated next to an entry point in a trait or a class; the
+   forwarders are generated once, with the bundle, and every entry point (in any holder, file or module) is bound to
+   them.
+ - The implementation's parameter names must be the def's unless the def's parameters are synthetic, so `@CrossMacro`
+   makes them synthetic (macros cannot be called with named arguments anyway).
+ - Scala 2 binds a macro to a method without comparing types if the implementation takes `c.Tree`s and returns
+   `c.Tree`. The forwarders do, so a wrong type is reported once, by the check member (typed through
+   `CrossMacroBundle.Selection`), instead of also by the binding.
+ - Scala 2 reports only the first error at a given point. The macro def's implementation reference is placed at the
+   point of the selected method's name, and the check member is typed before the macro def, so when the forwarder is
+   missing (a typo, an overload) only the check member's error is shown. A method that cannot have a forwarder
+   (unrecognized parameter, evidence) gets a stub forwarder with the right shape (only `c.Tree`s, so it can always be
+   generated) and a `@CrossMacroNotForwarded(forwarder, reason)` on the bundle class, from which the check macro
+   reports the reason.
+ - The tag of a macro implementation's type argument is the type of its type symbol unless it is a type parameter, so
+   `m$crossMacro[List[A]]` would get a tag of `List[List.A]`; the check macro rejects such type arguments.
+ - A member annotation cannot add an import, so the `macro` feature is enabled with a private member named `macros`
+   (shadowing the feature's implicit value if it is imported), added once per holder, only when neither an import before
+   the holder nor `-language:` enables it.
+ - The check member passes the builder (`CrossMacroBundle[B].whitebox`) to the check macro, so that the user's import
+   of `CrossMacroBundle` is used and the options are type-checked.
+ - `CrossMacroBundle.Selection.anyEvidence` is bounded by `Null`: inferred as `Nothing`, it made Scala 2 report the rest
+   of the body as dead code.
+
+## Scala 3
+
+`CrossMacroPhase` runs before the typer and rewrites untyped trees:
+
+ - a `@CrossMacroBundle` trait gets `final class Bundle(quotes$crossMacro: Quotes) extends MacroCommonsScala3(using
+   quotes$crossMacro), T` in its companion,
+ - a `@CrossMacro` def becomes an `inline def` (`transparent` with `.whitebox`) whose parameters are all `inline`
+   (`implicit` becomes `using`), splicing `name$crossMacro`, which contains the user's selection with the bundle in
+   place of the lambda's parameter (so it is type-checked like hand-written code, with the user's positions, and
+   SemanticDB records the bundle methods there),
+ - a `@CrossMacro` def in an implicit class becomes an extension method next to the class (the receiver's parameter
+   gets `@unused`, since the methods that used it moved out).
+
+The annotations are removed once the trees are rewritten: resolving them in the typer is a cyclic reference when the
+holder is mixed into its own package's package object (tested by `hearth.examples.adapterspkg`).
+
+## Tests
+
+| What | Where |
+|------|-------|
+| Every supported shape, both versions | `hearth-tests/src/main/scala/hearth/CrossMacroFixtures.scala` (the bundle trait and entry points in one shared file), `hearth-tests/src/test/scala/hearth/CrossMacroSpec.scala` |
+| Entry points in another compilation than the bundle | `hearth-tests/src/test/scala/hearth/CrossMacroOtherModule.scala` |
+| The `macro` feature with and without an import (Scala 2) | `hearth-tests/src/main/scala/hearth/examples/adaptersnoimport/`, `hearth-tests/src/main/scala-2/hearth/examples/adaptersimport/` |
+| `Expr.macroReceiver` (Scala 2) | `hearth-tests/src/test/scala-2/hearth/CrossMacroScala2Spec.scala` |
+| Every reported mistake, both versions (in a separate compiler, because `compileErrors` runs neither macro annotations nor the plugin) | `hearth-tests/src/test/scalajvm/hearth/CrossMacroCompileErrorsSpec.scala` |
+| Shared rules | `hearth-tests/src/test/scala-2/hearth/cq/CrossMacroRulesSpec.scala` |
+
+After changing the generators, clean `hearthCrossQuotes`, `hearth` and the test modules (see the table in `AGENTS.md`).
