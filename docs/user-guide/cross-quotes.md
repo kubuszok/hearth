@@ -848,6 +848,7 @@ object Shows {
     // file: src/main/scala-2/example/Scala2.scala - part of generated entry points example
     //> using target.scala {{ scala.2_13 }}
     //> using options -Xsource:3 -Ymacro-annotations
+    //> using dep org.scala-lang:scala-reflect:{{ scala.2_13 }}
     package example
     ```
 
@@ -904,7 +905,10 @@ Entry points can be defined:
    methods of a value (`value.toJson`, string interpolators): the receiver is passed **first**, then the parameters,
    e.g. `_.toJson[A](value, config)`. On Scala 2 the receiver is read from the macro's prefix with
    `Expr.macroReceiver[A]`; on Scala 3 the entry point becomes an extension
-   method next to the implicit class (which keeps its other members), taking the receiver as a parameter.
+   method next to the implicit class (which keeps its other members), taking the receiver as a parameter. A receiver
+   that is only syntax (`implicit class ShowDerived(companion: Show.type) { @CrossMacro def derived[A]: Show[A] = ...
+   }` for `Show.derived[A]`) can be left out: `CrossMacroBundle[ShowMacros](_.deriveShow[A])`. Only the receiver can
+   be left out, every other parameter has to be passed.
 
 Options are steps of the body, so that IDEs type-check and complete them:
 
@@ -959,6 +963,19 @@ implementation does not end up in your public API) gets `private[mylib]` bundle 
 trait's self-type other than `MacroCommons` and `StdExtensions` (`this: MacroCommons with MyHelpers =>`) are mixed
 into the generated bundle classes as well.
 
+The bundle method can be declared in the `@CrossMacroBundle` trait or inherited from its parents, so the shared logic
+can stay in traits of its own (`@CrossMacroBundle trait ShowMacros extends ShowMacrosImpl with ShowRules { this:
+MacroCommons => }`). Extend those traits: the methods of a self-type (`this: ShowMacrosImpl =>`) are not members of
+the trait for its users (that is how Scala sees self-types), so the body of an entry point cannot select them.
+
+`@nowarn` works in a `@CrossMacroBundle` trait as anywhere else. (Scala 2 narrows every position of a macro
+annotation's expansion to a point, which would make an `@nowarn` there suppress nothing with `-Wmacros:after`, so
+`@CrossMacroBundle` and `@CrossMacro` register the trait's `@nowarn`s with their real ranges.)
+
+Shared source means one definition for both versions: an entry point cannot be `implicit` on one version only. On
+Scala 3 an `@CrossMacro implicit def` becomes an `implicit inline def` (not an `inline given`) and all of its parameters
+become `inline`, so write a hand-written Scala 3 adapter if you need a `given` or a non-`inline` parameter.
+
 ### Errors and IDEs
 
 The body of an entry point is typed through `CrossMacroBundle.Selection`, which shows the bundle's methods taking the
@@ -986,9 +1003,10 @@ Scala versions, e.g.:
 
  - **Scala 2 binds a macro to a bundle method by its name and by how it is written.** `@CrossMacroBundle` runs before
    the typer, so it recognizes `Expr[...]`, `VarArgs[...]`, `Type[A]`, `Type.Ctor1[F]`, ..., `Type.CtorK1[F]` only
-   written exactly like that (not through aliases or prefixes), generates forwarders only for public methods declared
-   in the trait itself, and none for overloaded methods (on Scala 3 overloads that differ in arity work). An entry point
-   calling such a method gets `@CrossMacro: method of Bundle cannot be called by an entry point: <reason>`.
+   written exactly like that (not through aliases or prefixes) in the methods declared in the trait (the methods it
+   inherits are read from their types, so there aliases work, but bounded type parameters do not), generates forwarders
+   only for public methods, and none for overloaded methods (on Scala 3 overloads that differ in arity work). An entry
+   point calling such a method gets `@CrossMacro: method of Bundle cannot be called by an entry point: <reason>`.
  - **On Scala 2 a type argument of the bundle method has to be a type parameter of the entry point (or of its
    class) or a type without type arguments** (`Int`, not `List[A]`): Scala 2 gives a macro implementation the type tag
    of the type symbol of anything else. Add a type parameter to the bundle method instead (`_.method[A]` with
@@ -998,6 +1016,7 @@ Scala versions, e.g.:
    holes (`F[_ <: X]`) or kinds other than `A`, `F[_, ...]` and `Alg[_[_]]`, bundle traits with type parameters,
    bundles with constructor parameters other than the context, entry points that read `this` of their class or the
    macro application itself (`c.macroApplication`). Keep hand-written adapters for them.
+ - A bundle trait cannot be named `Bundle` or `WhiteboxBundle`, the names of the classes generated in its companion.
  - Scala 3.9.0 crashes in the backend ("Cyclic reference involving trait CrossQuotesModule") when an entry point is
    compiled in another module than the bundle trait - also with hand-written code creating a bundle from another
    module (fixed for 3.9.1). Keep such entry points in the bundle's module on 3.9.0.
@@ -1009,7 +1028,9 @@ Scala versions, e.g.:
 Setup:
 
  - Scala 2: the module that **defines** the bundle trait or the entry points needs `scalacOptions +=
-   "-Ymacro-annotations"`. Modules that only **use** the macros do not. The files do not need
+   "-Ymacro-annotations"`. Modules that only **use** the macros do not. Like any Scala 2 macro module, it needs
+   scala-reflect on its classpath, which Hearth only declares as `provided`: `"org.scala-lang" % "scala-reflect" %
+   scalaVersion.value % Provided` in sbt, `//> using dep org.scala-lang:scala-reflect:<Scala version>` in Scala CLI. The files do not need
    `import scala.language.experimental.macros`: when neither that import nor `-language:experimental.macros` enables
    the feature, `@CrossMacro` enables it for the `macro` defs it generates.
  - Scala 3: the [`hearth-cross-quotes` compiler plugin](#installation) generates the code (in both its default and

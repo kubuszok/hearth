@@ -159,6 +159,10 @@ final private[hearth] class CrossMacroMacros(val c: whitebox.Context) {
       tq"({ type L[..$params] = _root_.scala.Any })#L"
     }
 
+  // A forwarder takes a tag for every type parameter and a stub every parameter, used or not, and the macro library
+  // may be compiled with -Wunused:params.
+  private def unusedAnnotation: Tree = q"new _root_.scala.annotation.unused()"
+
   private def tagName(tparam: TypeName) = TermName(s"${tparam.encodedName.toString}$$crossMacroTag")
 
   /** `method$crossMacro`, or with `receiver` `method$crossMacroReceiver` (which reads the first argument from the
@@ -191,13 +195,16 @@ final private[hearth] class CrossMacroMacros(val c: whitebox.Context) {
       if (!receiver) (paramLists, args)
       else {
         val receiverType = explicit.head.head._2
-        val receiverArg = q"Expr.macroReceiver[${receiverType.duplicate}]"
+        val receiverArg =
+          if (isInheritedArgument(receiverType))
+            q"Expr.macroReceiver[_root_.scala.Any].asInstanceOf[$ctxRef.Expr[_root_.scala.Nothing]]"
+          else q"Expr.macroReceiver[${receiverType.duplicate}]"
         val lists = paramLists.head.tail :: paramLists.tail
         (if (lists.head.isEmpty) lists.tail else lists, (receiverArg :: args.head.tail) :: args.tail)
       }
     val tags = tparams.map { tparam =>
       ValDef(
-        Modifiers(Flag.PARAM | Flag.IMPLICIT),
+        Modifiers(Flag.PARAM | Flag.IMPLICIT, typeNames.EMPTY, List(unusedAnnotation)),
         tagName(tparam.name),
         tq"$ctxRef.WeakTypeTag[${appliedToAny(tparam)}]",
         EmptyTree
@@ -248,7 +255,7 @@ final private[hearth] class CrossMacroMacros(val c: whitebox.Context) {
               List(treeType)
             )
           else treeType
-        ValDef(Modifiers(Flag.PARAM), param.name, tpe, EmptyTree)
+        ValDef(Modifiers(Flag.PARAM, typeNames.EMPTY, List(unusedAnnotation)), param.name, tpe, EmptyTree)
       }
     }
     val shaped =
@@ -273,6 +280,120 @@ final private[hearth] class CrossMacroMacros(val c: whitebox.Context) {
     }
   }
 
+  private val inheritedArgument = tq"_root_.scala.Nothing"
+  private def isInheritedArgument(tree: Tree): Boolean = tree.equalsStructure(inheritedArgument)
+
+  /** The public methods that the trait inherits from its parents (other than Hearth's cake), as the defs that
+    * `readMethod` reads: the annotation runs before the trait is typed, but its parents can already be typed.
+    *
+    * The `A` of their `Expr[A]`/`VarArgs[A]` is `Nothing`, which their forwarders pass (`Expr` and `Seq` are
+    * covariant), so that a type mentioning the parent's own type parameters does not have to be written in the bundle
+    * class.
+    */
+  private def inheritedMethods(cd: ClassDef, declared: Set[TermName]): List[(DefDef, Option[String])] = {
+    val cake =
+      scala.util.Try(c.mirror.staticClass("hearth.MacroCommonsScala2").baseClasses.toSet).getOrElse(Set.empty[Symbol])
+    val ignoredOwners = cake ++ Set(definitions.AnyClass, definitions.AnyRefClass, definitions.ObjectClass)
+    def isHearth(symbol: Symbol, name: String) =
+      symbol != NoSymbol && symbol.name.decodedName.toString == name && symbol.owner.fullName.startsWith("hearth")
+    def typeTreeOf(tpe: Type, tparams: Map[Symbol, TypeName]): Tree = {
+      val symbol = tpe match {
+        case TypeRef(_, direct, _) => direct
+        case other                 => other.typeSymbol
+      }
+      if (tparams.contains(symbol)) Ident(tparams(symbol))
+      else if (isHearth(symbol, "Expr")) AppliedTypeTree(Ident(TypeName("Expr")), List(inheritedArgument))
+      else if (isHearth(symbol, "VarArgs")) AppliedTypeTree(Ident(TypeName("VarArgs")), List(inheritedArgument))
+      else if (isHearth(symbol, "Type") && tpe.typeArgs.size == 1)
+        AppliedTypeTree(Ident(TypeName("Type")), List(typeTreeOf(tpe.typeArgs.head, tparams)))
+      else if (
+        symbol.name.decodedName.toString
+          .matches("Ctor\\d+|CtorK1") && isHearth(symbol.owner, "Type") && tpe.typeArgs.size == 1
+      )
+        AppliedTypeTree(
+          Select(Ident(TermName("Type")), TypeName(symbol.name.decodedName.toString)),
+          List(typeTreeOf(tpe.typeArgs.head, tparams))
+        )
+      // `Type.Ctor1[F]` is an alias of `Type.Ctor1.Bounded[Nothing, Any, F]`, dealiased in a signature seen from a type.
+      else if (
+        symbol.name.decodedName.toString == "Bounded" && symbol.owner.name.decodedName.toString.matches("Ctor\\d+") &&
+        tpe.typeArgs.size == 3 && tpe.typeArgs.head =:= definitions.NothingTpe && tpe.typeArgs(1) =:= definitions.AnyTpe
+      )
+        AppliedTypeTree(
+          Select(Ident(TermName("Type")), TypeName(symbol.owner.name.decodedName.toString)),
+          List(typeTreeOf(tpe.typeArgs(2), tparams))
+        )
+      else if (symbol == definitions.ByNameParamClass)
+        AppliedTypeTree(
+          Select(Select(Ident(termNames.ROOTPKG), TermName("scala")), symbol.name),
+          tpe.typeArgs.map(typeTreeOf(_, tparams))
+        )
+      else TypeTree(tpe)
+    }
+    def typeParamOf(tparam: Symbol, name: TypeName): Either[String, TypeDef] = {
+      def holes(owner: Symbol, prefix: String): List[TypeDef] =
+        (if (owner.isType) owner.asType.typeParams else Nil).zipWithIndex.map { case (hole, i) =>
+          val holeName = s"$prefix$$$i"
+          TypeDef(
+            Modifiers(Flag.PARAM),
+            TypeName(holeName),
+            holes(hole, holeName),
+            TypeBoundsTree(EmptyTree, EmptyTree)
+          )
+        }
+      tparam.info match {
+        case TypeBounds(lo, hi) if !(lo =:= definitions.NothingTpe) || !(hi =:= definitions.AnyTpe) =>
+          Left(s"its type parameter ${tparam.name} has bounds, which are not supported in inherited methods")
+        case _ =>
+          Right(
+            TypeDef(Modifiers(Flag.PARAM), name, holes(tparam, name.toString), TypeBoundsTree(EmptyTree, EmptyTree))
+          )
+      }
+    }
+    val parents = cd.impl.parents.filterNot {
+      case Ident(TypeName("AnyRef")) | Select(_, TypeName("AnyRef")) => true
+      case _                                                         => false
+    }
+    parents.flatMap { parent =>
+      scala.util
+        .Try(c.typecheck(parent.duplicate, c.TYPEmode, silent = true).tpe)
+        .toOption
+        .filter(_ != null)
+        .toList
+        .flatMap { parentType =>
+          parentType.members.sorted.collect {
+            case member
+                if member.isMethod && member.isPublic && !member.isConstructor && !member.isSynthetic &&
+                  !member.asMethod.isAccessor && !ignoredOwners(member.owner) && !declared(member.name.toTermName) &&
+                  !member.name.decodedName.toString.contains("$") =>
+              val method = member.asMethod
+              // Seen from the parent's type, a signature mentioning the parent's `this` is an existential over it.
+              val signature = method.typeSignatureIn(parentType) match {
+                case ExistentialType(_, underlying) => underlying
+                case other                          => other
+              }
+              val tparamNames = signature.typeParams.map(t => t -> t.name.toTypeName).toMap
+              val tparams = signature.typeParams.map(t => typeParamOf(t, tparamNames(t)))
+              val returnTree = typeTreeOf(signature.finalResultType, tparamNames)
+              val vparamss = signature.paramLists.map(_.map { param =>
+                val flags = if (param.isImplicit) Flag.PARAM | Flag.IMPLICIT else Flag.PARAM
+                ValDef(Modifiers(flags), param.name.toTermName, typeTreeOf(param.info, tparamNames), EmptyTree)
+              })
+              val unsupported = tparams.collectFirst { case Left(reason) => reason }
+              val validTypeParams = if (unsupported.isEmpty) tparams.collect { case Right(t) => t } else Nil
+              DefDef(
+                Modifiers(),
+                method.name.toTermName,
+                validTypeParams,
+                vparamss,
+                returnTree,
+                EmptyTree
+              ) -> unsupported
+          }
+        }
+    }
+  }
+
   private val hearthCake = Set("MacroCommons", "MacroCommonsScala2", "StdExtensions")
 
   /** The traits of the self-type other than Hearth's own, which the generated class has to mix in as well. */
@@ -290,19 +411,29 @@ final private[hearth] class CrossMacroMacros(val c: whitebox.Context) {
     components.filterNot(tree => lastName(tree).exists(hearthCake)).map(_.duplicate)
   }
 
-  def bundle(annottees: Tree*): Tree = annottees.toList match {
+  def bundle(annottees: Tree*): Tree = {
+    SyntheticSuppression.registerNowarns(c)(annottees.toList)
+    generateBundle(annottees.toList)
+  }
+
+  private def generateBundle(annottees: List[Tree]): Tree = annottees match {
     case (cd: ClassDef) :: rest if cd.mods.hasFlag(Flag.TRAIT) =>
       if (cd.tparams.nonEmpty) c.abort(cd.pos, s"$bundlePrefix: ${cd.name} cannot have type parameters")
-      val methods = cd.impl.body.collect {
+      if (Set(bundleClass, whiteboxBundleClass)(cd.name.decodedName.toString))
+        c.abort(cd.pos, reservedName(cd.name.decodedName.toString))
+      val declared = cd.impl.body.collect {
         case dd: DefDef if dd.name != termNames.CONSTRUCTOR && dd.name != TermName("$init$") => dd
       }
+      val inherited = inheritedMethods(cd, declared.map(_.name).toSet)
+      val methods = declared ++ inherited.map(_._1)
+      val unsupportedInherited = inherited.collect { case (dd, Some(reason)) => dd -> reason }.toMap
       val overloaded = methods.groupBy(_.name).collect { case (name, defs) if defs.size > 1 => name }.toSet
       val candidates = methods.filterNot(dd => dd.mods.hasFlag(Flag.PRIVATE) || dd.mods.hasFlag(Flag.MACRO))
       val read: List[(DefDef, Either[String, BundleMethod])] = candidates.map { dd =>
         dd -> (
           if (overloaded(dd.name))
             Left("it is overloaded, and Scala 2 binds a macro to a method by its name: give each overload its own name")
-          else readMethod(dd)
+          else unsupportedInherited.get(dd).toLeft(()).flatMap(_ => readMethod(dd))
         )
       }
       def takesReceiver(method: BundleMethod) = method.explicit.headOption.flatMap(_.headOption).exists(!_._3)
@@ -401,7 +532,12 @@ final private[hearth] class CrossMacroMacros(val c: whitebox.Context) {
   final private class Invalid(val pos: Position, val message: String) extends Exception(message)
   private def invalid(pos: Position, message: String): Nothing = throw new Invalid(pos, message)
 
-  def entryPoint(annottees: Tree*): Tree = annottees.toList match {
+  def entryPoint(annottees: Tree*): Tree = {
+    SyntheticSuppression.registerNowarns(c)(annottees.toList)
+    generateEntryPoint(annottees.toList)
+  }
+
+  private def generateEntryPoint(annottees: List[Tree]): Tree = annottees match {
     case List(dd: DefDef) =>
       try debug(rewriteEntryPoint(dd))
       catch {
@@ -611,9 +747,13 @@ final private[hearth] class CrossMacroMacros(val c: whitebox.Context) {
               c.error(methodSelect.pos.focus, s"$entryPrefix: $message")
               q"_root_.scala.Predef.???"
             }
-            if (method == null || method == NoSymbol || method.owner != bundleTrait)
+            val cake = scala.util
+              .Try(c.mirror.staticClass("hearth.MacroCommonsScala2").baseClasses.toSet)
+              .getOrElse(Set.empty[Symbol])
+            val bundleClasses = if (bundleTrait.isClass) bundleTrait.asClass.baseClasses.toSet else Set(bundleTrait)
+            if (method == null || method == NoSymbol || !bundleClasses(method.owner) || cake(method.owner))
               fail(
-                s"$name is not declared in ${bundleTrait.fullName} (only the methods declared in a @$bundleAnnotation trait can be called by entry points)"
+                s"$name is not a method of ${bundleTrait.fullName} (only the methods declared in a @$bundleAnnotation trait or inherited from its parents, not Hearth's own, can be called by entry points)"
               )
             else {
               val companion = bundleTrait.companion

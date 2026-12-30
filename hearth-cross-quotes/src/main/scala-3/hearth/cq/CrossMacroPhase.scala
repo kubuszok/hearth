@@ -182,6 +182,9 @@ final private class CrossMacroTreeMap(loggingEnabled: (Option[JFile], Int, Int) 
     if !td.mods.is(Flags.Trait) then {
       report.error(s"@$bundleAnnotation can only annotate a trait", td.srcPos)
       None
+    } else if Set(bundleClass, whiteboxBundleClass)(td.name.toString) then {
+      report.error(reservedName(td.name.toString), td.srcPos)
+      None
     } else if typeParamsOf(tpl.constr).nonEmpty then {
       report.error(s"@$bundleAnnotation: ${td.name} cannot have type parameters", td.srcPos)
       None

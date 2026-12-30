@@ -191,8 +191,10 @@ final class CrossMacroCompileErrorsSpec extends MacroSuite {
             |@CrossMacroBundle trait WithTypeParameters[A] { this: MacroCommons => }
             |@CrossMacroBundle trait Taken { this: MacroCommons => }
             |object Taken { class Bundle }
+            |@CrossMacroBundle trait Bundle { this: MacroCommons => }
             |""".stripMargin
       )(macroAnnotations*).checkEach(
+        "@CrossMacroBundle: the trait cannot be named Bundle, because @CrossMacroBundle generates classes named Bundle and WhiteboxBundle in its companion object - rename it, e.g. to BundleMacros",
         "@CrossMacroBundle can only annotate a trait",
         "@CrossMacroBundle: WithTypeParameters cannot have type parameters",
         "@CrossMacroBundle: the companion object of Taken cannot define Bundle, it is generated"
@@ -214,6 +216,85 @@ final class CrossMacroCompileErrorsSpec extends MacroSuite {
       )(macroAnnotations*)
       if (isScala3) output.check("Plain")
       else output.check("@CrossMacro: negtest.Plain is not annotated with @CrossMacroBundle")
+    }
+  }
+
+  group("@CrossMacroBundle and @CrossMacro keep the warnings of the user's code as they are") {
+
+    // Scala 2 narrows the positions of a macro annotation's expansion, which made `@nowarn` suppress nothing there.
+    val unusedLocals =
+      if (isScala3) Seq("-Wunused:all", "-Werror")
+      else Seq("-Wunused:locals,privates,params", "-Wunused:nowarn", "-Wmacros:after", "-Werror")
+
+    test("@nowarn on a method, a local definition, an expression and the trait itself still suppresses warnings") {
+      compile(
+        "Suppressed.scala" ->
+          """package negtest
+            |
+            |import hearth._
+            |import scala.annotation.nowarn
+            |
+            |@CrossMacroBundle
+            |@nowarn("msg=never used|unused local")
+            |trait OnTrait { this: MacroCommons =>
+            |  def answer: Expr[Int] = { val notUsed = 1; Expr(42) }
+            |}
+            |
+            |@CrossMacroBundle
+            |trait OnMembers { this: MacroCommons =>
+            |  @nowarn("msg=never used|unused local")
+            |  def onMethod: Expr[Int] = { val notUsed = 1; Expr(42) }
+            |  def onLocal: Expr[Int] = { @nowarn("msg=never used|unused local") val notUsed = 1; Expr(42) }
+            |  object Nested {
+            |    @nowarn("msg=never used|unused local")
+            |    def nested: Int = { val notUsed = 1; 42 }
+            |  }
+            |}
+            |""".stripMargin
+      )((macroAnnotations ++ unusedLocals)*).checkNot("warning", "error")
+    }
+
+    test("an @nowarn that suppresses nothing is still reported, a warning without @nowarn too") {
+      if (!isScala3)
+        compile(
+          "Unsuppressed.scala" ->
+            """package negtest
+              |
+              |import hearth._
+              |import scala.annotation.nowarn
+              |
+              |@CrossMacroBundle
+              |trait Macros { this: MacroCommons =>
+              |  @nowarn("msg=never used")
+              |  def nothingToSuppress: Expr[Int] = Expr(42)
+              |  def notSuppressed: Expr[Int] = { val notUsed = 1; Expr(42) }
+              |}
+              |""".stripMargin
+        )((macroAnnotations ++ unusedLocals)*).checkEach(
+          "@nowarn annotation does not suppress any warnings",
+          "local val notUsed in method notSuppressed is never used"
+        )
+    }
+
+    test("a receiver of an implicit class used only as syntax is not reported as unused") {
+      compile(
+        "Syntax.scala" ->
+          """package negtest
+            |
+            |import hearth._
+            |
+            |@CrossMacroBundle
+            |trait Phantoms { this: MacroCommons =>
+            |  def phantom[A]: Expr[String] = Expr("phantom")
+            |}
+            |
+            |object Syntax {
+            |  implicit class Derived(private val companion: Phantoms.type) {
+            |    @CrossMacro def phantom[A]: String = CrossMacroBundle[Phantoms](_.phantom[A])
+            |  }
+            |}
+            |""".stripMargin
+      )((macroAnnotations ++ unusedLocals)*).checkNot("warning", "error")
     }
   }
 

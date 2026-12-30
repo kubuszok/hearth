@@ -19,6 +19,10 @@ private[hearth] object CrossMacroRules {
     */
   val whiteboxBundleClass = "WhiteboxBundle"
 
+  /** The error for a bundle trait named like a class generated in its companion. */
+  def reservedName(name: String): String =
+    s"@$bundleAnnotation: the trait cannot be named $name, because @$bundleAnnotation generates classes named $bundleClass and $whiteboxBundleClass in its companion object - rename it, e.g. to ${name}Macros"
+
   /** The method of the bundle class that a Scala 2 entry point calling `method` is bound to. */
   def forwarder(method: String): String = method + "$crossMacro"
 

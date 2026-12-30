@@ -15,7 +15,7 @@ import scala.annotation.StaticAnnotation
   * }}}
   *
   * The entry point passes all of its parameters to the bundle's method, in order and in the same parameter lists
-  * (implicit ones included; a method of an implicit class passes the class's parameter first), and type arguments of
+  * (implicit ones included; a method of an implicit class passes the class's parameter first, unless it is only syntax), and type arguments of
   * its choice. The bundle method takes an `Expr[X]` for each parameter `x: X` (`VarArgs[X]` for `xs: X*`, `Expr[X]` for
   * a by-name `=> X`) and returns an `Expr` of the def's result type (or of its subtype).
   *

@@ -52,6 +52,21 @@ Facts of scalac that shape it (each was checked in a prototype before the implem
    the holder nor `-language:` enables it.
  - The check member passes the builder (`CrossMacroBundle[B].whitebox`) to the check macro, so that the user's import
    of `CrossMacroBundle` is used and the options are type-checked.
+ - Every position of a macro expansion is narrowed to its point (`Macros.scala`, so that expansions pass the range
+   position checks), macro annotations' included. The typer registers an `@nowarn` for the range of the annotated
+   definition, which is then just its name, so with `-Wmacros:after` (which checks the inside of macro-annotated
+   classes) nothing in the body was suppressed - with any macro annotation, not only Hearth's. Both annotations call
+   `SyntheticSuppression.registerNowarns` on their annottees while the ranges are still known, with the annotation's
+   own position: the typer then finds the suppression and registers none, and `-Wunused:nowarn` still reports unused
+   ones (they are not synthetic).
+ - Methods inherited from the trait's parents get forwarders too: the annotation cannot type the trait itself, but it
+   can type its parents (`c.typecheck` in `TYPEmode`), read their public members' signatures and turn them into defs
+   that `readMethod` reads like declared ones. Their `Expr[A]` arguments are passed as `c.Expr[Nothing]` (covariance),
+   so the parent's types never have to be written in the bundle class. A signature seen from the parent type is an
+   existential over the parent's `this`, and `Type.Ctor1[F]` arrives dealiased to `Type.Ctor1.Bounded[Nothing, Any, F]`.
+   Self-types are not read: their members are not members of the trait, so the selection cannot reach them anyway.
+ - Forwarders take a tag for every type parameter and stubs take every parameter whether they use them or not, so
+   these parameters are `@unused` (macro libraries compile with `-Wunused:params` too).
  - `CrossMacroBundle.Selection.anyEvidence` is bounded by `Null`: inferred as `Nothing`, it made Scala 2 report the rest
    of the body as dead code.
 
@@ -76,6 +91,7 @@ holder is mixed into its own package's package object (tested by `hearth.example
 | What | Where |
 |------|-------|
 | Every supported shape, both versions | `hearth-tests/src/main/scala/hearth/CrossMacroFixtures.scala` (the bundle trait and entry points in one shared file), `hearth-tests/src/test/scala/hearth/CrossMacroSpec.scala` |
+| Inherited methods, 22 type/value parameters of distinct types, receivers left out | `hearth-tests/src/main/scala/hearth/CrossMacroFixturesParent.scala`, `hearth-tests/src/test/scala/hearth/CrossMacroInheritedSpec.scala` |
 | Entry points in another compilation than the bundle | `hearth-tests/src/test/scala/hearth/CrossMacroOtherModule.scala`, `CrossMacroOtherModuleSpec.scala` - left out of the Scala 3.9.0 rows (`withoutBundlesFromEarlierCompilations` in `build.sbt`): 3.9.0 crashes in the backend ("Cyclic reference involving trait CrossQuotesModule") on any code, hand-written too, that creates a Hearth bundle compiled in an earlier compilation (fixed for 3.9.1) |
 | The `macro` feature with and without an import (Scala 2) | `hearth-tests/src/main/scala/hearth/examples/adaptersnoimport/`, `hearth-tests/src/main/scala-2/hearth/examples/adaptersimport/` |
 | `Expr.macroReceiver` (Scala 2) | `hearth-tests/src/test/scala-2/hearth/CrossMacroScala2Spec.scala` |

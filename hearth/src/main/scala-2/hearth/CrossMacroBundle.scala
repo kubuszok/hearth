@@ -29,7 +29,7 @@ import scala.language.experimental.macros
   * }
   * }}}
   *
-  * with a forwarder (the method a Scala 2 macro is bound to) for each public method of the trait that returns
+  * with a forwarder (the method a Scala 2 macro is bound to) for each public method of the trait (declared or inherited from its parents) that returns
   * `Expr[...]` and takes only `Expr[...]` parameters (the last one may be `VarArgs[...]`) and implicit `Type[A]`,
   * `Type.Ctor1[F]`, ..., `Type.CtorK1[F]` for its own type parameters. They are recognized by how they are written,
   * because the annotation runs before the typer: write them without aliases or prefixes. A method that cannot have a
