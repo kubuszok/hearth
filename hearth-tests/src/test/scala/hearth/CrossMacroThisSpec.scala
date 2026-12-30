@@ -91,7 +91,7 @@ final class CrossMacroThisSpec extends MacroSuite {
         "config scala.util.Either[scala.Int, scala.Int]: scala.Int -> java.lang.String"
     }
 
-    test("call a bundle whose self-type mixes in other traits with `with`") {
+    test("call a bundle whose self-type mixes in other traits") {
       CrossMacroSelfTypeApi.answer <==> Data("from helpers")
     }
   }

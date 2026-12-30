@@ -974,8 +974,8 @@ object Shows {
 
 The bundle classes take the access of the trait: a `private[mylib]` trait (recommended, so that the macro
 implementation does not end up in your public API) gets `private[mylib]` bundle classes. The traits of the bundle
-trait's self-type other than `MacroCommons` and `StdExtensions` (`this: MacroCommons with MyHelpers =>`) are mixed
-into the generated bundle classes as well.
+trait's self-type other than `MacroCommons` and `StdExtensions` (`this: MacroCommons & MyHelpers =>`) are mixed
+into the generated bundle classes as well. Write the self-type with `&` (Scala 2.13 reads it as `with` under `-Xsource:3`): Scala 3.10 no longer parses `with` in types, which the plugin otherwise accepts up to 3.9.
 
 The bundle method can be declared in the `@CrossMacroBundle` trait or inherited from its parents, so the shared logic
 can stay in traits of its own (`@CrossMacroBundle trait ShowMacros extends ShowMacrosImpl with ShowRules { this:
@@ -1044,7 +1044,7 @@ Scala versions, e.g.:
        Enable the flag only where bundles and entry points are defined: `Compile / scalacOptions +=
        "-Ymacro-annotations"`, not for the test sources, unless they define entry points,
      - "Internal error: unable to find the outer accessor symbol of trait ..." when a closure is passed to a method of
-       a per-version trait of the self-type (`this: MacroCommons with Platform =>`) and the call needs a `Type` of an
+       a per-version trait of the self-type (`this: MacroCommons & Platform =>`) and the call needs a `Type` of an
        applied type (e.g. `Type[Option[A]]`) that the compiler materializes. Provide that `Type` explicitly before
        the call (`implicit val optionType: Type[Option[A]] = Type.of[Option[A]]`). Extending the per-version trait
        instead is not possible in shared code (its self-type is version-specific).

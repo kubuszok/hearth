@@ -4,7 +4,7 @@ import hearth.data.Data
 
 /** Macro logic called by entry points that pass `this` of their class, trait or object. */
 @CrossMacroBundle
-private[hearth] trait CrossMacroThisBundle { this: MacroCommons with CrossMacroHelpers =>
+private[hearth] trait CrossMacroThisBundle { this: MacroCommons & CrossMacroHelpers =>
 
   def addValue[A: Type, B: Type, C: Type](
       builder: Expr[CrossMacroBuilder[A, B, C]],
@@ -186,7 +186,7 @@ trait CrossMacroAliasSupport[F[_, _]] {
 
 object CrossMacroAliasApi extends CrossMacroAliasSupport[Either]
 
-/** Mixed into the generated bundle classes of `CrossMacroThisBundle` through its self-type, written with `with`. */
+/** Mixed into the generated bundle classes of `CrossMacroThisBundle` through its self-type. */
 private[hearth] trait CrossMacroHelpers { this: MacroCommons =>
 
   def answer: Expr[Data] = Expr(Data("from helpers"))
