@@ -29,13 +29,14 @@ import scala.language.experimental.macros
   * }
   * }}}
   *
-  * with a forwarder (the method a Scala 2 macro is bound to) for each public method of the trait (declared or inherited from its parents) that returns
-  * `Expr[...]` and takes only `Expr[...]` parameters (the last one may be `VarArgs[...]`) and implicit `Type[A]`,
-  * `Type.Ctor1[F]`, ..., `Type.CtorK1[F]` for its own type parameters. They are recognized by how they are written,
-  * because the annotation runs before the typer: write them without aliases or prefixes. A method that cannot have a
-  * forwarder (e.g. an overloaded one, as Scala 2 binds a macro to a method by name) is reported by the entry points
-  * that call it, with the reason. The traits of the self-type other than `MacroCommons` and `StdExtensions` are mixed
-  * into the bundle class as well, and a `private[pkg]` trait keeps the generated classes `private[pkg]`.
+  * with a forwarder (the method a Scala 2 macro is bound to) for each public method of the trait (declared or inherited
+  * from its parents) that returns `Expr[...]` and takes only `Expr[...]` parameters (the last one may be
+  * `VarArgs[...]`) and implicit `Type[A]`, `Type.Ctor1[F]`, ..., `Type.CtorK1[F]` for its own type parameters. They are
+  * recognized by how they are written, because the annotation runs before the typer: write them without aliases or
+  * prefixes. A method that cannot have a forwarder (e.g. an overloaded one, as Scala 2 binds a macro to a method by
+  * name) is reported by the entry points that call it, with the reason. The traits of the self-type other than
+  * `MacroCommons` and `StdExtensions` are mixed into the bundle class as well, and a `private[pkg]` trait keeps the
+  * generated classes `private[pkg]`.
   *
   * On Scala 3 the `hearth-cross-quotes` compiler plugin puts `final class Bundle(q: Quotes) extends
   * MacroCommonsScala3(using q), ShowMacros` into the companion.

@@ -29,7 +29,8 @@ import scala.annotation.{compileTimeOnly, StaticAnnotation}
   * and a `private[pkg]` trait keeps the generated class `private[pkg]`.
   *
   * On Scala 2 it is a macro annotation that generates the Scala 2 bundle classes, with a forwarder (the method a Scala
-  * 2 macro is bound to) for each public method of the trait (declared or inherited from its parents) returning `Expr[...]`.
+  * 2 macro is bound to) for each public method of the trait (declared or inherited from its parents) returning
+  * `Expr[...]`.
   *
   * Generating bundles and entry points is optional: hand-written bundles and adapters keep working and can be mixed
   * with generated ones.
