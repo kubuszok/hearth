@@ -510,7 +510,7 @@ So running `hearthTests/test ; hearthTests2/test ; hearthSandwichTests/test ; he
 (the `quick-test` alias) should be enough.
 
 > If working on macros, sometimes even though you modified the code, the macro is not recompiled.
-> Use `hearth/clean ; hearth2/clean ; quick-clean` to clean tests and force recompilation before another run.
+> Use `hearthCompiletime/clean ; hearthCompiletime2/clean ; quick-clean` to clean tests and force recompilation before another run.
 
 ### Running the regression tiers
 

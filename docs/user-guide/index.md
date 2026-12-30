@@ -65,7 +65,7 @@ single Scala version needs neither the adapters nor the Cross Quotes plugin (see
 ??? example "`build.sbt` (assumes [sbt-crossproject](https://github.com/portable-scala/sbt-crossproject) or [sbt-projectmatrix](https://github.com/sbt/sbt-projectmatrix)/sbt 2)"
 
     ```scala
-    // Add the core library
+    // Add the core library (it brings hearth-runtime and hearth-compiletime)
     libraryDependencies += "com.kubuszok" %%% "hearth" % "{{ hearth_version() }}"
 
     // Add the cross-quotes compiler plugin (but only on Scala 3, Scala 2.13 uses macros)

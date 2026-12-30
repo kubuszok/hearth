@@ -127,8 +127,15 @@ abstract type parameters, existing `TypeName` instances for those parameters are
 3. If found, caches the summoned instance as a `lazy val` and calls the corresponding method on it
 4. Constructs an anonymous `TypeName[A]` with the 4 computed strings
 
-See [`TypeNameMacros.scala`](https://github.com/kubuszok/hearth/blob/master/hearth/src/main/scala/hearth/internal/TypeNameMacros.scala)
+See [`TypeNameMacrosImpl.scala`](https://github.com/kubuszok/hearth/blob/master/hearth-compiletime/src/main/scala/hearth/internal/TypeNameMacrosImpl.scala)
 for the shared macro implementation.
+
+## Artifacts
+
+`TypeName` is in `hearth-runtime`, and `TypeName.derived` is implemented in `hearth-compiletime`. An application that
+only uses `TypeName` can depend on `hearth-runtime` and add `hearth-compiletime` as `Provided` (see the
+[FAQ](faq.md#which-parts-of-hearth-end-up-in-my-application-at-runtime-can-i-remove-the-rest-from-a-fat-jar)): the
+instances are created at compile time, and need only `hearth-runtime` at runtime.
 
 ## Relationship with Other Utilities
 

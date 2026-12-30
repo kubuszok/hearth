@@ -165,6 +165,11 @@ Source utilities use Hearth's macro API internally to capture source location in
 
 The values are determined at compile time but available at runtime, making them perfect for logging, error messages, and debugging without manual string literals.
 
+The types are in `hearth-runtime`, the macros are implemented in `hearth-compiletime`. An application can depend on
+`hearth-runtime` and add `hearth-compiletime` as `Provided` (see the
+[FAQ](faq.md#which-parts-of-hearth-end-up-in-my-application-at-runtime-can-i-remove-the-rest-from-a-fat-jar)), so that
+only `hearth-runtime` ships with it.
+
 ## Limitations
 
 - **Method context**: `MethodName` is the innermost enclosing method (lambdas are skipped); in a class/object body, a

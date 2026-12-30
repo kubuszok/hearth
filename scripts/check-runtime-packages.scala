@@ -70,7 +70,7 @@ val specsCallingCompileTimeApisDirectly: Set[String] = Set(
 // The root package mixes both kinds of classes, so its classes needed at runtime are listed by name (their companions
 // and nested classes included). Other classes of the root package are checked only when a listed class refers to them.
 val rootPackageClassesNeededAtRuntime: Map[String, (Group, Set[String])] = Map(
-  "hearth" -> (Group.Runtime, Set("HearthVersion", "JDKVersion", "ScalaVersion", "LanguageVersion", "Platform")),
+  "hearth-runtime" -> (Group.Runtime, Set("HearthVersion", "JDKVersion", "ScalaVersion", "LanguageVersion", "Platform")),
   "hearth-munit" -> (Group.TestOnly, Set("Suite", "MacroSuite", "ScalaCheckSuite"))
 )
 
