@@ -609,22 +609,29 @@ parameters) and entry points that inspect the macro application itself (`c.macro
 either.
 
 Whitebox macros: on Scala 2 the generated implementations are blackbox unless the holder is annotated with
-`@MacroAdapters(whitebox = true)`, which makes all of its entry points whitebox. A bundle that takes a
-`whitebox.Context` needs it. On Scala 3 the flag has no effect, because there a macro is whitebox when its entry point
-is a `transparent inline def`, so the same markers compile on both:
+`@MacroAdapters(MacroAdapters.Whitebox)`, which makes all of its entry points whitebox. A bundle that takes a
+`whitebox.Context` needs it. On Scala 3 the option has no effect, because there a macro is whitebox when its entry
+point is a `transparent inline def`, so the same markers compile on both:
 
 ```scala
 // Scala 2
-@MacroAdapters(whitebox = true)
+@MacroAdapters(MacroAdapters.Whitebox)
 object Evidences {
   implicit def derived[A]: IsElementOf[A] = MacroAdapters.forward[EvidenceMacros]("deriveIsElementOf")
 }
 // Scala 3
-@MacroAdapters(whitebox = true)
+@MacroAdapters(MacroAdapters.Whitebox)
 object Evidences {
   transparent inline given derived[A]: IsElementOf[A] = MacroAdapters.forward[EvidenceMacros]("deriveIsElementOf")
 }
 ```
+
+Options of `@MacroAdapters` are values of `MacroAdapters.Option` (so far only `MacroAdapters.Whitebox`; later versions
+may add more without changing the annotation). The annotation is read before it is type-checked, so write each option
+out as `MacroAdapters.Whitebox` (or `hearth.MacroAdapters.Whitebox`): a bare `Whitebox` (which would need an import),
+an option stored in a `val`, a computed one or one passed as varargs is reported as
+`@MacroAdapters: cannot read the option ... passed to @MacroAdapters`, an option given twice as
+`@MacroAdapters: MacroAdapters.Whitebox is passed more than once`.
 
 Whether an implementation is whitebox is decided only by the annotation, not per entry point: if an object needs
 both kinds, put the blackbox entry points in another annotated holder, e.g. a trait the object extends, or write some
@@ -636,7 +643,7 @@ of the adapters by hand:
 trait EvidencesBlackbox {
   def describe[A]: String = MacroAdapters.forward[DescribeMacros]("describe")
 }
-@MacroAdapters(whitebox = true)
+@MacroAdapters(MacroAdapters.Whitebox)
 object Evidences extends EvidencesBlackbox {
   implicit def derived[A]: IsElementOf[A] = MacroAdapters.forward[EvidenceMacros]("deriveIsElementOf")
 }

@@ -62,6 +62,7 @@ val artifactsIgnoredInTestClasses: Set[String] = Set("hearth-micro-fp", "hearth-
 // Unit tests that call compile-time-only APIs directly, rather than through a macro.
 val specsCallingCompileTimeApisDirectly: Set[String] = Set(
   "hearth.cq.MacroAdaptersCallSpec",
+  "hearth.cq.MacroAdaptersOptionsSpec",
   "hearth.std.ProviderResultSpec",
   "hearth.std.RulesSpec"
 )

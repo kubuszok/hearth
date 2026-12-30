@@ -106,6 +106,33 @@ final private class MacroAdaptersTreeMap(loggingEnabled: (Option[JFile], Int, In
     case _                                                 => false
   }
 
+  /** Options have no effect on Scala 3 (`Whitebox` is expressed by `transparent inline def`), but they are validated as
+    * on Scala 2, because the annotation is removed before the typer, which would otherwise never look at them.
+    */
+  private def checkOptions(holder: MemberDef): Unit = {
+    def arguments(annotation: Tree): List[Tree] = annotation match {
+      case Apply(fun, args) => arguments(fun) ++ args
+      case _                => Nil
+    }
+    def segments(tree: Tree): Option[List[String]] = tree match {
+      case Ident(name)             => Some(List(name.toString))
+      case Select(qualifier, name) => segments(qualifier).map(_ :+ name.toString)
+      case _                       => None
+    }
+    def argument(tree: Tree): MacroAdaptersOptions.Argument = {
+      val source =
+        if tree.span.exists then new String(tree.source.content.slice(tree.span.start, tree.span.end)) else tree.show
+      segments(tree).fold[MacroAdaptersOptions.Argument](MacroAdaptersOptions.Argument.Unreadable(source))(
+        MacroAdaptersOptions.Argument.Reference(_, source)
+      )
+    }
+    holder.mods.annotations.filter(isAnnotation).foreach { annotation =>
+      MacroAdaptersOptions.parse(arguments(annotation).map(argument)).left.foreach { errors =>
+        error(errors.mkString("\n"), annotation)
+      }
+    }
+  }
+
   private def isHolder(tree: Tree): Boolean = tree match {
     case module: ModuleDef              => module.mods.annotations.exists(isAnnotation)
     case cls: TypeDef if cls.isClassDef => cls.mods.annotations.exists(isAnnotation)
@@ -127,10 +154,12 @@ final private class MacroAdaptersTreeMap(loggingEnabled: (Option[JFile], Int, In
       val companionImpls = scala.collection.mutable.LinkedHashMap.empty[TermName, List[Tree]]
       val rewritten = stats.map {
         case module: ModuleDef if isHolder(module) =>
+          checkOptions(module)
           val tpl = module.impl
           val (body, impls) = rewriteBody(tpl.body, implOwner = None, holderTypeParams = Nil)
           withoutAnnotation(untpd.cpy.ModuleDef(module)(module.name, cpy.Template(tpl)(body = body ++ impls)))
         case cls: TypeDef if isHolder(cls) =>
+          checkOptions(cls)
           val tpl = cls.rhs.asInstanceOf[Template]
           val (body, impls) = rewriteBody(tpl.body, implOwner = Some(cls.name.toTermName), typeParamsOf(tpl.constr))
           companionImpls(cls.name.toTermName) = impls

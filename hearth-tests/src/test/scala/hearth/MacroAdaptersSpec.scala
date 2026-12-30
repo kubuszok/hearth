@@ -142,7 +142,7 @@ final class MacroAdaptersSpec extends MacroSuite {
 
   group("@MacroAdapters with whitebox macros (transparent inline def on Scala 3)") {
 
-    test("makes every entry point whitebox with @MacroAdapters(whitebox = true)") {
+    test("makes every entry point whitebox with @MacroAdapters(MacroAdapters.Whitebox)") {
       val result: Data = MacroAdaptersWhiteboxFixtures.whiteboxResult[Short, Option[Byte], AdapterSubject]
       result <==> Data.list(
         Data("scala.Short"),

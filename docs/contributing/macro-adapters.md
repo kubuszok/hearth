@@ -146,8 +146,8 @@ private def name$macroAdapter[A, F[_]](a: scala.quoted.Expr[X], b: scala.quoted.
 | non-forward members of the holder | left alone | left alone | `leaves methods without MacroAdapters.forward alone` |
 | trait mixed into companions (`implicit def` / `inline given derived`) | glue in companion | impls in companion | `generates an implicit derivation in the companion's implicit scope` |
 | final bundle | ✓ | ✓ | the fixture bundle is final |
-| whitebox for the whole holder, with a `whitebox.Context` bundle | `@MacroAdapters(whitebox = true)` | `transparent inline def`s | `makes every entry point whitebox with @MacroAdapters(whitebox = true)` |
-| blackbox entry points of a whitebox object | `@MacroAdapters` trait mixed into the `@MacroAdapters(whitebox = true)` object | non-transparent `inline def` in the trait | `keeps the entry points of a blackbox holder mixed into a whitebox one blackbox` (`compileErrors`) |
+| whitebox for the whole holder, with a `whitebox.Context` bundle | `@MacroAdapters(MacroAdapters.Whitebox)` | `transparent inline def`s | `makes every entry point whitebox with @MacroAdapters(MacroAdapters.Whitebox)` |
+| blackbox entry points of a whitebox object | `@MacroAdapters` trait mixed into the `@MacroAdapters(MacroAdapters.Whitebox)` object | non-transparent `inline def` in the trait | `keeps the entry points of a blackbox holder mixed into a whitebox one blackbox` (`compileErrors`) |
 | varargs, written out or passed as a sequence | `VarArgs[A]` (`Seq[Expr[A]]`) | `VarArgs[A]` (`Expr[Seq[A]]`) | `forwards varargs as VarArgs, written out or passed as a sequence` |
 | explicit call `"m[B, A](b, a)"` | ✓ | ✓ | `forwards exactly the type parameters and parameters listed in an explicit call` |
 | explicit call with several parameter lists | ✓ | ✓ | `passes each parenthesized group of an explicit call as a separate parameter list` |
@@ -179,8 +179,11 @@ below are copied from that output). Errors reported by the generator itself are 
 | argument type mismatch | `type mismatch; found: bundle$macroAdapter.c.Expr[String] required: bundle$macroAdapter.Expr[Int]` | `Found: (value : scala.quoted.Expr[String]) Required: scala.quoted.Expr[Int]` |
 | incompatible result | `type mismatch; found: bundle$macroAdapter.Expr[hearth.data.Data] required: bundle$macroAdapter.Expr[String]` | `Found: scala.quoted.Expr[hearth.data.Data] Required: scala.quoted.Expr[String]` |
 | `Bundle` is not a bundle | `multiple constructors for String ... cannot be invoked with (scala.reflect.macros.blackbox.Context)` | `None of the overloaded alternatives of constructor String ... match arguments ((quotes$macroAdapter : scala.quoted.Quotes))` |
-| whitebox bundle without `whitebox = true` | `type mismatch; found: Context (in scala.reflect.macros.blackbox) required: Context (in scala.reflect.macros.whitebox)` | n/a (use `transparent inline def`) |
-| non-literal `whitebox` in the annotation | `@MacroAdapters: whitebox passed to @MacroAdapters has to be a Boolean literal` | ignored (no effect on Scala 3) |
+| whitebox bundle without `MacroAdapters.Whitebox` | `type mismatch; found: Context (in scala.reflect.macros.blackbox) required: Context (in scala.reflect.macros.whitebox)` | n/a (use `transparent inline def`) |
+| option that is not written out (`val`, varargs, named argument, computed) | `@MacroAdapters: cannot read the option TmpOptionVals.wb passed to @MacroAdapters: options have to be written out in the annotation as references to them (MacroAdapters.Whitebox), not computed, stored in vals or passed as named arguments or varargs` (the compiler adds its own error for a named argument) | same |
+| bare `Whitebox` | `@MacroAdapters: write the option Whitebox as MacroAdapters.Whitebox, the annotation cannot rely on imports` | same |
+| unknown option | `@MacroAdapters: MacroAdapters.Blackbox is not an option of @MacroAdapters (options: MacroAdapters.Whitebox)` (plus the compiler's `value Blackbox is not a member of object hearth.MacroAdapters`) | same |
+| option passed twice | `@MacroAdapters: MacroAdapters.Whitebox is passed more than once` | same |
 | missing `import scala.language.experimental.macros` | `macro definition needs to be enabled by making the implicit value scala.language.experimental.macros visible.` (as for hand-written macro defs) | n/a |
 | unreadable explicit call | `@MacroAdapters: cannot read "curried(a + b)" passed to MacroAdapters.forward: expected "method" or "method[TypeParameter, ...](parameter, ...)"` | same |
 | explicit call with names that are not the entry point's | `@MacroAdapters: B in "swapped[A, B](a, x)" is not a type parameter of unknown (type parameters: A)` and `x in "swapped[A, B](a, x)" is not a parameter of unknown (parameters: a)`, one error | same |
@@ -204,13 +207,24 @@ bundles or bundles with extra constructor parameters (pipez's `PipezMacrosImpl2[
 calls passing anything but the entry point's own type parameters and parameters. Guards or config wrapping before the
 call are expressed as a bundle method that one platform overrides (see the user guide).
 
-Whitebox: Scala 2 whitebox implementations need a `whitebox.Context`, so with `@MacroAdapters(whitebox = true)` the
-glue is `MacroAdapters$Glue(val c: whitebox.Context)`. The setting belongs to the holder only: `forward` has no
-`whitebox` parameter, because "omitted" (inherit the holder's) and "explicitly `false`" would have to mean different
+Whitebox: Scala 2 whitebox implementations need a `whitebox.Context`, so with `@MacroAdapters(MacroAdapters.Whitebox)`
+the glue is `MacroAdapters$Glue(val c: whitebox.Context)`. The setting belongs to the holder only: `forward` has no
+whitebox parameter, because "omitted" (inherit the holder's) and "explicitly blackbox" would have to mean different
 things, which a parameter with a default cannot express. An object needing both kinds extends another annotated
-holder (each holder generates its own glue). The annotation takes no default either: `@MacroAdapters` uses the
-auxiliary no-argument constructor. Scala 3 has no such distinction - `transparent inline def` makes a macro whitebox -
-so the phase ignores the flag, and the same markers compile on both.
+holder (each holder generates its own glue). Scala 3 has no such distinction - `transparent inline def` makes a macro
+whitebox - so the phase only validates the options, and the same markers compile on both.
+
+Options are values (`final class MacroAdapters(val options: MacroAdapters.Option*)`), not constructor parameters:
+an annotation's constructor is a binary contract with users' compiled code (Scala 3 pickles `@MacroAdapters(true)` as
+a call of a `(Boolean)` constructor, and reading it fails once that constructor is gone), and Scala 2 warns about a
+named argument skipping a defaulted annotation parameter. A new option is a new value of the sealed
+`MacroAdapters.Option`, whose hidden `Reserved` case keeps users' matches on it non-exhaustive. Both the macro
+annotation and the phase read the options from the untyped annotation tree, so only references written out in the
+annotation (`MacroAdapters.X`, optionally prefixed with `hearth.`/`_root_.hearth.`) can be read; the shared
+`hearth.cq.MacroAdaptersOptions` turns them into settings and reports everything else (unit-tested in
+`hearth-tests/src/test/scala-2/hearth/cq/MacroAdaptersOptionsSpec.scala`, the platform messages were checked with
+temporary fixtures, as the other glue errors). The phase reports them because it removes the annotation before the
+typer, which would otherwise never look at the arguments.
 
 ## Platforms
 

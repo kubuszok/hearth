@@ -95,7 +95,7 @@ trait MacroAdaptersBlackboxPart {
   inline def blackboxResult: Any = MacroAdapters.forward[MacroAdaptersFixtures]("noParameters")
 }
 
-@MacroAdapters(whitebox = true)
+@MacroAdapters(MacroAdapters.Whitebox)
 object MacroAdaptersWhiteboxFixtures extends MacroAdaptersBlackboxPart {
 
   transparent inline def whiteboxResult[A, B, C]: Any = MacroAdapters.forward[MacroAdaptersFixtures]("typeParameters")
