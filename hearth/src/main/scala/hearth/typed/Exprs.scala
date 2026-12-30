@@ -2126,12 +2126,40 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
         signature: List[UntypedType] => (List[??], ??)
     ): ImplicitDefBuilder = new ImplicitDefBuilder(freshName, typeParameters, signature)
 
-    /** The body of an `implicit def` built by [[ImplicitDefBuilder]]: computed for its type parameters and its implicit
-      * parameters.
+    /** What the body of an `implicit def` built by [[ImplicitDefBuilder]] is computed for: its type parameters and its
+      * implicit parameters.
+      *
+      * {{{
+      * // implicit def showList[A](implicit a: Show[A]): Show[List[A]] = ...
+      * builder.buildWith { ctx =>
+      *   val a = ctx.typeParameters.head.as_??
+      *   import a.Underlying as A
+      *   val showA = ctx.implicitParameters.head.value.asInstanceOf[Expr[Show[A]]]
+      *   ...
+      * }
+      * }}}
+      *
+      * Hearth creates it; more of the definition may be exposed here in future versions.
       *
       * @since 0.4.8
       */
-    type ImplicitDefBody = (List[UntypedType], List[Expr_??]) => Expr_??
+    final class ImplicitDefContext private[typed] (
+        typeParameterTypes: List[UntypedType],
+        implicitParameterExprs: List[Expr_??]
+    ) {
+
+      /** The type parameters, in the order of `ofImplicitDef`'s `typeParameters`: `.as_??` for a proper type,
+        * `UntypedType.applyTypeArgs` (or `fromUntyped` of a `Type.CtorN`) for a type constructor.
+        */
+      def typeParameters: List[UntypedType] = typeParameterTypes
+
+      /** References to the implicit parameters, of the types returned by `ofImplicitDef`'s `signature`, in its order.
+        */
+      def implicitParameters: List[Expr_??] = implicitParameterExprs
+
+      override def toString: String =
+        s"ImplicitDefContext(typeParameters = $typeParameters, implicitParameters = $implicitParameters)"
+    }
 
     /** An `implicit def` waiting for its body, created by [[ofImplicitDef]].
       *
@@ -2141,9 +2169,10 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
       * `getNAry` for it - `isDeclared` tells whether it was forward-declared or built, e.g. for a recursive derivation
       * not to build it twice.
       *
-      * The body gets the type parameters and the implicit parameters, and has to conform to the result type: Scala 3
-      * reports it when the macro builds it, Scala 2 when the expansion is typed. It is computed synchronously, when the
-      * definition is built (on Scala 3 the type parameters exist only then), so compute anything that can fail before.
+      * The body gets an [[ImplicitDefContext]] with the type parameters and the implicit parameters, and has to conform
+      * to the result type: Scala 3 reports it when the macro builds it, Scala 2 when the expansion is typed. It is
+      * computed synchronously, when the definition is built (on Scala 3 the type parameters exist only then), so
+      * compute anything that can fail before.
       *
       * @since 0.4.8
       */
@@ -2154,7 +2183,7 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
     ) {
 
       /** Builds the `def` with the `body` computed for the type parameters and the implicit parameters. */
-      def buildWith(body: ImplicitDefBody): ValDefs[Unit] =
+      def buildWith(body: ImplicitDefContext => Expr_??): ValDefs[Unit] =
         buildImplicitDef(this, body)
 
       /** Declares that the `def` stored under `key` will be built, so that `isDeclared` tells a recursive derivation
@@ -2173,7 +2202,7 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
         * '''Throws''' a `HearthRequirementError` if `key` was already built - check `isBuilt` first.
         */
       def buildCachedWith(cache: ValDefsCache, key: String)(
-          body: ImplicitDefBody
+          body: ImplicitDefContext => Expr_??
       ): ValDefsCache = buildCachedImplicitDef(cache, key, this, body)
 
       override def toString: String = s"ImplicitDefBuilder($freshName, $typeParameters)"
@@ -2181,13 +2210,13 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
 
     private[typed] def buildImplicitDef(
         builder: ImplicitDefBuilder,
-        body: ImplicitDefBody
+        body: ImplicitDefContext => Expr_??
     ): ValDefs[Unit]
     private[typed] def buildCachedImplicitDef(
         cache: ValDefsCache,
         key: String,
         builder: ImplicitDefBuilder,
-        body: ImplicitDefBody
+        body: ImplicitDefContext => Expr_??
     ): ValDefsCache
     private[typed] def forwardDeclareImplicitDef(cache: ValDefsCache, key: String): ValDefsCache
     private[typed] def isImplicitDefDeclared(cache: ValDefsCache, key: String): Boolean

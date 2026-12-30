@@ -2818,8 +2818,9 @@ implicit) and for `ofDef1`...`ofDef22` (a `def` with a non-implicit parameter li
 A derivation that generates instances for its sibling types sometimes needs a generic instance built from other
 instances - an `implicit def` with type parameters and an implicit parameter list. `ValDefBuilder.ofImplicitDef`
 starts one (on Scala 3 too): its `signature` gives the types of the implicit parameters and the result type for the
-type parameters, the body given to `buildWith` gives the body for the type parameters and the implicit parameters.
-The type parameters are given as `UntypedType`s: `.as_??` for a proper type, `applyTypeArgs` (or
+type parameters, the body given to `buildWith` gives the body for a `ValDefBuilder.ImplicitDefContext`, whose
+`typeParameters` and `implicitParameters` are the type parameters and references to the implicit parameters (later
+versions may expose more of the definition there). The type parameters are given as `UntypedType`s: `.as_??` for a proper type, `applyTypeArgs` (or
 `Type.CtorN.fromUntyped`) for a type constructor:
 
 ```scala
@@ -2830,10 +2831,10 @@ val showList: ValDefs[Unit] = ValDefBuilder
     import a.Underlying as A
     (List(Type.of[Show[A]].as_??), Type.of[Show[List[A]]].as_??)
   }
-  .buildWith { (typeParameters, parameters) =>
-    val a = typeParameters.head.as_??
+  .buildWith { ctx =>
+    val a = ctx.typeParameters.head.as_??
     import a.Underlying as A
-    val showA = parameters.head.value.asInstanceOf[Expr[Show[A]]]
+    val showA = ctx.implicitParameters.head.value.asInstanceOf[Expr[Show[A]]]
     Expr
       .quote(new Show[List[A]] { def show(as: List[A]): String = as.map(Expr.splice(showA).show).mkString(", ") })
       .as_??(using Type.of[Show[List[A]]])

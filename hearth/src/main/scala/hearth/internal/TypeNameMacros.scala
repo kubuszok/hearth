@@ -80,7 +80,7 @@ private[hearth] trait TypeNameMacros { this: MacroCommons =>
         val plainPrintVal = Expr.splice(pl)
         val simplePrintVal = Expr.splice(si)
         val shortPrintVal = Expr.splice(sh)
-        new TypeName.Precomputed[A](prettyPrintVal, plainPrintVal, simplePrintVal, shortPrintVal)
+        TypeName.Precomputed.of[A](prettyPrintVal, plainPrintVal, simplePrintVal, shortPrintVal)
       }
     }
   }

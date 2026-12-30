@@ -2597,7 +2597,7 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
         freshName: FreshName,
         typeParameters: List[TypeParameterDefinition],
         signature: List[UntypedType] => (List[??], ??),
-        body: (List[UntypedType], List[Expr_??]) => Expr_??
+        body: ValDefBuilder.ImplicitDefContext => Expr_??
     ): Statement = {
       val name = freshName match {
         case FreshName.FromPrefix(prefix) => freshTerm(prefix)
@@ -2651,7 +2651,8 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
           val typeParameterTypes = paramss.flatten.collect { case typeTree: TypeTree => typeTree.tpe }
           val parameterExprs = paramss.flatten.collect { case term: Term => UntypedExpr.as_??(term) }
           val expected = signature(typeParameterTypes)._2.Underlying.asUntyped
-          val term = withQuotes(body(typeParameterTypes, parameterExprs).value.asTerm)
+          val term =
+            withQuotes(body(new ValDefBuilder.ImplicitDefContext(typeParameterTypes, parameterExprs)).value.asTerm)
           if !(term.tpe <:< expected) then hearthRequirementFailed(
             s"The body of ${symbol.name} has type ${term.tpe.show}, which does not conform to its result type ${expected.show}"
           )
@@ -4502,7 +4503,7 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
 
     override private[typed] def buildImplicitDef(
         builder: ImplicitDefBuilder,
-        body: (List[UntypedType], List[Expr_??]) => Expr_??
+        body: ValDefBuilder.ImplicitDefContext => Expr_??
     ): ValDefs[Unit] =
       new ValDefs[Unit](Vector(implicitDefStatement(builder, body)), ())
 
@@ -4510,7 +4511,7 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
         cache: ValDefsCache,
         key: String,
         builder: ImplicitDefBuilder,
-        body: (List[UntypedType], List[Expr_??]) => Expr_??
+        body: ValDefBuilder.ImplicitDefContext => Expr_??
     ): ValDefsCache =
       if cache.isBuilt(ValDefsCache.implicitDefKey(key)) then hearthRequirementFailed(
         s"buildCachedWith('$key'): an implicit def with this key was already built"
@@ -4528,7 +4529,7 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
 
     private def implicitDefStatement(
         builder: ImplicitDefBuilder,
-        body: (List[UntypedType], List[Expr_??]) => Expr_??
+        body: ValDefBuilder.ImplicitDefContext => Expr_??
     ): Statement = ValDefs.implicitDef(builder.freshName, builder.typeParameters, builder.signature, body)
 
     override def partition[Signature, Returned, A, B, C](

@@ -2462,7 +2462,7 @@ trait ExprsScala2 extends Exprs { this: MacroCommonsScala2 =>
         freshName: FreshName,
         typeParameters: List[TypeParameterDefinition],
         signature: List[UntypedType] => (List[??], ??),
-        body: (List[UntypedType], List[Expr_??]) => Expr_??
+        body: ValDefBuilder.ImplicitDefContext => Expr_??
     ): ValOrDefDef = {
       import c.universe.internal.{polyType, reificationSupport, setInfo, typeBounds}, reificationSupport.*
       val name = freshName match {
@@ -2524,7 +2524,7 @@ trait ExprsScala2 extends Exprs { this: MacroCommonsScala2 =>
       val parameterExprs = parameters.map { case (_, parameterName, tpe) =>
         UntypedExpr.as_??(q"$parameterName", tpe)
       }
-      val bodyTree = body(standInTypes, parameterExprs).value.tree
+      val bodyTree = body(new ValDefBuilder.ImplicitDefContext(standInTypes, parameterExprs)).value.tree
       val parameterDefs = parameters.map(_._1)
       val definition = DefDef(
         Modifiers(Flag.IMPLICIT),
@@ -4046,7 +4046,7 @@ trait ExprsScala2 extends Exprs { this: MacroCommonsScala2 =>
 
     override private[typed] def buildImplicitDef(
         builder: ImplicitDefBuilder,
-        body: (List[UntypedType], List[Expr_??]) => Expr_??
+        body: ValDefBuilder.ImplicitDefContext => Expr_??
     ): ValDefs[Unit] =
       new ValDefs[Unit](Vector(implicitDefStatement(builder, body)), ())
 
@@ -4054,7 +4054,7 @@ trait ExprsScala2 extends Exprs { this: MacroCommonsScala2 =>
         cache: ValDefsCache,
         key: String,
         builder: ImplicitDefBuilder,
-        body: (List[UntypedType], List[Expr_??]) => Expr_??
+        body: ValDefBuilder.ImplicitDefContext => Expr_??
     ): ValDefsCache =
       if (cache.isBuilt(ValDefsCache.implicitDefKey(key)))
         hearthRequirementFailed(s"buildCachedWith('$key'): an implicit def with this key was already built")
@@ -4071,7 +4071,7 @@ trait ExprsScala2 extends Exprs { this: MacroCommonsScala2 =>
 
     private def implicitDefStatement(
         builder: ImplicitDefBuilder,
-        body: (List[UntypedType], List[Expr_??]) => Expr_??
+        body: ValDefBuilder.ImplicitDefContext => Expr_??
     ): ValOrDefDef = ValDefs.implicitDef(builder.freshName, builder.typeParameters, builder.signature, body)
 
     override def partition[Signature, Returned, A, B, C](

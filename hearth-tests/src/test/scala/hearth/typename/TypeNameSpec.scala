@@ -12,6 +12,14 @@ final class TypeNameSpec extends MacroSuite {
       assert(TypeName[Map[String, Int]].getClass eq TypeName[List[Long]].getClass)
     }
 
+    test("TypeName.Precomputed.of keeps each name in its place") {
+      val tn = TypeName.Precomputed.of[Int]("pretty", "plain", "simple", "short")
+      assertEquals(
+        List(tn.prettyPrint, tn.plainPrint, tn.simplePrint, tn.shortPrint, tn.toString),
+        List("pretty", "plain", "simple", "short", "plain")
+      )
+    }
+
     group("auto-derived plainPrint") {
 
       test("simple type") {

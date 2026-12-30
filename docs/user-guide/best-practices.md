@@ -465,7 +465,8 @@ lambda would capture the wrong outer object.
 Hearth follows the same rule in the code it emits itself (since 0.4.8): `isCollection.factory` refers to the
 collection's own `Factory` (`List`, `Vector`, `Map`, ..., but also `Option`, `::`, `String` and `Iterator`) or, for
 Java collections, creates `hearth.runtime.StatefulFactory` with lambdas, and `TypeName.derived` creates
-`TypeName.Precomputed`. Earlier versions wrote an anonymous `Factory` and `Builder` at every use, and an anonymous
+`TypeName.Precomputed` (with `TypeName.Precomputed.of`, a factory with a fixed signature, so that the code already
+generated in users' modules keeps working when `TypeName` grows). Earlier versions wrote an anonymous `Factory` and `Builder` at every use, and an anonymous
 `TypeName` per expansion: 179 of the 320 anonymous classes in Hearth's own test classes, per Scala version.
 
 #### Cache once per instance, not once per call

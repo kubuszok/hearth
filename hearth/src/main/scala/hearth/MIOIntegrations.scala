@@ -287,7 +287,7 @@ trait MIOIntegrations { this: MacroTypedCommons & MacroUntypedCommons =>
       * @since 0.4.8
       */
     def buildCachedWith(key: String, builder: ValDefBuilder.ImplicitDefBuilder)(
-        body: ValDefBuilder.ImplicitDefBody
+        body: ValDefBuilder.ImplicitDefContext => Expr_??
     ): MIO[Unit] = for {
       cache1 <- cache.get
       _ <-

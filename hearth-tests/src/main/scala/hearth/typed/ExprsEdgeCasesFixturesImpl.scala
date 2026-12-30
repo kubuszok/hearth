@@ -351,10 +351,10 @@ trait ExprsEdgeCasesFixturesImpl { this: MacroCommons =>
         import a.Underlying as A
         (List(Type.of[Found[A]].as_??), Type.of[Found[List[A]]].as_??)
       }
-      .buildWith { (typeParameters, parameters) =>
-        val a = typeParameters.head.as_??
+      .buildWith { ctx =>
+        val a = ctx.typeParameters.head.as_??
         import a.Underlying as A
-        val found = parameters.head.value.asInstanceOf[Expr[Found[A]]]
+        val found = ctx.implicitParameters.head.value.asInstanceOf[Expr[Found[A]]]
         Expr
           .quote(Found.instance[List[A]]("list of " + Expr.splice(found).value))
           .as_??(using Type.of[Found[List[A]]])
@@ -362,8 +362,8 @@ trait ExprsEdgeCasesFixturesImpl { this: MacroCommons =>
     // implicit def foundOption(implicit string: Found[String]): Found[Option[String]]
     val foundOption = ValDefBuilder
       .ofImplicitDef("foundOption", Nil)(_ => (List(foundStringType.as_??), foundOptionStringType.as_??))
-      .buildWith { (_, parameters) =>
-        val found = parameters.head.value.asInstanceOf[Expr[Found[String]]]
+      .buildWith { ctx =>
+        val found = ctx.implicitParameters.head.value.asInstanceOf[Expr[Found[String]]]
         Expr.quote(Found.instance[Option[String]]("option of " + Expr.splice(found).value)).as_??
       }
     // implicit def foundSet[B]: Found[Set[B]]
@@ -373,8 +373,8 @@ trait ExprsEdgeCasesFixturesImpl { this: MacroCommons =>
         import b.Underlying as B
         (Nil, Type.of[Found[Set[B]]].as_??)
       }
-      .buildWith { (typeParameters, _) =>
-        val b = typeParameters.head.as_??
+      .buildWith { ctx =>
+        val b = ctx.typeParameters.head.as_??
         import b.Underlying as B
         Expr.quote(Found.instance[Set[B]]("set")).as_??(using Type.of[Found[Set[B]]])
       }
@@ -524,9 +524,9 @@ trait ExprsEdgeCasesFixturesImpl { this: MacroCommons =>
         val f = typeParameters.head
         (List(foundKV.applyTypeArgs(List(f)).as_??), foundOf(f.applyTypeArgs(List(int))))
       }
-      .buildWith { (typeParameters, parameters) =>
-        val f = typeParameters.head
-        val fk = parameters.head
+      .buildWith { ctx =>
+        val f = ctx.typeParameters.head
+        val fk = ctx.implicitParameters.head
         instance(Expr.quote("bounded constructor " + Expr.splice(valueOf(fk))), f.applyTypeArgs(List(int)).as_??)
       }
     val foundTKService =
@@ -544,9 +544,9 @@ trait ExprsEdgeCasesFixturesImpl { this: MacroCommons =>
 
         (List(foundK.applyTypeArgs(List(f)).as_??), foundOf(f.applyTypeArgs(List(int))))
       }
-      .buildWith { (typeParameters, parameters) =>
-        val f = typeParameters.head
-        val fk = parameters.head
+      .buildWith { ctx =>
+        val f = ctx.typeParameters.head
+        val fk = ctx.implicitParameters.head
 
         val fInt = f.applyTypeArgs(List(int)).as_??
         instance(Expr.quote("applied to " + Expr.splice(valueOf(fk))), fInt)
@@ -567,9 +567,9 @@ trait ExprsEdgeCasesFixturesImpl { this: MacroCommons =>
 
         (List(foundTK.applyTypeArgs(List(alg)).as_??), foundOf(alg.applyTypeArgs(List(option))))
       }
-      .buildWith { (typeParameters, parameters) =>
-        val alg = typeParameters.head
-        val tk = parameters.head
+      .buildWith { ctx =>
+        val alg = ctx.typeParameters.head
+        val tk = ctx.implicitParameters.head
 
         instance(Expr.quote(Expr.splice(valueOf(tk)) + " of option"), alg.applyTypeArgs(List(option)).as_??)
       }
@@ -589,9 +589,9 @@ trait ExprsEdgeCasesFixturesImpl { this: MacroCommons =>
         val f = typeParameters.head
         (List(foundK.applyTypeArgs(List(f)).as_??), foundOf(f.applyTypeArgs(List(boolean))))
       }
-      .buildWith { (typeParameters, parameters) =>
-        val f = typeParameters.head
-        val fk = parameters.head
+      .buildWith { ctx =>
+        val f = ctx.typeParameters.head
+        val fk = ctx.implicitParameters.head
         instance(Expr.quote("iterable " + Expr.splice(valueOf(fk))), f.applyTypeArgs(List(boolean)).as_??)
       }
     // implicit def foundUpperBounded[A <: AnyVal](implicit a: Found[A]): Found[Option[A]]
@@ -605,9 +605,9 @@ trait ExprsEdgeCasesFixturesImpl { this: MacroCommons =>
         val a = typeParameters.head
         (List(foundOf(a)), foundOf(option.applyTypeArgs(List(a))))
       }
-      .buildWith { (typeParameters, parameters) =>
-        val a = typeParameters.head
-        val foundA = parameters.head
+      .buildWith { ctx =>
+        val a = ctx.typeParameters.head
+        val foundA = ctx.implicitParameters.head
 
         instance(Expr.quote("upper bounded " + Expr.splice(valueOf(foundA))), option.applyTypeArgs(List(a)).as_??)
       }
@@ -620,9 +620,9 @@ trait ExprsEdgeCasesFixturesImpl { this: MacroCommons =>
         val a = typeParameters.head
         (List(foundOf(a)), foundOf(vector.applyTypeArgs(List(a))))
       }
-      .buildWith { (typeParameters, parameters) =>
-        val a = typeParameters.head
-        val foundA = parameters.head
+      .buildWith { ctx =>
+        val a = ctx.typeParameters.head
+        val foundA = ctx.implicitParameters.head
 
         instance(Expr.quote("lower bounded " + Expr.splice(valueOf(foundA))), vector.applyTypeArgs(List(a)).as_??)
       }
@@ -689,9 +689,9 @@ trait ExprsEdgeCasesFixturesImpl { this: MacroCommons =>
       before <- cacheLocal.get.map(cache => (foundList.isDeclared(cache, "list"), foundList.isBuilt(cache, "list")))
       _ <- cacheLocal.forwardDeclare("list", foundList)
       declared <- cacheLocal.get.map(cache => (foundList.isDeclared(cache, "list"), foundList.isBuilt(cache, "list")))
-      _ <- cacheLocal.buildCachedWith("list", foundList) { (typeParameters, parameters) =>
-        val a = typeParameters.head
-        val foundA = parameters.head
+      _ <- cacheLocal.buildCachedWith("list", foundList) { ctx =>
+        val a = ctx.typeParameters.head
+        val foundA = ctx.implicitParameters.head
         val listA = list.applyTypeArgs(List(a)).as_??
         import listA.Underlying as ListA
         val description = Expr.quote("list of " + Expr.splice(valueOf(foundA)))
