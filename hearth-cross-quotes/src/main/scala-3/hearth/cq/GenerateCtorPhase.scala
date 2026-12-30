@@ -59,7 +59,9 @@ final class GenerateCtorPhase(loggingEnabled: (Option[JFile], Int, Int) => Boole
     // Most files never mention the annotation, and checking the text is much cheaper than traversing the tree.
     if new String(unit.source.content).contains(GenerateCtorTreeMap.annotationName) then unit.untpdTree =
       new GenerateCtorTreeMap(loggingEnabled).transform(unit.untpdTree)
-    super.run
+    // No `super.run`: it would transform the unit's typed tree, which a unit suspended by a macro call (compiled again in a
+    // later run) still has from the earlier run, and bring that run's symbols into the new one, where the typer then
+    // finds its own definitions "already defined".
   }
 }
 

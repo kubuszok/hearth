@@ -7,7 +7,7 @@ import dotty.tools.dotc.ast.untpd.*
 import dotty.tools.dotc.core.Contexts.*
 import dotty.tools.dotc.core.Flags
 import dotty.tools.dotc.core.Names.*
-import dotty.tools.dotc.core.StdNames.nme
+import dotty.tools.dotc.core.StdNames.{nme, tpnme}
 import dotty.tools.dotc.parsing.Parser
 import dotty.tools.dotc.plugins.PluginPhase
 import dotty.tools.dotc.report
@@ -57,7 +57,9 @@ final class CrossMacroPhase(loggingEnabled: (Option[JFile], Int, Int) => Boolean
     // Most files never mention the annotations, and checking the text is much cheaper than traversing the tree.
     if new String(unit.source.content).contains(CrossMacroRules.entryPointAnnotation) then unit.untpdTree =
       new CrossMacroTreeMap(loggingEnabled).transform(unit.untpdTree)
-    super.run
+    // No `super.run`: it would transform the unit's typed tree, which a unit suspended by a macro call (compiled again in a
+    // later run) still has from the earlier run, and bring that run's symbols into the new one, where the typer then
+    // finds its own definitions "already defined".
   }
 }
 
@@ -105,9 +107,14 @@ final private class CrossMacroTreeMap(loggingEnabled: (Option[JFile], Int, Int) 
   }
 
   override def transform(tree: Tree)(using Context): Tree = tree match {
-    case pkg: PackageDef => cpy.PackageDef(pkg)(pkg.pid, transformStats(pkg.stats.map(transform(_))))
-    case tpl: Template   => cpy.Template(tpl)(body = transformStats(tpl.body.map(transform(_))))
-    case _               => super.transform(tree)
+    case pkg: PackageDef =>
+      val stats = transformStats(pkg.stats.map(transform(_)))
+      // Top-level entry points (Scala 3-only sources): the implementations are top-level too.
+      val (body, impls) =
+        rewriteBody(stats, implOwner = None, holderTypeParams = Nil, thisType = None, aliases = Map.empty)
+      cpy.PackageDef(pkg)(pkg.pid, body ++ impls)
+    case tpl: Template => cpy.Template(tpl)(body = transformStats(tpl.body.map(transform(_))))
+    case _             => super.transform(tree)
   }
 
   private def scalaQuoted(name: String): Tree =
@@ -163,12 +170,19 @@ final private class CrossMacroTreeMap(loggingEnabled: (Option[JFile], Int, Int) 
   private def selfTypeComponents(tree: Tree): List[Tree] = tree match {
     case InfixOp(left, op, right) if op.name.toString == "&" || op.name.toString == "with" =>
       selfTypeComponents(left) ++ selfTypeComponents(right)
-    // `A with B`, which shared sources write, is parsed into an application of `&`.
-    case AppliedTypeTree(and: TypeTree, List(left, right)) if and.typeOpt.typeSymbol.name.toString == "&" =>
+    // `A with B`, which shared sources write, is parsed into an application of a reference to `&`.
+    case AppliedTypeTree(and, List(left, right)) if isAndType(and) =>
       selfTypeComponents(left) ++ selfTypeComponents(right)
     case Parens(inner)          => selfTypeComponents(inner)
     case other if other.isEmpty => Nil
     case other                  => List(other)
+  }
+
+  private def isAndType(tree: Tree): Boolean = tree match {
+    case TypedSplice(splice) => splice.tpe.typeSymbol.name.toString == "&"
+    case tt: TypeTree        => tt.typeOpt.typeSymbol.name.toString == "&"
+    case Ident(name)         => name.toString == "&"
+    case _                   => false
   }
 
   private def lastName(tree: Tree): Option[String] = tree match {
@@ -210,7 +224,9 @@ final private class CrossMacroTreeMap(loggingEnabled: (Option[JFile], Int, Int) 
   private case class Enclosing(
       holderTypeParams: List[TypeDef],
       receiverTypeParams: List[TypeDef],
-      receiver: Option[ValDef]
+      receiver: Option[ValDef],
+      thisType: Option[Tree],
+      aliases: Map[TypeName, TypeDef]
   )
 
   private def rewriteHolder[T <: MemberDef](holder: T, addToCompanion: (TermName, List[Tree]) => Unit): T = {
@@ -218,25 +234,77 @@ final private class CrossMacroTreeMap(loggingEnabled: (Option[JFile], Int, Int) 
       case md: ModuleDef => md.impl
       case td: TypeDef   => td.rhs.asInstanceOf[Template]
     }
-    if !tpl.body.exists(tree => isEntryPoint(tree) || isImplicitClassWithEntryPoints(tree)) then holder
+    if !tpl.body.exists(hasEntryPoints) then holder
+    else
+      holder match {
+        case md: ModuleDef =>
+          val (body, impls) = rewriteBody(
+            tpl.body,
+            implOwner = None,
+            holderTypeParams = Nil,
+            thisType = Some(SingletonTypeTree(Ident(md.name))),
+            aliases = Map.empty
+          )
+          untpd.cpy.ModuleDef(md)(md.name, cpy.Template(tpl)(body = body ++ impls)).asInstanceOf[T]
+        case td: TypeDef =>
+          val holderTypeParams = typeParamsOf(tpl.constr)
+          val thisType =
+            if holderTypeParams.isEmpty then Ident(td.name)
+            else AppliedTypeTree(Ident(td.name), holderTypeParams.map(t => Ident(t.name)))
+          // The implementations are in the companion object, where the holder's type aliases are not in scope.
+          val aliases = tpl.body.collect {
+            case alias: TypeDef if !alias.isClassDef && isAlias(alias.rhs) => alias.name.toTypeName -> alias
+          }.toMap
+          val (body, impls) = rewriteBody(tpl.body, Some(td.name.toTermName), holderTypeParams, Some(thisType), aliases)
+          addToCompanion(td.name.toTermName, impls)
+          cpy.TypeDef(td)(td.name, cpy.Template(tpl)(body = body)).asInstanceOf[T]
+      }
+  }
+
+  private def isAlias(rhs: Tree): Boolean = rhs match {
+    case _: TypeBoundsTree       => false
+    case LambdaTypeTree(_, body) => isAlias(body)
+    case _: Template             => false
+    case other                   => !other.isEmpty
+  }
+
+  private def hasEntryPoints(tree: Tree): Boolean =
+    isEntryPoint(tree) || isImplicitClassWithEntryPoints(tree) || isExtensionWithEntryPoints(tree)
+
+  private def isExtensionWithEntryPoints(tree: Tree): Boolean = tree match {
+    case ext: ExtMethods => ext.methods.exists(isEntryPoint)
+    case _               => false
+  }
+
+  /** Rewrites the entry points among `body`, returning the new body and the implementations, for `implOwner` (or for
+    * the object or package whose body it is, when `None`).
+    */
+  private def rewriteBody(
+      body: List[Tree],
+      implOwner: Option[TermName],
+      holderTypeParams: List[TypeDef],
+      thisType: Option[Tree],
+      aliases: Map[TypeName, TypeDef]
+  ): (List[Tree], List[Tree]) =
+    if !body.exists(hasEntryPoints) then (body, Nil)
     else {
-      val implOwner: Option[TermName] = holder match {
-        case _: ModuleDef => None
-        case td: TypeDef  => Some(td.name.toTermName)
-      }
-      val holderTypeParams = holder match {
-        case _: ModuleDef => Nil
-        case _: TypeDef   => typeParamsOf(tpl.constr)
-      }
-      val entries: List[(DefDef, Enclosing)] = tpl.body.flatMap {
-        case dd: DefDef if isEntryPoint(dd)                      => List(dd -> Enclosing(holderTypeParams, Nil, None))
+      val entries: List[(DefDef, Enclosing)] = body.flatMap {
+        case dd: DefDef if isEntryPoint(dd) => List(dd -> Enclosing(holderTypeParams, Nil, None, thisType, aliases))
         case cls: TypeDef if isImplicitClassWithEntryPoints(cls) =>
           val classTpl = cls.rhs.asInstanceOf[Template]
           receiverOf(cls).fold(
             _ => Nil,
             receiver => {
-              val enclosing = Enclosing(holderTypeParams, typeParamsOf(classTpl.constr), Some(receiver))
+              val enclosing = Enclosing(holderTypeParams, typeParamsOf(classTpl.constr), Some(receiver), None, aliases)
               classTpl.body.collect { case dd: DefDef if isEntryPoint(dd) => dd -> enclosing }
+            }
+          )
+        case ext: ExtMethods if isExtensionWithEntryPoints(ext) =>
+          extensionReceiverOf(ext).fold(
+            _ => Nil,
+            { case (typeParams, receiver) =>
+              val enclosing = Enclosing(holderTypeParams, typeParams, Some(receiver), None, aliases)
+              ext.methods.collect { case dd: DefDef if isEntryPoint(dd) => dd -> enclosing }
             }
           )
         case _ => Nil
@@ -254,8 +322,19 @@ final private class CrossMacroTreeMap(loggingEnabled: (Option[JFile], Int, Int) 
         dd -> generate(dd, implName, implOwner, enclosing)
       }.toMap
       val extensions = scala.collection.mutable.ListBuffer.empty[Tree]
-      val body = tpl.body.map {
-        case dd: DefDef if generated.contains(dd)                => generated(dd).fold(identity, _._1)
+      val newBody = body.flatMap {
+        case dd: DefDef if generated.contains(dd)               => List(generated(dd).fold(identity, _._1))
+        case ext: ExtMethods if isExtensionWithEntryPoints(ext) =>
+          // Each generated entry point is an extension of its own, the others stay in the block.
+          val kept = ext.methods.flatMap {
+            case dd: DefDef if generated.contains(dd) =>
+              generated(dd) match {
+                case Right((extension, _)) => extensions += extension; Nil
+                case Left(failed)          => List(failed)
+              }
+            case other => List(other)
+          }
+          if kept.isEmpty then Nil else List(untpd.cpy.ExtMethods(ext)(ext.paramss, kept))
         case cls: TypeDef if isImplicitClassWithEntryPoints(cls) =>
           // Scala 3 counterpart of a Scala 2 macro in an implicit class: an extension method, which gets the receiver
           // as a parameter, next to the class (which keeps its other members).
@@ -290,17 +369,23 @@ final private class CrossMacroTreeMap(loggingEnabled: (Option[JFile], Int, Int) 
               })
               .asInstanceOf[List[ParamClause]]
           )
-          cpy.TypeDef(cls)(cls.name, cpy.Template(classTpl)(constr = constr, body = kept))
-        case other => other
+          List(cpy.TypeDef(cls)(cls.name, cpy.Template(classTpl)(constr = constr, body = kept)))
+        case other => List(other)
       } ++ extensions.toList
       val impls = entries.flatMap { case (dd, _) => generated(dd).toOption.map(_._2) }
-      holder match {
-        case md: ModuleDef =>
-          untpd.cpy.ModuleDef(md)(md.name, cpy.Template(tpl)(body = body ++ impls)).asInstanceOf[T]
-        case td: TypeDef =>
-          addToCompanion(td.name.toTermName, impls)
-          cpy.TypeDef(td)(td.name, cpy.Template(tpl)(body = body)).asInstanceOf[T]
-      }
+      (newBody, impls)
+    }
+
+  private def extensionReceiverOf(ext: ExtMethods): Either[Unit, (List[TypeDef], ValDef)] = {
+    val typeParams = ext.paramss.flatMap {
+      case clause @ ((_: TypeDef) :: _) => clause.asInstanceOf[List[TypeDef]]
+      case _                            => Nil
+    }
+    ext.paramss.collect { case clause @ ((_: ValDef) :: _) => clause.asInstanceOf[List[ValDef]] } match {
+      case List(List(receiver)) if !receiver.mods.isOneOf(Flags.GivenOrImplicit) => Right((typeParams, receiver))
+      case _                                                                     =>
+        error("an extension has to take exactly one parameter (and no using clauses) to have entry points", ext)
+        Left(())
     }
   }
 
@@ -452,16 +537,23 @@ final private class CrossMacroTreeMap(loggingEnabled: (Option[JFile], Int, Int) 
     val arguments = argss.map(_.map {
       case Ident(n)           => Argument.Name(n.toString)
       case Typed(Ident(n), _) => Argument.Name(n.toString)
+      case This(_)            => Argument.Name(thisArgument)
       case other              => Argument.Other(other.show)
     })
+    // In an implicit class or an extension the first argument may be the receiver, elsewhere `this` of the holder.
+    val receiverName = enclosing.receiver.map(_.name.toString).orElse(enclosing.thisType.map(_ => thisArgument))
     val usesReceiver = matchArguments(
       name,
       method,
       vparamss.map(_.map(_.name.toString)),
-      enclosing.receiver.map(_.name.toString),
+      receiverName,
       arguments
     ).fold(invalid(call, _), identity)
-    val passedParams = (if usesReceiver then enclosing.receiver.toList else Nil) ++ vparamss.flatten
+    val thisParamName = termName("this$crossMacro")
+    val thisParam = enclosing.thisType.filter(_ => usesReceiver && enclosing.receiver.isEmpty).map { tpe =>
+      ValDef(thisParamName, copy(tpe), EmptyTree)
+    }
+    val passedParams = (if usesReceiver then enclosing.receiver.toList ++ thisParam.toList else Nil) ++ vparamss.flatten
 
     val span = dd.rhs.span
     val quotesName = termName("quotes$crossMacro")
@@ -483,7 +575,8 @@ final private class CrossMacroTreeMap(loggingEnabled: (Option[JFile], Int, Int) 
           )
         case other => copy(withoutByName(other))
       }
-      ValDef(param.name, AppliedTypeTree(scalaQuoted("Expr"), List(tpe)), EmptyTree).withFlags(Flags.Param)
+      ValDef(param.name, AppliedTypeTree(scalaQuoted("Expr"), List(dealiased(tpe, enclosing.aliases))), EmptyTree)
+        .withFlags(Flags.Param)
     }
     val usingParams = tparams.map { tparam =>
       ValDef(
@@ -525,6 +618,7 @@ final private class CrossMacroTreeMap(loggingEnabled: (Option[JFile], Int, Int) 
     val bundleCall = new UntypedTreeMap {
       override def transform(tree: Tree)(using Context): Tree = tree match {
         case Ident(n) if n == lambdaParam           => cpy.Ident(tree)(bundleName)
+        case This(_) if passedArguments(tree)       => cpy.Ident(tree)(thisParamName)
         case Typed(arg, _) if passedArguments(tree) => transform(arg) // `xs: _*`: VarArgs is an Expr[Seq[A]]
         case _                                      => super.transform(tree)
       }
@@ -541,7 +635,7 @@ final private class CrossMacroTreeMap(loggingEnabled: (Option[JFile], Int, Int) 
       ((if implTypeParams.isEmpty then Nil else List(implTypeParams)) ++
         (if implValueParams.isEmpty then Nil else List(implValueParams)) :+ usingParams)
         .asInstanceOf[List[ParamClause]],
-      AppliedTypeTree(scalaQuoted("Expr"), List(copy(dd.tpt))),
+      AppliedTypeTree(scalaQuoted("Expr"), List(dealiased(copy(dd.tpt), enclosing.aliases))),
       body
     )
     // An inline def can only call a private implementation of its own object: a class or a trait calls the one in
@@ -553,7 +647,9 @@ final private class CrossMacroTreeMap(loggingEnabled: (Option[JFile], Int, Int) 
     }
     val splice = Splice {
       val withTypes = if tparams.isEmpty then implRef else TypeApply(implRef, tparams.map(t => Ident(t.name)))
-      if passedParams.isEmpty then withTypes else Apply(withTypes, passedParams.map(p => Quote(Ident(p.name), Nil)))
+      def quoted(param: ValDef): Tree =
+        if param.name == thisParamName then Quote(This(Ident(tpnme.EMPTY)), Nil) else Quote(Ident(param.name), Nil)
+      if passedParams.isEmpty then withTypes else Apply(withTypes, passedParams.map(quoted))
     }
     // Shared sources have to write `implicit` (Scala 2.13 cannot parse `using` in a definition); every parameter is
     // `inline`, so that the macro sees the arguments as written, as a Scala 2 macro does.
@@ -586,6 +682,44 @@ final private class CrossMacroTreeMap(loggingEnabled: (Option[JFile], Int, Int) 
     }
     (entryTree, positioned(implWithAccess, span.toSynthetic))
   }
+
+  private val thisArgument = "this"
+
+  /** `tpe` with the holder's type aliases replaced by what they stand for, so that it means the same in the holder's
+    * companion object, where the implementation is.
+    */
+  private def dealiased(tpe: Tree, aliases: Map[TypeName, TypeDef]): Tree =
+    if aliases.isEmpty then tpe
+    else {
+      def substitute(body: Tree, params: List[TypeDef], args: List[Tree]): Tree = {
+        val bySymbol = params.map(_.name.toTypeName).zip(args).toMap
+        new UntypedTreeMap {
+          override def transform(tree: Tree)(using Context): Tree = tree match {
+            case Ident(n: TypeName) if bySymbol.contains(n) => copy(bySymbol(n))
+            case _                                          => super.transform(tree)
+          }
+        }.transform(copy(body))
+      }
+      def expand(tree: Tree, depth: Int): Tree = if depth > 16 then tree
+      else
+        new UntypedTreeMap {
+          override def transform(t: Tree)(using Context): Tree = t match {
+            case AppliedTypeTree(Ident(n: TypeName), args) if aliases.contains(n) =>
+              aliases(n).rhs match {
+                case LambdaTypeTree(params, body) if params.size == args.size =>
+                  expand(substitute(body, params, args.map(transform)), depth + 1)
+                case _ => super.transform(t)
+              }
+            case Ident(n: TypeName) if aliases.contains(n) =>
+              aliases(n).rhs match {
+                case _: LambdaTypeTree => t
+                case rhs               => expand(copy(rhs), depth + 1)
+              }
+            case _ => super.transform(t)
+          }
+        }.transform(tree)
+      expand(tpe, 0)
+    }
 
   /** A deep copy: the typer attaches symbols to untyped trees, so a tree cannot be shared by two definitions. */
   private def copy(tree: Tree): Tree = Copier.transform(tree)

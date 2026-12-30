@@ -224,7 +224,9 @@ final class CrossQuotesPhase(loggingEnabled: (Option[JFile], Int, Int) => Boolea
 
   override def run(using Context): Unit = {
     ctx.compilationUnit.untpdTree = new CrossQuotesTreeMap(loggingEnabled).transform(ctx.compilationUnit.untpdTree)
-    super.run
+    // No `super.run`: it would transform the unit's typed tree, which a unit suspended by a macro call (compiled again in a
+    // later run) still has from the earlier run, and bring that run's symbols into the new one, where the typer then
+    // finds its own definitions "already defined".
   }
 }
 

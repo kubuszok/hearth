@@ -71,10 +71,11 @@ private[hearth] object CrossMacroRules {
     *
     * The bundle method is called with the same arguments on every platform (the receiver is a parameter of a Scala 3
     * extension method, and Scala 2 binds the entry point to a method with the bundle method's parameter lists), so the
-    * arguments cannot be reordered, dropped or computed.
+    * arguments cannot be reordered, dropped or computed. Only the receiver may be left out, and only the receiver (or
+    * `this` of the holder, outside of implicit classes and extensions) may come first.
     *
     * @param receiver
-    *   the parameter of the implicit class enclosing the entry point (`None` outside of one)
+    *   the parameter of the implicit class or extension enclosing the entry point, or `"this"` for the holder itself
     * @return
     *   whether the receiver is passed, or the error
     */
@@ -100,9 +101,12 @@ private[hearth] object CrossMacroRules {
     else {
       def show(lists: List[List[String]]) =
         if (lists.isEmpty) "no arguments" else lists.map(_.mkString("(", ", ", ")")).mkString
-      val expected = withReceiver.fold(show(params))(lists => s"${show(params)} or, with the receiver, ${show(lists)}")
+      val receiverNote = receiver.fold("") {
+        case "this" => " (the first argument may also be this)"
+        case name   => s" (the first argument may also be the receiver $name)"
+      }
       Left(
-        s"$entryPoint has to pass all of its parameters to $method, in order and in the same parameter lists: expected $expected, found ${show(passed)}"
+        s"$entryPoint has to pass all of its parameters to $method, in order and in the same parameter lists: expected ${show(params)}, found ${show(passed)}$receiverNote"
       )
     }
   }

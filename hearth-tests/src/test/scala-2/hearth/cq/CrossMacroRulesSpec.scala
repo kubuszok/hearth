@@ -54,6 +54,15 @@ final class CrossMacroRulesSpec extends Suite {
       matched(Nil, None, Nil) <==> Data.map("usesReceiver" -> Data(false))
     }
 
+    test("accepts this of the holder before the parameters") {
+      matched(List(List("a")), Some("this"), names(List("this", "a"))) <==> Data.map("usesReceiver" -> Data(true))
+      matched(List(List("a")), Some("this"), names(List("b"))) <==> Data.map(
+        "error" -> Data(
+          "entry has to pass all of its parameters to method, in order and in the same parameter lists: expected (a), found (b) (the first argument may also be this)"
+        )
+      )
+    }
+
     test("accepts the receiver of an implicit class before the parameters") {
       matched(List(List("a")), Some("self"), names(List("self", "a"))) <==> Data.map("usesReceiver" -> Data(true))
       matched(Nil, Some("self"), names(List("self"))) <==> Data.map("usesReceiver" -> Data(true))
@@ -78,7 +87,7 @@ final class CrossMacroRulesSpec extends Suite {
       )
       matched(List(List("a")), Some("self"), List(List(Argument.Other("a + 1")))) <==> Data.map(
         "error" -> Data(
-          "entry has to pass all of its parameters to method, in order and in the same parameter lists: expected (a) or, with the receiver, (self, a), found (a + 1)"
+          "entry has to pass all of its parameters to method, in order and in the same parameter lists: expected (a), found (a + 1) (the first argument may also be the receiver self)"
         )
       )
     }

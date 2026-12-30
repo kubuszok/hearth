@@ -899,7 +899,21 @@ Entry points can be defined:
 
  - in objects, classes and traits - e.g. a `XxxCompanionCompat` trait with an
    `@CrossMacro implicit def derived[A]: Codec[A]`, mixed into companion objects, so that it is found in implicit
-   scope. The type parameters of an enclosing class can be passed to the bundle method,
+   scope. The type parameters of an enclosing class can be passed to the bundle method, and so can the object the
+   macro is called on - `this`, as the **first** argument (`c.prefix` on Scala 2, `'this` on Scala 3), for DSLs whose
+   builders carry their configuration in type parameters:
+
+    ```scala
+    final class Builder[From, Cfg](val source: From) {
+      @CrossMacro
+      def withField(value: Int): Builder[From, Cfg] = CrossMacroBundle[BuilderMacros](_.withField[From, Cfg](this, value))
+    }
+    // the bundle method: def withField[From: Type, Cfg: Type](builder: Expr[Builder[From, Cfg]], value: Expr[Int]): ...
+    ```
+
+   The bundle method takes an `Expr` of the holder's type: `Builder[From, Cfg]` for a class or a trait (with its type
+   parameters), `Holder.type` for an object. Parameter types written with the holder's own type aliases work too (on
+   Scala 3 they are expanded, since the implementation is in the companion object),
  - in the file of the bundle trait, in other files and in other modules than it,
  - in an implicit class (`implicit class Ops[A](value: A)`) of an object, a class or a trait, for macros called as
    methods of a value (`value.toJson`, string interpolators): the receiver is passed **first**, then the parameters,
@@ -974,7 +988,10 @@ annotation's expansion to a point, which would make an `@nowarn` there suppress 
 
 Shared source means one definition for both versions: an entry point cannot be `implicit` on one version only. On
 Scala 3 an `@CrossMacro implicit def` becomes an `implicit inline def` (not an `inline given`) and all of its parameters
-become `inline`, so write a hand-written Scala 3 adapter if you need a `given` or a non-`inline` parameter.
+become `inline`. Scala 3-only sources (e.g. the Scala 3 half of a companion that has to stay a `given` for binary
+compatibility or lexical scope) can also use `@CrossMacro` on a `given` (it becomes an `inline given`), on a top-level
+def and on a method of an `extension` block (top-level or in an object/class/trait; the receiver is passed first, as
+for implicit classes). Write a hand-written adapter only if you need a non-`inline` parameter.
 
 ### Errors and IDEs
 
@@ -1014,12 +1031,25 @@ Scala versions, e.g.:
  - On Scala 3 a `Type.CtorN` evidence is provided for the entry point's own higher-kinded type parameters only.
  - Not supported: context bounds on the entry point (write an implicit parameter list), type parameters with bounded
    holes (`F[_ <: X]`) or kinds other than `A`, `F[_, ...]` and `Alg[_[_]]`, bundle traits with type parameters,
-   bundles with constructor parameters other than the context, entry points that read `this` of their class or the
-   macro application itself (`c.macroApplication`). Keep hand-written adapters for them.
+   bundles with constructor parameters other than the context, entry points that read the macro application itself
+   (`c.macroApplication`). Keep hand-written adapters for them.
  - A bundle trait cannot be named `Bundle` or `WhiteboxBundle`, the names of the classes generated in its companion.
  - Scala 3.9.0 crashes in the backend ("Cyclic reference involving trait CrossQuotesModule") when an entry point is
    compiled in another module than the bundle trait - also with hand-written code creating a bundle from another
    module (fixed for 3.9.1). Keep such entry points in the bundle's module on 3.9.0.
+ - Scala 2 compiler bugs that `-Ymacro-annotations` or the bundle shape can trigger (no Hearth code involved, so they
+   happen with hand-written bundles too):
+     - with `-Ymacro-annotations`, a local case class that shadows a local case class of an enclosing block resolves
+       to the outer one (`case class Foo(...)` in a test inside a `group { case class Foo(...) }` of a test suite).
+       Enable the flag only where bundles and entry points are defined: `Compile / scalacOptions +=
+       "-Ymacro-annotations"`, not for the test sources, unless they define entry points,
+     - "Internal error: unable to find the outer accessor symbol of trait ..." when a closure is passed to a method of
+       a per-version trait of the self-type (`this: MacroCommons with Platform =>`) and the call needs a `Type` of an
+       applied type (e.g. `Type[Option[A]]`) that the compiler materializes. Provide that `Type` explicitly before
+       the call (`implicit val optionType: Type[Option[A]] = Type.of[Option[A]]`). Extending the per-version trait
+       instead is not possible in shared code (its self-type is version-specific).
+ - On Scala 3.9, calling an abstract method of the bundle trait that a per-version trait of the self-type implements
+   without a prefix (`method(...)`) can be reported as ambiguous; `this.method(...)` works.
  - The annotations are recognized by name on Scala 3 (`@CrossMacro`, `@hearth.CrossMacro`), so do not rename them in
    an import.
  - As with any macro, changing a bundle method's body does not recompile the code that already expanded the macro in
@@ -1027,7 +1057,7 @@ Scala versions, e.g.:
 
 Setup:
 
- - Scala 2: the module that **defines** the bundle trait or the entry points needs `scalacOptions +=
+ - Scala 2: the module that **defines** the bundle trait or the entry points needs `Compile / scalacOptions +=
    "-Ymacro-annotations"`. Modules that only **use** the macros do not. Like any Scala 2 macro module, it needs
    scala-reflect on its classpath, which Hearth only declares as `provided`: `"org.scala-lang" % "scala-reflect" %
    scalaVersion.value % Provided` in sbt, `//> using dep org.scala-lang:scala-reflect:<Scala version>` in Scala CLI. The files do not need
@@ -1035,6 +1065,12 @@ Setup:
    the feature, `@CrossMacro` enables it for the `macro` defs it generates.
  - Scala 3: the [`hearth-cross-quotes` compiler plugin](#installation) generates the code (in both its default and
    `typed=false` modes).
+
+!!! note "Since 0.4.8: macros used in the compilation that defines them"
+
+    With the `hearth-cross-quotes` plugin of 0.4.7, a file calling a macro defined in another file of the same
+    compilation failed with "X is already defined" when Scala 3 compiled it again (it suspends such files until the
+    macro is compiled). Since 0.4.8 such files compile as without the plugin.
 
 !!! tip "Seeing the generated code"
 

@@ -86,11 +86,33 @@ Facts of scalac that shape it (each was checked in a prototype before the implem
 The annotations are removed once the trees are rewritten: resolving them in the typer is a cyclic reference when the
 holder is mixed into its own package's package object (tested by `hearth.examples.adapterspkg`).
 
+## `this` of the holder
+
+An entry point may pass `this` as the first argument, where an implicit class passes its receiver. Scala 2 binds it to
+the same `m$crossMacroReceiver` forwarder, which reads the macro application's symbol: in an implicit class it unwraps
+the receiver from the prefix (`Expr.macroReceiver`), elsewhere it passes the prefix as it is. Scala 3 adds a
+`this$crossMacro: Expr[Holder[T...]]` parameter to the implementation and splices `'this`.
+
+On Scala 3 the implementation of an entry point in a class or a trait is in its companion object, where the holder's
+type aliases are not in scope, so the plugin expands them in the implementation's types (`dealiased`). Abstract type
+members cannot be expanded.
+
+## The plugin and suspended compilation units
+
+A Scala 3 unit calling a macro defined in the same compilation is suspended and compiled again in a later run, from
+the parser on, with the same `CompilationUnit`, which still holds its typed tree from the earlier run. Phases before the
+typer must not call `super.run` (a `MiniPhase` transforms `tpdTree` there): walking that tree brings the old run's
+symbols into the new one, and the typer then reports the unit's own definitions as "already defined". None of the
+plugin's pre-typer phases (`CrossQuotesPhase`, `GenerateCtorPhase`, `CrossMacroPhase`) calls it; the case is tested in
+`CrossMacroCompileErrorsSpec`.
+
 ## Tests
 
 | What | Where |
 |------|-------|
 | Every supported shape, both versions | `hearth-tests/src/main/scala/hearth/CrossMacroFixtures.scala` (the bundle trait and entry points in one shared file), `hearth-tests/src/test/scala/hearth/CrossMacroSpec.scala` |
+| `this` of class (22 type parameters of distinct types, chained builders), trait and object holders; holder type aliases; `with` self-types | `hearth-tests/src/main/scala/hearth/CrossMacroThisFixtures.scala`, `hearth-tests/src/test/scala/hearth/CrossMacroThisSpec.scala` |
+| Scala 3-only: extension blocks (top-level, in an object), `given` | `hearth-tests/src/main/scala-3/hearth/CrossMacroScala3Fixtures.scala`, `hearth-tests/src/test/scala-3/hearth/CrossMacroScala3Spec.scala` |
 | Inherited methods, 22 type/value parameters of distinct types, receivers left out | `hearth-tests/src/main/scala/hearth/CrossMacroFixturesParent.scala`, `hearth-tests/src/test/scala/hearth/CrossMacroInheritedSpec.scala` |
 | Entry points in another compilation than the bundle | `hearth-tests/src/test/scala/hearth/CrossMacroOtherModule.scala`, `CrossMacroOtherModuleSpec.scala` - left out of the Scala 3.9.0 rows (`withoutBundlesFromEarlierCompilations` in `build.sbt`): 3.9.0 crashes in the backend ("Cyclic reference involving trait CrossQuotesModule") on any code, hand-written too, that creates a Hearth bundle compiled in an earlier compilation (fixed for 3.9.1) |
 | The `macro` feature with and without an import (Scala 2) | `hearth-tests/src/main/scala/hearth/examples/adaptersnoimport/`, `hearth-tests/src/main/scala-2/hearth/examples/adaptersimport/` |

@@ -298,6 +298,33 @@ final class CrossMacroCompileErrorsSpec extends MacroSuite {
     }
   }
 
+  group("the Scala 3 plugin lets a macro be used in the compilation that defines it") {
+
+    test("a file using a macro of another file of the same compilation compiles when compiled again") {
+      // Scala 2 cannot expand a macro in the compilation that defines it at all.
+      if (isScala3)
+        compile(
+          "Macro.scala" ->
+            """package negtest
+              |
+              |import scala.quoted.*
+              |
+              |object M {
+              |  inline def one: Int = ${ oneImpl }
+              |  def oneImpl(using Quotes): Expr[Int] = Expr(1)
+              |}
+              |""".stripMargin,
+          "Use.scala" ->
+            """package negtest
+              |
+              |object Use {
+              |  def one: Int = M.one
+              |}
+              |""".stripMargin
+        )().checkNot("error", "already defined")
+    }
+  }
+
   group("without -Ymacro-annotations on Scala 2, or without the Cross-Quotes plugin on Scala 3") {
 
     test("the annotations and the body report what is missing") {

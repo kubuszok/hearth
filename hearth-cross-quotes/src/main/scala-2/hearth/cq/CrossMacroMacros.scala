@@ -31,6 +31,7 @@ final private[hearth] class CrossMacroMacros(val c: whitebox.Context) {
   import CrossMacroRules.*
 
   private def bundlePrefix = s"@$bundleAnnotation"
+  private val thisArgument = "this"
   private def entryPrefix = s"@$entryPointAnnotation"
 
   private def isRepeated(tpt: Tree): Boolean = tpt match {
@@ -195,10 +196,20 @@ final private[hearth] class CrossMacroMacros(val c: whitebox.Context) {
       if (!receiver) (paramLists, args)
       else {
         val receiverType = explicit.head.head._2
-        val receiverArg =
+        val (fromReceiver, fromPrefix) =
           if (isInheritedArgument(receiverType))
-            q"Expr.macroReceiver[_root_.scala.Any].asInstanceOf[$ctxRef.Expr[_root_.scala.Nothing]]"
-          else q"Expr.macroReceiver[${receiverType.duplicate}]"
+            (
+              q"Expr.macroReceiver[_root_.scala.Any].asInstanceOf[$ctxRef.Expr[_root_.scala.Nothing]]",
+              exprOf(inheritedArgument, q"$ctxRef.prefix.tree")
+            )
+          else (q"Expr.macroReceiver[${receiverType.duplicate}]", exprOf(receiverType, q"$ctxRef.prefix.tree"))
+        // One forwarder serves both: an entry point in an implicit class passes its receiver (unwrapped from the
+        // prefix), any other passes `this` (the prefix itself).
+        val owner = TermName("owner$crossMacro")
+        val receiverArg = q"""{
+          val $owner = $ctxRef.macroApplication.symbol.owner
+          if ($owner.isClass && $owner.isImplicit) $fromReceiver else $fromPrefix
+        }"""
         val lists = paramLists.head.tail :: paramLists.tail
         (if (lists.head.isEmpty) lists.tail else lists, (receiverArg :: args.head.tail) :: args.tail)
       }
@@ -581,11 +592,13 @@ final private[hearth] class CrossMacroMacros(val c: whitebox.Context) {
     }
     val method = methodSelect.name.decodedName.toString
     val owner = c.internal.enclosingOwner
+    // In an implicit class the first argument may be the receiver, elsewhere `this` of the holder.
     val receiver =
       if (owner.isClass && owner.isImplicit)
         argss.headOption.flatMap(_.headOption).collect { case Ident(n: TermName) => n.decodedName.toString }
-      else None
+      else Some(thisArgument)
     val arguments = argss.map(_.map {
+      case This(_)                                                   => Argument.Name(thisArgument)
       case Ident(n: TermName)                                        => Argument.Name(n.decodedName.toString)
       case Typed(Ident(n: TermName), Ident(typeNames.WILDCARD_STAR)) => Argument.Name(n.decodedName.toString)
       case other                                                     => Argument.Other(showCode(other))
@@ -816,16 +829,22 @@ final private[hearth] class CrossMacroMacros(val c: whitebox.Context) {
   }
 
   private def checkReceiverArgument(argss: List[List[Tree]]): Unit =
-    argss.headOption.flatMap(_.headOption).foreach { receiver =>
-      val symbol = receiver.symbol
-      if (
-        symbol == null || !symbol.isTerm || !(symbol.asTerm.isParamAccessor || symbol.owner.isClass && symbol.owner.isImplicit)
-      )
-        c.error(
-          receiver.pos,
-          s"$entryPrefix: $receiver is not the parameter of the implicit class enclosing the entry point"
+    argss.headOption
+      .flatMap(_.headOption)
+      .filter {
+        case This(_) => false
+        case _       => true
+      }
+      .foreach { receiver =>
+        val symbol = receiver.symbol
+        if (
+          symbol == null || !symbol.isTerm || !(symbol.asTerm.isParamAccessor || symbol.owner.isClass && symbol.owner.isImplicit)
         )
-    }
+          c.error(
+            receiver.pos,
+            s"$entryPrefix: $receiver is not the parameter of the implicit class enclosing the entry point"
+          )
+      }
 
   private def literalArgs(annotation: Tree): List[String] = annotation.children.collect {
     case Literal(Constant(value: String)) => value
