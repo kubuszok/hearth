@@ -16,7 +16,7 @@ This document provides guidelines for AI agents (like Claude Code, GitHub Copilo
 
 ```
 hearth/
-├── hearth/                          # Main library module
+├── hearth-compiletime/              # Main library module: everything that runs only during macro expansion
 │   └── src/main/
 │       ├── scala/                   # Shared code (all versions/platforms)
 │       ├── scala-2/                 # Scala 2.13-specific implementations
@@ -24,6 +24,8 @@ hearth/
 │       ├── scalajs/                 # Scala.js platform code
 │       ├── scalajvm/                # JVM platform code
 │       └── scalanative/             # Scala Native platform code
+├── hearth-runtime/                  # What generated code and applications use at runtime (TypeName, Line, Data, ...)
+├── hearth/                          # No sources: the `hearth` artifact depends on hearth-runtime and hearth-compiletime
 │
 ├── hearth-better-printers/          # Better alternatives to showCode/showRaw
 ├── hearth-cross-quotes/             # Cross-platform quoting utilities
@@ -35,6 +37,7 @@ hearth/
 ├── hearth-sandwich-tests/           # Cross-compilation tests (Scala 2 ↔ 3)
 ├── hearth-sandwich-examples-213/    # Scala 2.13 test cases
 ├── hearth-sandwich-examples-3/      # Scala 3 test cases
+├── hearth-runtime-only-tests/       # An application shipping only hearth-runtime (fat JAR / Scala.js / Scala Native)
 │
 ├── docs/                            # MkDocs documentation
 ├── project/                         # SBT build configuration
@@ -52,12 +55,19 @@ hearth/
 1. `hearth-better-printers` - Base printer utilities
 2. `hearth-cross-quotes` - Core cross-platform quoting (depends on `hearth-better-printers`)
 3. `hearth-micro-fp` - FP utilities (no dependencies)
-4. `hearth` - Main library (depends on `hearth-micro-fp` and `hearth-better-printers`)
-5. `hearth-munit` - MUnit integration (optional)
+4. `hearth-runtime` - What generated code and applications use at runtime (no Hearth dependencies; `scala-reflect` only
+   as `Provided` on Scala 2.13). Its macros (`TypeName.derived`, `Line`, ...) are implemented in `hearth-compiletime`
+   and loaded with `ServiceLoader` - see "Macros of `hearth-runtime`" in
+   [Architecture overview](docs/contributing/architecture-overview.md)
+5. `hearth-compiletime` - Main library (depends on `hearth-runtime`, `hearth-micro-fp` and `hearth-better-printers`)
+6. `hearth` - No code, depends on `hearth-runtime` and `hearth-compiletime` (what existing builds depend on)
+7. `hearth-munit` - MUnit integration (optional)
 
 **Test modules:**
 - `hearth-tests` - Main test suite (depends on `hearth`)
 - `hearth-sandwich-tests` - Cross-compilation validation (depends on `hearth-tests`, both `compile` and `test` config)
+- `hearth-runtime-only-tests` - An application depending on `hearth-runtime` and on `hearth-compiletime` only as
+  `Provided`; its `test` checks the fat JAR (JVM) or links and runs it with only the runtime classpath (JS, Native)
 - `hearth-tests-without-scala-reflect` - Scala 2 only: expands macros of `hearth-tests` in a module without scala-reflect
   on its classpath (as in a project using a macro library), with unused parameters reported as errors
 
@@ -217,7 +227,8 @@ Agents should:
   both Scala versions and is the more reliable way to confirm a fix
 - **when adding or moving a package in a published module**, classify it in the runtime / test-only / compile-time-only
   tables of the FAQ (`docs/user-guide/faq.md`, "Which parts of Hearth end up in my application at runtime?") and run
-  `scala-cli run scripts/check-runtime-packages.scala`. If a macro starts generating code that refers to a package
+  `scala-cli run scripts/check-runtime-packages.scala`. Runtime packages live in `hearth-runtime`, compile-time ones in
+  `hearth-compiletime`. If a macro starts generating code that refers to a package
   listed as compile-time only, move that package to the runtime table - CI checks this on the compiled `hearth-tests`
   test classes (pass `--test-classes`/`--own-classes` to run it locally). Runtime packages contain only runtime code:
   macro implementations (also of runtime utilities like `TypeName.derived`) live in compile-time packages such as
@@ -344,9 +355,10 @@ For the complete bug-fix workflow (reproduce → fix → verify), see [Instructi
 
 | What changed             | Clean commands                                                                                                                                               |
 |--------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `hearth-better-printers` | `hearthBetterPrinters/clean ; hearthBetterPrinters2/clean ; hearthCrossQuotes/clean ; hearthCrossQuotes2/clean ; hearth/clean ; hearth2/clean ; quick-clean` |
-| `hearth-cross-quotes`    | `hearthCrossQuotes/clean ; hearthCrossQuotes2/clean ; hearth/clean ; hearth2/clean ; quick-clean`                                                            |
-| `hearth`                 | `hearth/clean ; hearth2/clean ; quick-clean`                                                                                                                 |
+| `hearth-better-printers` | `hearthBetterPrinters/clean ; hearthBetterPrinters2/clean ; hearthCrossQuotes/clean ; hearthCrossQuotes2/clean ; hearthCompiletime/clean ; hearthCompiletime2/clean ; quick-clean` |
+| `hearth-cross-quotes`    | `hearthCrossQuotes/clean ; hearthCrossQuotes2/clean ; hearthCompiletime/clean ; hearthCompiletime2/clean ; quick-clean`                                                            |
+| `hearth-runtime`         | `hearthRuntime/clean ; hearthRuntime2/clean ; hearthCompiletime/clean ; hearthCompiletime2/clean ; quick-clean`                                              |
+| `hearth-compiletime`     | `hearthCompiletime/clean ; hearthCompiletime2/clean ; quick-clean`                                                                                           |
 | `hearth-tests` only      | `quick-clean`                                                                                                                                                |
 
 **Key reminders:**
@@ -406,12 +418,12 @@ to `scala-lts-3/` and put the new-syntax version in `scala-next-3/`.
 The `Method` API has a layered architecture with platform-specific untyped code and shared typed code:
 
 **Untyped layer** (platform-specific):
-- `hearth/src/main/scala/hearth/untyped/UntypedMethods.scala` — shared abstract types and `UntypedMethodMethods` trait
-- `hearth/src/main/scala-2/hearth/untyped/UntypedMethodsScala2.scala` — Scala 2 implementation
-- `hearth/src/main/scala-3/hearth/untyped/UntypedMethodsScala3.scala` — Scala 3 implementation (includes `SyntheticNamedTupleConstructor`)
+- `hearth-compiletime/src/main/scala/hearth/untyped/UntypedMethods.scala` — shared abstract types and `UntypedMethodMethods` trait
+- `hearth-compiletime/src/main/scala-2/hearth/untyped/UntypedMethodsScala2.scala` — Scala 2 implementation
+- `hearth-compiletime/src/main/scala-3/hearth/untyped/UntypedMethodsScala3.scala` — Scala 3 implementation (includes `SyntheticNamedTupleConstructor`)
 
 **Typed layer** (shared):
-- `hearth/src/main/scala/hearth/typed/Methods.scala` — `Method` sealed trait with 4 variants (`OnInstance`, `ApplyTypes`, `ApplyValues`, `Result`), `buildChain`, `fold`/`foldF`, `AppliedState`
+- `hearth-compiletime/src/main/scala/hearth/typed/Methods.scala` — `Method` sealed trait with 4 variants (`OnInstance`, `ApplyTypes`, `ApplyValues`, `Result`), `buildChain`, `fold`/`foldF`, `AppliedState`
 
 **Rendering:**
 - `plainPrint`/`prettyPrint` share code via `renderSignature(instanceTpe, SyntaxHighlight)` — the `SyntaxHighlight` parameter controls ANSI coloring
@@ -537,7 +549,7 @@ The `Method` API has a layered architecture with platform-specific untyped code 
 
 `ExprCodec.derived[A]` provides semi-automatic derivation of `ExprCodec` instances for case classes, sealed traits, and singletons. The user calls it explicitly inside their macro; it is NOT an implicit.
 
-**Shared derivation logic** (`hearth/src/main/scala/hearth/typed/ExprCodecDerivation.scala`):
+**Shared derivation logic** (`hearth-compiletime/src/main/scala/hearth/typed/ExprCodecDerivation.scala`):
 - `deriveExprCodecInternal[A: Type]: ExprCodec[A]` — builds override maps via `buildOverrideMaps`, then returns codec using `semiQuoteInternal` for `toExpr` and `Expr.semiEval` with overrides for `fromExpr`
 - `buildOverrideMaps` — recursively traverses the type, tries `trySummonExprCodec[F]()` for each nested type, creates `EvalOverride`/`QuoteOverride` from found implicits, caches by `UntypedType` with `=:=` lookup
 - `trySummonExprCodec` — abstract, implemented per-platform. Uses native implicit search APIs to bypass cross-quotes staging level constraints
@@ -548,8 +560,8 @@ The `Method` API has a layered architecture with platform-specific untyped code 
 - Scala 3 (`ExprsScala3.scala`): finds `ExprCodec` symbol via `Symbol.requiredClass`, constructs applied type via `typeRef.appliedTo`, searches with `Implicits.search`, evaluates with `Expr.semiEval`
 
 **Entry points:**
-- Scala 2 (`hearth/src/main/scala-2/hearth/typed/ExprsCompat.scala`): `ExprCodec.derived[A]` is a `macro def` backed by `ExprCodecDerivationMacros`, which generates a tree calling `deriveExprCodecInternal[A]`
-- Scala 3 (`hearth/src/main/scala-3/hearth/typed/ExprsCompat.scala`): `ExprCodec.derived[A]` is an `inline def` that calls `deriveExprCodecInternal[A]` directly
+- Scala 2 (`hearth-compiletime/src/main/scala-2/hearth/typed/ExprsCompat.scala`): `ExprCodec.derived[A]` is a `macro def` backed by `ExprCodecDerivationMacros`, which generates a tree calling `deriveExprCodecInternal[A]`
+- Scala 3 (`hearth-compiletime/src/main/scala-3/hearth/typed/ExprsCompat.scala`): `ExprCodec.derived[A]` is an `inline def` that calls `deriveExprCodecInternal[A]` directly
 
 **Mixed into MacroCommons** via `ExprCodecDerivation` trait in `MacroTypedCommons`.
 

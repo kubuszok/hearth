@@ -92,9 +92,10 @@ All commands use `sbt --client`:
 
 | What changed                           | Minimum clean commands (Scala 2.13 + 3)                                                                                                                      |
 |----------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `hearth-better-printers`               | `hearthBetterPrinters/clean ; hearthBetterPrinters2/clean ; hearthCrossQuotes/clean ; hearthCrossQuotes2/clean ; hearth/clean ; hearth2/clean ; quick-clean` |
-| `hearth-cross-quotes`                  | `hearthCrossQuotes/clean ; hearthCrossQuotes2/clean ; hearth/clean ; hearth2/clean ; quick-clean`                                                            |
-| `hearth`                               | `hearth/clean ; hearth2/clean ; quick-clean`                                                                                                                 |
+| `hearth-better-printers`               | `hearthBetterPrinters/clean ; hearthBetterPrinters2/clean ; hearthCrossQuotes/clean ; hearthCrossQuotes2/clean ; hearthCompiletime/clean ; hearthCompiletime2/clean ; quick-clean` |
+| `hearth-cross-quotes`                  | `hearthCrossQuotes/clean ; hearthCrossQuotes2/clean ; hearthCompiletime/clean ; hearthCompiletime2/clean ; quick-clean`                                                            |
+| `hearth-runtime`                       | `hearthRuntime/clean ; hearthRuntime2/clean ; hearthCompiletime/clean ; hearthCompiletime2/clean ; quick-clean`                                              |
+| `hearth-compiletime`                   | `hearthCompiletime/clean ; hearthCompiletime2/clean ; quick-clean`                                                                                           |
 | `hearth-tests` only (new test/fixture) | `quick-clean`                                                                                                                                                |
 
 Note: `quick-clean` cleans `hearthTests`, `hearthTests2`, `hearthSandwichTests`, `hearthSandwichTests2`.
@@ -148,7 +149,7 @@ run `quick-test` as the final check** before considering the work done.
  - **Nuclear option** (if behavior seems wrong despite clean):
 
    ```bash
-   sbt --client "hearthBetterPrinters/clean ; hearthBetterPrinters2/clean ; hearthCrossQuotes/clean ; hearthCrossQuotes2/clean ; hearthMicroFp/clean ; hearthMicroFp2/clean ; hearth/clean ; hearth2/clean ; quick-clean"
+   sbt --client "hearthBetterPrinters/clean ; hearthBetterPrinters2/clean ; hearthCrossQuotes/clean ; hearthCrossQuotes2/clean ; hearthMicroFp/clean ; hearthMicroFp2/clean ; hearthRuntime/clean ; hearthRuntime2/clean ; hearthCompiletime/clean ; hearthCompiletime2/clean ; quick-clean"
    sbt --client "quick-test"
    ```
 
