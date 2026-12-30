@@ -15,7 +15,7 @@ final class CrossMacroInheritedSpec extends MacroSuite {
     "scala.Float",
     "scala.Double",
     "java.lang.String",
-    "scala.Unit",
+    "scala.Option[java.lang.String]",
     "scala.math.BigInt",
     "scala.math.BigDecimal",
     "scala.Option[scala.Int]",
@@ -31,7 +31,7 @@ final class CrossMacroInheritedSpec extends MacroSuite {
   ).mkString(", ")
 
   private val values =
-    "1, 2, 3, 4, e, true, 1.5, 2.25, s, (), 10, 1.5, Some(1), List(2), Vector(3), Set(4), Map(5 -> 6), Right(7), (8,9), AdapterSubject(x), AdapterConfig(|), Success(10)"
+    "1, 2, 3, 4, e, true, 1.5, 2.25, s, Some(o), 10, 1.5, Some(1), List(2), Vector(3), Set(4), Map(5 -> 6), Right(7), (8,9), AdapterSubject(x), AdapterConfig(|), Success(10)"
 
   group("@CrossMacro entry points calling methods that the @CrossMacroBundle trait inherits") {
     import CrossMacroInheritedFixtures.*
@@ -51,7 +51,7 @@ final class CrossMacroInheritedSpec extends MacroSuite {
         Float,
         Double,
         String,
-        Unit,
+        Option[String],
         BigInt,
         BigDecimal,
         Option[Int],
@@ -78,7 +78,7 @@ final class CrossMacroInheritedSpec extends MacroSuite {
         Float,
         Double,
         String,
-        Unit,
+        Option[String],
         BigInt,
         BigDecimal,
         Option[Int],
@@ -101,7 +101,7 @@ final class CrossMacroInheritedSpec extends MacroSuite {
         1.5f,
         2.25,
         "s",
-        (),
+        Option("o"),
         BigInt(10),
         BigDecimal("1.5"),
         Option(1),
@@ -145,7 +145,7 @@ final class CrossMacroInheritedSpec extends MacroSuite {
         Float,
         Double,
         String,
-        Unit,
+        Option[String],
         BigInt,
         BigDecimal,
         Option[Int],
@@ -168,7 +168,7 @@ final class CrossMacroInheritedSpec extends MacroSuite {
         1.5f,
         2.25,
         "s",
-        (),
+        Option("o"),
         BigInt(10),
         BigDecimal("1.5"),
         Option(1),
