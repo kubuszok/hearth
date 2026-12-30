@@ -19,15 +19,17 @@ trait VersionsMacrosFactory {
   def apply(q: Quotes): VersionsMacros
 }
 
-/** What the macros of [[JDKVersion]] and [[ScalaVersion]] splice: loads [[VersionsMacros]] once per macro class
-  * loader. Not meant to be called directly.
+/** What the macros of [[JDKVersion]] and [[ScalaVersion]] splice: loads [[VersionsMacros]] once per macro class loader.
+  * Not meant to be called directly.
   */
 object VersionsMacrosProxy {
 
   private val macrosOf = "hearth.JDKVersion and hearth.ScalaVersion"
 
   private lazy val factory: Either[String, VersionsMacrosFactory] =
-    MacroImplementationLoader.load(classOf[VersionsMacrosFactory], macrosOf)
+    MacroImplementationLoader.load(macrosOf)(
+      java.util.ServiceLoader.load(classOf[VersionsMacrosFactory], classOf[VersionsMacrosFactory].getClassLoader)
+    )
 
   private def macros(using q: Quotes): VersionsMacros =
     MacroImplementationLoader.instantiate(factory, macrosOf)(_(q)).fold(q.reflect.report.errorAndAbort(_), identity)

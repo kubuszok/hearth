@@ -26,7 +26,9 @@ object TypeNameMacrosProxy {
   private val macrosOf = "hearth.typename.TypeName"
 
   private lazy val factory: Either[String, TypeNameMacrosFactory] =
-    MacroImplementationLoader.load(classOf[TypeNameMacrosFactory], macrosOf)
+    MacroImplementationLoader.load(macrosOf)(
+      java.util.ServiceLoader.load(classOf[TypeNameMacrosFactory], classOf[TypeNameMacrosFactory].getClassLoader)
+    )
 
   private def macros(using q: Quotes): TypeNameMacros =
     MacroImplementationLoader.instantiate(factory, macrosOf)(_(q)).fold(q.reflect.report.errorAndAbort(_), identity)

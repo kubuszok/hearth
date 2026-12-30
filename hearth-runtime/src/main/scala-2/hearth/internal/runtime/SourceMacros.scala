@@ -45,5 +45,7 @@ private[hearth] object SourceMacrosBundle {
   private val macrosOf = "hearth.source"
 
   private lazy val factory: Either[String, SourceMacrosFactory] =
-    MacroImplementationLoader.load(classOf[SourceMacrosFactory], macrosOf)
+    MacroImplementationLoader.load(macrosOf)(
+      java.util.ServiceLoader.load(classOf[SourceMacrosFactory], classOf[SourceMacrosFactory].getClassLoader)
+    )
 }

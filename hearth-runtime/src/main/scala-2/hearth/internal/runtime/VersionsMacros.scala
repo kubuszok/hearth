@@ -39,5 +39,7 @@ private[hearth] object VersionsMacrosBundle {
   private val macrosOf = "hearth.JDKVersion and hearth.ScalaVersion"
 
   private lazy val factory: Either[String, VersionsMacrosFactory] =
-    MacroImplementationLoader.load(classOf[VersionsMacrosFactory], macrosOf)
+    MacroImplementationLoader.load(macrosOf)(
+      java.util.ServiceLoader.load(classOf[VersionsMacrosFactory], classOf[VersionsMacrosFactory].getClassLoader)
+    )
 }

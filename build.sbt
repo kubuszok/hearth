@@ -5,6 +5,7 @@ import kubuszok.sbt.KubuszokPlugin.autoImport._
 import com.typesafe.tools.mima.core._
 import com.typesafe.tools.mima.core.ProblemFilters._
 import PipeOps._
+import RuntimeOnlyAppCheck.checkRuntimeOnlyApp
 
 // Versions:
 
@@ -334,7 +335,7 @@ val mimaSettings = Seq(
       case "hearth" => Set()
       case "hearth-build" | "hearth-tests" | "hearth-tests-without-scala-reflect" | "hearth-tests-unused-nowarn" |
           "hearth-sandwich-examples-213" | "hearth-sandwich-examples-3" | "hearth-sandwich-tests" |
-          "hearth-runtime-only-app" | "debug-hearth-better-printers" | "debug-hearth" =>
+          "hearth-runtime-only-tests" | "debug-hearth-better-printers" | "debug-hearth" =>
         Set()
       case name => sys.error(s"All modules should be explicitly checked or ignored for MiMa, missing: $name")
     }
@@ -355,7 +356,7 @@ val mimaSettings = Seq(
         true
       case "hearth" | "hearth-build" | "hearth-tests" | "hearth-tests-without-scala-reflect" |
           "hearth-tests-unused-nowarn" | "hearth-sandwich-examples-213" | "hearth-sandwich-examples-3" |
-          "hearth-sandwich-tests" | "hearth-runtime-only-app" | "debug-hearth-better-printers" | "debug-hearth" =>
+          "hearth-sandwich-tests" | "hearth-runtime-only-tests" | "debug-hearth-better-printers" | "debug-hearth" =>
         false
       case name => sys.error(s"All modules should be explicitly checked or ignored for MiMa, missing: $name")
     }
@@ -620,8 +621,15 @@ val noPublishSettings =
 
 // We keep a custom alias object since hearth has non-standard CI logic (hearthCrossQuotes is JVM-only, etc.)
 lazy val al = new Aliases(
-  published = Seq(hearthBetterPrinters, hearthCrossQuotes, hearthMicroFp, hearthRuntime, hearthCompiletime, hearth, hearthMunit),
-  testOnly = Seq(hearthTests, hearthSandwichTests, hearthTestsWithoutScalaReflect, hearthTestsUnusedNowarn)
+  published =
+    Seq(hearthBetterPrinters, hearthCrossQuotes, hearthMicroFp, hearthRuntime, hearthCompiletime, hearth, hearthMunit),
+  testOnly = Seq(
+    hearthTests,
+    hearthSandwichTests,
+    hearthTestsWithoutScalaReflect,
+    hearthTestsUnusedNowarn,
+    hearthRuntimeOnlyTests
+  )
 ) {
   private def isTierRow(id: String): Boolean =
     id.contains("NextLts") || id.endsWith("Next")
@@ -660,6 +668,7 @@ lazy val root = (project in file("."))
   .aggregate(hearthSandwichTests.projectRefs *)
   .aggregate(hearthTestsWithoutScalaReflect.projectRefs *)
   .aggregate(hearthTestsUnusedNowarn.projectRefs *)
+  .aggregate(hearthRuntimeOnlyTests.projectRefs *)
   .settings(
     moduleName := "hearth-build",
     name := "hearth-build",
@@ -699,11 +708,11 @@ lazy val root = (project in file("."))
           "Publishes all Scala 2.13 and Scala 3 JVM artifacts to test snippets in documentation"
         ).alias("publish-local-for-tests"),
         UsefulTask(
-          "hearthTests/test ; hearthTests2/test ; hearthSandwichTests/test ; hearthSandwichTests2/test ; hearthTestsWithoutScalaReflect2/test ; hearthTestsUnusedNowarn2/test",
+          "hearthTests/test ; hearthTests2/test ; hearthSandwichTests/test ; hearthSandwichTests2/test ; hearthTestsWithoutScalaReflect2/test ; hearthTestsUnusedNowarn2/test ; hearthRuntimeOnlyTests/test ; hearthRuntimeOnlyTests2/test",
           "Quickly run LTS JVM tests"
         ).alias("quick-test"),
         UsefulTask(
-          "hearthTests/clean ; hearthTests2/clean ; hearthSandwichTests/clean ; hearthSandwichTests2/clean ; hearthTestsWithoutScalaReflect2/clean ; hearthTestsUnusedNowarn2/clean",
+          "hearthTests/clean ; hearthTests2/clean ; hearthSandwichTests/clean ; hearthSandwichTests2/clean ; hearthTestsWithoutScalaReflect2/clean ; hearthTestsUnusedNowarn2/clean ; hearthRuntimeOnlyTests/clean ; hearthRuntimeOnlyTests2/clean",
           "Quickly clean LTS JVM tests (useful to force-recompile macros)"
         ).alias("quick-clean"),
         UsefulTask(
@@ -1263,6 +1272,67 @@ lazy val hearthTestsUnusedNowarn = projectMatrix
         .settings(ideSkipProject := true, bspEnabled := false, scalafmtOnCompile := false)
         .disablePlugins(MimaPlugin, WelcomePlugin)
   )
+
+// Test that an application can ship only hearth-runtime: hearth-compiletime is `Provided`, so it is on the compile
+// classpath (where the macros of hearth-runtime find it) but not on the runtime one, the fat JAR, or the linkers' input.
+
+val runtimeOnlyAppJvm: Project => Project = _.settings(
+  assembly / mainClass := Some("example.Main"),
+  checkRuntimeOnlyApp := RuntimeOnlyAppCheck.checkFatJar(
+    assembly.value,
+    RuntimeOnlyAppCheck.compileOnlyEntries.value,
+    streams.value.log
+  )
+)
+// The Scala.js and Scala Native linkers read `Compile / fullClasspath`, which (unlike compilation) does not need the
+// `Provided` dependencies.
+val runtimeOnlyAppLinked: Project => Project = _.settings(
+  Compile / fullClasspath := (Runtime / fullClasspath).value,
+  checkRuntimeOnlyApp := {
+    RuntimeOnlyAppCheck.checkLinkerClasspath(
+      (Compile / fullClasspath).value.files,
+      RuntimeOnlyAppCheck.compileOnlyEntries.value
+    )
+    (Compile / run).toTask("").value
+  }
+)
+val runtimeOnlyAppJs: Project => Project = p =>
+  runtimeOnlyAppLinked(p).settings(scalaJSUseMainModuleInitializer := true)
+
+lazy val hearthRuntimeOnlyTests = projectMatrix
+  .in(file("hearth-runtime-only-tests"))
+  .defaultAxes(scala3DefaultAxes: _*)
+  .someVariations(List(versions.scala3), versions.platforms)(
+    (only1VersionInIDE ++ List(
+      MatrixAction.ForPlatform(VirtualAxis.jvm).Configure(runtimeOnlyAppJvm),
+      MatrixAction.ForPlatform(VirtualAxis.js).Configure(runtimeOnlyAppJs),
+      MatrixAction.ForPlatform(VirtualAxis.native).Configure(runtimeOnlyAppLinked)
+    )) *
+  )
+  .pipe(
+    Scala2Rows.allPlatforms(
+      _,
+      scala2Axis,
+      scala2IdeSkip,
+      configJvm = runtimeOnlyAppJvm,
+      configJs = runtimeOnlyAppJs,
+      configNat = runtimeOnlyAppLinked
+    )
+  )
+  .disablePlugins(WelcomePlugin)
+  .settings(settings *)
+  .settings(publishSettings *)
+  .settings(noPublishSettings *)
+  .settings(mimaSettings *)
+  .settings(
+    moduleName := "hearth-runtime-only-tests",
+    name := "hearth-runtime-only-tests",
+    description := "Tests that an application can ship only hearth-runtime (non-publishable)",
+    Test / test := (Test / test).dependsOn(checkRuntimeOnlyApp).value
+  )
+  .jvmPlatform(Seq(versions.scala3), jvmOnlySettings)
+  .dependsOn(hearthRuntime)
+  .dependsOn(hearthCompiletime % "provided")
 
 // Modules for debugging cross-quotes, better-printers, etc while minimizing the number of code to recompile
 
