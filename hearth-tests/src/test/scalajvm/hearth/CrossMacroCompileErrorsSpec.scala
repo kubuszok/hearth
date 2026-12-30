@@ -2,14 +2,15 @@ package hearth
 
 import hearth.NegCompiler.{compile, compileWithoutCrossQuotesPlugin, isScala3, macroAnnotations}
 
-/** Mistakes in `@CrossMacroBundle` traits and `@CrossMacro` entry points (the compiler is run in a separate JVM, because
-  * `compileErrors` does not run macro annotations nor the compiler plugin's phases).
+/** Mistakes in `@CrossMacroBundle` traits and `@CrossMacro` entry points (the compiler is run in a separate JVM,
+  * because `compileErrors` does not run macro annotations nor the compiler plugin's phases).
   */
 final class CrossMacroCompileErrorsSpec extends MacroSuite {
 
   implicit private class CheckEach(private val output: String) {
     def checkEach(messages: String*): Unit = messages.foreach(message => output.check(message))
-    def errorCount: Int = output.linesIterator.count(line => line.toLowerCase.contains("error") && line.contains("Entries.scala"))
+    def errorCount: Int =
+      output.linesIterator.count(line => line.toLowerCase.contains("error") && line.contains("Entries.scala"))
   }
 
   private val bundle = "Macros.scala" ->
