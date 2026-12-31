@@ -270,6 +270,7 @@ trait Classes { this: MacroCommons =>
       * @return
       *   `F` of `Some(instance)`, or `F` of `None` if the constructor is inaccessible under `visibility`
       */
+    @deprecated("use construction.visibleAt(visibility).construct[F](makeArgument)", "0.5.0")
     def construct[F[_]: DirectStyle: Applicative](
         makeArgument: CaseClass.ConstructField[F],
         visibility: Accessible = Everywhere
@@ -294,6 +295,14 @@ trait Classes { this: MacroCommons =>
           }
         }
 
+    /** Starts building an instance of this named tuple: choose the accessibility the constructor needs with
+      * [[NamedTuple.Construction.visibleAt]], then build it with [[NamedTuple.Construction.construct]]. As
+      * [[CaseClass.construction]], the result says why nothing was built.
+      *
+      * @since 0.5.0
+      */
+    final def construction: NamedTuple.Construction[A] = new NamedTuple.Construction[A](this, Accessible.AtCallSite)
+
     override def toString: String = s"NamedTuple(${tpe.plainPrint})"
 
     override def equals(other: Any): Boolean = other match {
@@ -302,6 +311,27 @@ trait Classes { this: MacroCommons =>
     }
   }
   object NamedTuple {
+
+    /** Building an instance of a named tuple, started by [[NamedTuple.construction]]. Immutable: every step returns a
+      * new value, and nothing is built until a terminal is called.
+      *
+      * @since 0.5.0
+      */
+    final class Construction[A] private[hearth] (namedTuple: NamedTuple[A], val visibility: Accessible) {
+
+      /** The accessibility the constructor needs ([[Accessible.AtCallSite]] by default). */
+      def visibleAt(visibility: Accessible): Construction[A] = new Construction[A](namedTuple, visibility)
+
+      /** Builds the named tuple, resolving its fields with `makeArgument` one after another. */
+      def construct[F[_]: DirectStyle: Applicative](
+          makeArgument: CaseClass.ConstructField[F]
+      ): F[Either[String, Expr[A]]] =
+        namedTuple
+          .construct[F](makeArgument, visibility)
+          .map(_.toRight(s"The constructor of ${namedTuple.tpe.plainPrint} is not accessible for $visibility"))
+
+      override def toString: String = s"$namedTuple.construction.visibleAt($visibility)"
+    }
 
     private type Result[A] = Option[NamedTuple[A]]
     private lazy val unapplyCache = new Type.Cache[Result]
@@ -435,6 +465,7 @@ trait Classes { this: MacroCommons =>
       * @return
       *   `F` of `Some(new A(...))`, or `F` of `None` if the constructor is inaccessible under `visibility`
       */
+    @deprecated("use construction.visibleAt(visibility).construct[F](makeArgument)", "0.5.0")
     def construct[F[_]: DirectStyle: Applicative](
         makeArgument: CaseClass.ConstructField[F],
         visibility: Accessible = Everywhere
@@ -457,6 +488,10 @@ trait Classes { this: MacroCommons =>
       * @return
       *   `F` of `Some(new A(...))`, or `F` of `None` if the public constructor is inaccessible
       */
+    @deprecated(
+      "use construction.visibleAt(Accessible.Everywhere).construct[F](CaseClass.ConstructField(makeArgument))",
+      "0.5.0"
+    )
     def construct[F[_]: DirectStyle: Applicative](makeArgument: Parameter => F[Expr_??]): F[Option[Expr[A]]] =
       construct(CaseClass.ConstructField.apply[F](makeArgument))
 
@@ -477,6 +512,7 @@ trait Classes { this: MacroCommons =>
       * @return
       *   `F` of `Some(new A(...))`, or `F` of `None` if the constructor is inaccessible under `visibility`
       */
+    @deprecated("use construction.visibleAt(visibility).parConstruct[F](makeArgument)", "0.5.0")
     def parConstruct[F[_]: DirectStyle: Parallel](
         makeArgument: CaseClass.ConstructField[F],
         visibility: Accessible = Everywhere
@@ -492,8 +528,29 @@ trait Classes { this: MacroCommons =>
       *
       * @since 0.1.0
       */
+    @deprecated(
+      "use construction.visibleAt(Accessible.Everywhere).parConstruct[F](CaseClass.ConstructField(makeArgument))",
+      "0.5.0"
+    )
     def parConstruct[F[_]: DirectStyle: Parallel](makeArgument: Parameter => F[Expr_??]): F[Option[Expr[A]]] =
       parConstruct(CaseClass.ConstructField.apply[F](makeArgument))
+
+    /** Starts building `new A(...)`: choose the accessibility the constructor needs with
+      * [[CaseClass.Construction.visibleAt]], then build it with [[CaseClass.Construction.construct]] (arguments
+      * resolved one after another) or [[CaseClass.Construction.parConstruct]] (in parallel, combining their errors).
+      *
+      * {{{
+      * caseClass.construction.construct[MIO](CaseClass.ConstructField[MIO](param => deriveField(param)))
+      * caseClass.construction.visibleAt(Accessible.Everywhere).parConstruct[MIO](makeArgument)
+      * }}}
+      *
+      * The result says why nothing was built (e.g. an inaccessible constructor) instead of an empty `Option`. Later
+      * options (e.g. a non-primary constructor, default values for the parameters without an argument) become new
+      * steps.
+      *
+      * @since 0.5.0
+      */
+    final def construction: CaseClass.Construction[A] = new CaseClass.Construction[A](this, Accessible.AtCallSite)
 
     private def buildFieldResults[F[_]: DirectStyle](
         makeArgument: CaseClass.ConstructField[F]
@@ -616,6 +673,42 @@ trait Classes { this: MacroCommons =>
           else
             ClassViewResult.Incompatible(s"${Type.prettyPrint[A]} is a case type but has no primary constructor")
       }
+
+    /** Building `new A(...)` from a case class view, started by [[CaseClass.construction]]. Immutable: every step
+      * returns a new value, and nothing is built until a terminal is called.
+      *
+      * @since 0.5.0
+      */
+    final class Construction[A] private[hearth] (caseClass: CaseClass[A], val visibility: Accessible) {
+
+      /** The accessibility the primary constructor needs ([[Accessible.AtCallSite]] by default: the generated
+        * `new A(...)` has to compile where the macro expands).
+        */
+      def visibleAt(visibility: Accessible): Construction[A] = new Construction[A](caseClass, visibility)
+
+      /** Builds `new A(...)`, resolving the arguments of the primary constructor with `makeArgument` one after another
+        * (the first failure of `F` stops the resolution).
+        *
+        * @return
+        *   `F` of the expression, or of the reason it could not be built (e.g. the constructor is not accessible)
+        */
+      def construct[F[_]: DirectStyle: Applicative](makeArgument: ConstructField[F]): F[Either[String, Expr[A]]] =
+        caseClass.construct[F](makeArgument, visibility).map(_.toRight(inaccessible))
+
+      /** Builds `new A(...)`, resolving the arguments of the primary constructor with `makeArgument` in parallel, so
+        * that the failures of all arguments are combined.
+        *
+        * @return
+        *   `F` of the expression, or of the reason it could not be built (e.g. the constructor is not accessible)
+        */
+      def parConstruct[F[_]: DirectStyle: Parallel](makeArgument: ConstructField[F]): F[Either[String, Expr[A]]] =
+        caseClass.parConstruct[F](makeArgument, visibility).map(_.toRight(inaccessible))
+
+      private def inaccessible: String =
+        s"The primary constructor of ${caseClass.tpe.plainPrint} is not accessible for $visibility"
+
+      override def toString: String = s"$caseClass.construction.visibleAt($visibility)"
+    }
 
     /** Callback producing the `Expr` for one constructor field, in `F`; the dependently-typed SAM consumed by
       * `CaseClass.construct`/`CaseClass.parConstruct`.
@@ -1456,6 +1549,7 @@ trait Classes { this: MacroCommons =>
       * @return
       *   `Some(new A())`, or `None` if the default constructor is not accessible under `visibility`
       */
+    @deprecated("use construction.visibleAt(visibility).constructWithoutSetters", "0.5.0")
     def constructWithoutSetters(visibility: Accessible = Everywhere): Option[Expr[A]] =
       if (!defaultConstructor.isAvailable(visibility)) Option.empty[Expr[A]]
       else {
@@ -1482,6 +1576,7 @@ trait Classes { this: MacroCommons =>
       * @return
       *   `F` of `Some(bean)`, or `F` of `None` if the default constructor is inaccessible under `visibility`
       */
+    @deprecated("use construction.visibleAt(visibility).construct[F](setField)", "0.5.0")
     def constructWithSetters[F[_]: DirectStyle: Applicative](
         setField: JavaBean.SetField[F],
         visibility: Accessible = Everywhere
@@ -1502,11 +1597,16 @@ trait Classes { this: MacroCommons =>
       *
       * @since 0.1.0
       */
+    @deprecated(
+      "use construction.visibleAt(Accessible.Everywhere).construct[F](JavaBean.SetField(setField))",
+      "0.5.0"
+    )
     def constructWithSetters[F[_]: DirectStyle: Applicative](
         setField: (String, Parameter) => F[Expr_??]
     ): F[Option[Expr[A]]] =
       constructWithSetters(JavaBean.SetField.apply[F](setField))
 
+    @deprecated("use construction.visibleAt(visibility).parConstruct[F](setField)", "0.5.0")
     def parConstructWithSetters[F[_]: DirectStyle: Parallel](
         setField: JavaBean.SetField[F],
         visibility: Accessible = Everywhere
@@ -1521,10 +1621,26 @@ trait Classes { this: MacroCommons =>
           }
           .map(_.close)
       }
+    @deprecated(
+      "use construction.visibleAt(Accessible.Everywhere).parConstruct[F](JavaBean.SetField(setField))",
+      "0.5.0"
+    )
     def parConstructWithSetters[F[_]: DirectStyle: Parallel](
         setField: (String, Parameter) => F[Expr_??]
     ): F[Option[Expr[A]]] =
       parConstructWithSetters(JavaBean.SetField.apply[F](setField))
+
+    /** Starts building the bean: choose the accessibility the default constructor needs with
+      * [[JavaBean.Construction.visibleAt]], then build it with the setters called with values from a callback
+      * ([[JavaBean.Construction.construct]], [[JavaBean.Construction.parConstruct]]) or without calling them
+      * ([[JavaBean.Construction.constructWithoutSetters]]).
+      *
+      * The result says why nothing was built instead of an empty `Option`. Later options (e.g. other setter
+      * conventions, such as fluent `withX` methods) become new steps.
+      *
+      * @since 0.5.0
+      */
+    final def construction: JavaBean.Construction[A] = new JavaBean.Construction[A](this, Accessible.AtCallSite)
 
     private def applySetters[F[_]: DirectStyle](constructorResult: Expr[A], setField: JavaBean.SetField[F])(
         setter: Method
@@ -1594,6 +1710,36 @@ trait Classes { this: MacroCommons =>
           else
             ClassViewResult.Incompatible(s"${Type.prettyPrint[A]} is not a plain old Java object")
       }
+
+    /** Building a bean from a Java Bean view, started by [[JavaBean.construction]]. Immutable: every step returns a new
+      * value, and nothing is built until a terminal is called.
+      *
+      * @since 0.5.0
+      */
+    final class Construction[A] private[hearth] (bean: JavaBean[A], val visibility: Accessible) {
+
+      /** The accessibility the default constructor needs ([[Accessible.AtCallSite]] by default). */
+      def visibleAt(visibility: Accessible): Construction[A] = new Construction[A](bean, visibility)
+
+      /** Builds `new A()` without calling any setter. */
+      def constructWithoutSetters: Either[String, Expr[A]] =
+        bean.constructWithoutSetters(visibility).toRight(inaccessible)
+
+      /** Builds `new A()` and calls every setter with the value from `setField`, resolved one after another. */
+      def construct[F[_]: DirectStyle: Applicative](setField: SetField[F]): F[Either[String, Expr[A]]] =
+        bean.constructWithSetters[F](setField, visibility).map(_.toRight(inaccessible))
+
+      /** Builds `new A()` and calls every setter with the value from `setField`, resolved in parallel, so that the
+        * failures of all setters are combined.
+        */
+      def parConstruct[F[_]: DirectStyle: Parallel](setField: SetField[F]): F[Either[String, Expr[A]]] =
+        bean.parConstructWithSetters[F](setField, visibility).map(_.toRight(inaccessible))
+
+      private def inaccessible: String =
+        s"The default constructor of ${bean.tpe.plainPrint} is not accessible for $visibility"
+
+      override def toString: String = s"$bean.construction.visibleAt($visibility)"
+    }
 
     @FunctionalInterface
     trait SetField[F[_]] {
