@@ -260,6 +260,10 @@ trait UntypedMethods { this: MacroCommons =>
       * @since 0.1.0
       */
     def primaryConstructor(instanceTpe: UntypedType): Option[UntypedMethod]
+    @deprecated(
+      "use Method.select[T] (import tpe.as_??.Underlying as T) and its toUntypedList, with constructors",
+      "0.5.0"
+    )
     def constructors(instanceTpe: UntypedType): List[UntypedMethod]
 
     /** All of `instanceTpe`'s methods in a STABLE, deterministic, cross-platform-consistent order: constructor
@@ -273,6 +277,7 @@ trait UntypedMethods { this: MacroCommons =>
       *
       * @since 0.1.0
       */
+    @deprecated("use Method.select[T] (import tpe.as_??.Underlying as T) and its toUntypedList, with sorted", "0.5.0")
     def methods(instanceTpe: UntypedType): List[UntypedMethod]
 
     /** All of `instanceTpe`'s methods in raw discovery order, WITHOUT the [[sortMethods]] pass.
@@ -284,6 +289,7 @@ trait UntypedMethods { this: MacroCommons =>
       *
       * @since 0.4.1
       */
+    @deprecated("use Method.select[T] (import tpe.as_??.Underlying as T) and its toUntypedList", "0.5.0")
     def unsortedMethods(instanceTpe: UntypedType): List[UntypedMethod]
 
     /** The implicit (and `given`) members of `instanceTpe` - the same methods as
@@ -302,6 +308,10 @@ trait UntypedMethods { this: MacroCommons =>
       *
       * @since 0.4.8
       */
+    @deprecated(
+      "use Method.select[T] (import tpe.as_??.Underlying as T) and its toUntypedList, with implicitOnly",
+      "0.5.0"
+    )
     def implicitMethods(instanceTpe: UntypedType): List[UntypedMethod]
 
     /** The members of `instanceTpe` named `name` (all overloads) - the same methods as
@@ -312,6 +322,10 @@ trait UntypedMethods { this: MacroCommons =>
       *
       * @since 0.4.8
       */
+    @deprecated(
+      "use Method.select[T] (import tpe.as_??.Underlying as T) and its toUntypedList, with named(name)",
+      "0.5.0"
+    )
     def unsortedMethodsNamed(instanceTpe: UntypedType, name: String): List[UntypedMethod]
 
     /** The case fields of `instanceTpe` - the same methods as `unsortedMethods(instanceTpe).filter(_.isCaseField)` -

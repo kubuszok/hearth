@@ -633,6 +633,7 @@ trait UntypedTypes { this: MacroCommons =>
       *
       * @since 0.1.0
       */
+    @deprecated("use Type.subtypesOf[T] (import tpe.as_??.Underlying as T) and its toUntypedList", "0.5.0")
     def directChildren(instanceTpe: UntypedType): Option[ListMap[String, UntypedType]]
 
     /** Like [[directChildren]], but returns an ordered `List` instead of a `ListMap` keyed by simple name.
@@ -645,6 +646,7 @@ trait UntypedTypes { this: MacroCommons =>
       *
       * @since 0.4.1
       */
+    @deprecated("use Type.subtypesOf[T] (import tpe.as_??.Underlying as T) and its toUntypedList", "0.5.0")
     def directChildrenList(instanceTpe: UntypedType): Option[List[(String, UntypedType)]] =
       directChildren(instanceTpe).map(_.toList)
 
@@ -663,6 +665,7 @@ trait UntypedTypes { this: MacroCommons =>
       * @param instanceTpe
       *   the sealed / `enum` type to decompose
       */
+    @deprecated("use Type.subtypesOf[T] (import tpe.as_??.Underlying as T) and its toUntypedList", "0.5.0")
     final def exhaustiveChildren(instanceTpe: UntypedType): Option[NonEmptyMap[String, UntypedType]] = {
       val isEnum = instanceTpe.isEnumeration
       directChildren(instanceTpe)
@@ -908,28 +911,45 @@ trait UntypedTypes { this: MacroCommons =>
     def =:=(other: UntypedType): Boolean = UntypedType.isSameAs(untyped, other)
 
     def primaryConstructor: Option[UntypedMethod] = UntypedMethod.primaryConstructor(untyped)
+    @deprecated(
+      "use Method.select[T] (import tpe.as_??.Underlying as T) and its toUntypedList, with constructors",
+      "0.5.0"
+    )
     def constructors: List[UntypedMethod] = UntypedMethod.constructors(untyped)
 
     /** Methods in stable, deterministic order - see [[UntypedMethod.methods]]. Costlier than [[unsortedMethods]]. */
+    @deprecated("use Method.select[T] (import tpe.as_??.Underlying as T) and its toUntypedList, with sorted", "0.5.0")
     def methods: List[UntypedMethod] = UntypedMethod.methods(untyped)
 
     /** Methods in raw discovery order (cheaper - no position sort) - see [[UntypedMethod.unsortedMethods]]. Recommended
       * when only searching/filtering by name.
       */
+    @deprecated("use Method.select[T] (import tpe.as_??.Underlying as T) and its toUntypedList", "0.5.0")
     def unsortedMethods: List[UntypedMethod] = UntypedMethod.unsortedMethods(untyped)
 
     /** Only the implicit members, without describing the others - see [[UntypedMethod.implicitMethods]]. */
+    @deprecated(
+      "use Method.select[T] (import tpe.as_??.Underlying as T) and its toUntypedList, with implicitOnly",
+      "0.5.0"
+    )
     def implicitMethods: List[UntypedMethod] = UntypedMethod.implicitMethods(untyped)
 
     /** Only the members named `name`, without describing the others - see [[UntypedMethod.unsortedMethodsNamed]]. */
+    @deprecated(
+      "use Method.select[T] (import tpe.as_??.Underlying as T) and its toUntypedList, with named(name)",
+      "0.5.0"
+    )
     def unsortedMethodsNamed(name: String): List[UntypedMethod] = UntypedMethod.unsortedMethodsNamed(untyped, name)
 
     def companionObject: Option[(UntypedType, UntypedExpr)] = UntypedType.companionObject(untyped)
     def pseudoCompanionObject: Option[(UntypedType, UntypedExpr)] = UntypedType.pseudoCompanionObject(untyped)
     def prefixObject: Option[(UntypedType, UntypedExpr)] = UntypedType.prefixObject(untyped)
 
+    @deprecated("use Type.subtypesOf[T] (import tpe.as_??.Underlying as T) and its toUntypedList", "0.5.0")
     def directChildren: Option[ListMap[String, UntypedType]] = UntypedType.directChildren(untyped)
+    @deprecated("use Type.subtypesOf[T] (import tpe.as_??.Underlying as T) and its toUntypedList", "0.5.0")
     def directChildrenList: Option[List[(String, UntypedType)]] = UntypedType.directChildrenList(untyped)
+    @deprecated("use Type.subtypesOf[T] (import tpe.as_??.Underlying as T) and its toUntypedList", "0.5.0")
     def exhaustiveChildren: Option[NonEmptyMap[String, UntypedType]] = UntypedType.exhaustiveChildren(untyped)
 
     def defaultValue(param: UntypedParameter): Option[UntypedMethod] = UntypedMethod.defaultValue(untyped)(param)

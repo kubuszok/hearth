@@ -42,17 +42,21 @@ trait Classes { this: MacroCommons =>
     */
   class Class[A]()(implicit val tpe: Type[A]) {
 
+    @deprecated("use Method.select[A].constructors.toList", "0.5.0")
     final lazy val constructors: List[Method] = tpe.constructors
+    @deprecated("use Method.select[A].sorted.toList", "0.5.0")
     final lazy val methods: List[Method] = tpe.methods
 
     /** Like [[methods]] but WITHOUT the position-resolving sort - cheaper; use when order does not matter. See
       * [[Type.unsortedMethods]].
       */
+    @deprecated("use Method.select[A].toList", "0.5.0")
     final lazy val unsortedMethods: List[Method] = tpe.unsortedMethods
 
     /** All overloads named `name`, in the same deterministic order as [[methods]] but computed by sorting only the
       * matching subset rather than the whole member list.
       */
+    @deprecated("use Method.select[A].named(name).sorted.toList", "0.5.0")
     final def method(name: String): List[Method] = sortedMethodsMatching(_.name == name)
 
     /** Filters [[unsortedMethods]] and sorts only the (small) matching subset - an identical result to

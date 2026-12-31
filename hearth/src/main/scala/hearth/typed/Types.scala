@@ -242,6 +242,7 @@ trait Types extends TypeConstructors with TypesCrossQuotes with TypesCompat { th
       *
       * @since 0.1.0
       */
+    @deprecated("use Type.subtypesOf[A].toListMap (keyedByFullName to stop collapsing same-named subtypes)", "0.5.0")
     final def directChildren[A: Type]: Option[ListMap[String, ??<:[A]]] =
       UntypedType.fromTyped[A].directChildren.map(m => ListMap.from(m.view.mapValues(_.asTyped[A].as_??<:[A])))
 
@@ -253,6 +254,7 @@ trait Types extends TypeConstructors with TypesCrossQuotes with TypesCompat { th
       *
       * @since 0.4.1
       */
+    @deprecated("use Type.subtypesOf[A].toList", "0.5.0")
     final def directChildrenList[A: Type]: Option[List[(String, ??<:[A])]] =
       UntypedType
         .fromTyped[A]
@@ -269,6 +271,7 @@ trait Types extends TypeConstructors with TypesCrossQuotes with TypesCompat { th
       *
       * @since 0.4.5
       */
+    @deprecated("use Type.subtypesOf[A].inOrder(order).toList", "0.5.0")
     final def directChildrenInOrder[A: Type](order: ChildrenOrder): Option[List[(String, ??<:[A])]] =
       directChildrenList[A].map { children =>
         order match {
@@ -293,8 +296,92 @@ trait Types extends TypeConstructors with TypesCrossQuotes with TypesCompat { th
       *
       * @since 0.1.0
       */
+    @deprecated("use Type.subtypesOf[A].exhaustively.toListMap", "0.5.0")
     final def exhaustiveChildren[A: Type]: Option[NonEmptyMap[String, ??<:[A]]] =
       UntypedType.fromTyped[A].exhaustiveChildren.map(m => m.map { case (k, v) => (k, v.asTyped[A].as_??<:[A]) })
+
+    /** Starts listing the subtypes of a sealed hierarchy, enum, `Enumeration` or union type `A`: choose with steps
+      * which ones ([[Subtypes.exhaustively]]), in which order ([[Subtypes.inOrder]]) and how they are named
+      * ([[Subtypes.keyedByFullName]]), then list them with a terminal ([[Subtypes.toList]], [[Subtypes.toListMap]],
+      * [[Subtypes.toUntypedList]]). A terminal returns `None` when `A` cannot be decomposed.
+      *
+      * {{{
+      * Type.subtypesOf[A].toList                                       // Option[List[(String, ??<:[A])]]
+      * Type.subtypesOf[A].inOrder(ChildrenOrder.ByName).toList         // the same order in every build
+      * Type.subtypesOf[A].keyedByFullName.toListMap                    // same-named subtypes kept apart
+      * Type.subtypesOf[A].exhaustively.toList                          // leaves, through nested sealed types
+      * }}}
+      *
+      * For a type known only as an `UntypedType`: `import tpe.as_??.Underlying as T; Type.subtypesOf[T].toUntypedList`.
+      *
+      * `Enum.Cases` decides how the subtypes are matched (grouping, remainders); this is the listing it is built on.
+      * Later options of the listing (e.g. whether the implementations of `*:` count as subtypes, which `Enumeration`
+      * values count) become new steps, with defaults keeping the earlier result.
+      *
+      * @since 0.5.0
+      *
+      * @tparam A
+      *   the type whose subtypes are listed
+      */
+    final def subtypesOf[A: Type]: Subtypes[A] =
+      new Subtypes[A](Type[A], ChildrenOrder.DeclarationWhenAvailable, exhaustive = false, byFullName = false)
+
+    /** A listing of the subtypes of `A`, started by [[subtypesOf]]. Immutable: every step returns a new value, and
+      * nothing is listed until a terminal is called.
+      *
+      * @since 0.5.0
+      */
+    final class Subtypes[A] private[hearth] (
+        tpe: Type[A],
+        val order: ChildrenOrder,
+        val exhaustive: Boolean,
+        val byFullName: Boolean
+    ) {
+
+      /** Lists the subtypes in `order` ([[ChildrenOrder.DeclarationWhenAvailable]] by default). */
+      def inOrder(order: ChildrenOrder): Subtypes[A] = new Subtypes[A](tpe, order, exhaustive, byFullName)
+
+      /** Lists the leaves instead of the direct subtypes: a nested sealed type is replaced by its own subtypes,
+        * recursively, down to the `case class`es, `case object`s, `enum` cases and enumeration values - the cases a
+        * match on `A` has to handle.
+        */
+      def exhaustively: Subtypes[A] = new Subtypes[A](tpe, order, exhaustive = true, byFullName)
+
+      /** Names each subtype by its full name (without type parameters) instead of its simple name, so that same-named
+        * subtypes from different scopes (`Color.Green` and a top-level `Green`) get different keys.
+        */
+      def keyedByFullName: Subtypes[A] = new Subtypes[A](tpe, order, exhaustive, byFullName = true)
+
+      /** Lists the subtypes with their names; same-named subtypes are all listed. */
+      def toList: Option[List[(String, ??<:[A])]] =
+        toUntypedList.map(_.map { case (name, subtype) => name -> subtype.asTyped[A].as_??<:[A] })
+
+      /** Lists the subtypes by their names. Same-named subtypes collapse into one entry unless [[keyedByFullName]] was
+        * used.
+        */
+      def toListMap: Option[ListMap[String, ??<:[A]]] = toList.map(ListMap.from)
+
+      /** Lists the subtypes with their names as [[UntypedType]]s. */
+      def toUntypedList: Option[List[(String, UntypedType)]] = if (byFullName) ???
+      else {
+        val untyped = UntypedType.fromTyped[A](using tpe)
+        val listed =
+          if (exhaustive) untyped.exhaustiveChildren.map(_.toList)
+          else untyped.directChildrenList
+        listed.map { children =>
+          order match {
+            case ChildrenOrder.DeclarationWhenAvailable => children
+            case ChildrenOrder.ByName                   =>
+              children.sortBy { case (name, subtype) => (name, subtype.plainPrint) }(
+                Ordering.Tuple2(hearth.fp.NaturalLanguageOrdering.caseSensitive, Ordering.String)
+              )
+          }
+        }
+      }
+
+      override def toString: String =
+        s"Type.subtypesOf[${tpe.plainPrint}](order = $order, exhaustive = $exhaustive, byFullName = $byFullName)"
+    }
 
     final def annotations[A: Type]: List[Expr_??] = {
       val untyped = UntypedType.fromTyped[A]
@@ -1381,22 +1468,26 @@ trait Types extends TypeConstructors with TypesCrossQuotes with TypesCompat { th
     def primaryConstructor: Option[Method { type Instance = A }] =
       Method.primaryConstructorOf(using tpe).map(_.asInstanceOf[Method { type Instance = A }])
     def defaultConstructor: Option[Method { type Instance = A }] = constructors.find(_.isNullary)
+    @deprecated("use Method.select[A].constructors.toList", "0.5.0")
     def constructors: List[Method { type Instance = A }] =
       Method.constructorsOf(using tpe).map(_.asInstanceOf[Method { type Instance = A }])
 
     /** All methods of `A` in a stable, deterministic order - see [[Method.methodsOf]]. Costlier than
       * [[unsortedMethods]]; prefer that unless you rely on ordering.
       */
+    @deprecated("use Method.select[A].sorted.toList", "0.5.0")
     def methods: List[Method { type Instance = A }] =
       Method.methodsOf(using tpe).map(_.asInstanceOf[Method { type Instance = A }])
 
     /** All methods of `A` in raw discovery order, without the expensive position-resolving sort - see
       * [[Method.unsortedMethodsOf]]. Recommended when the result is only searched/filtered by name.
       */
+    @deprecated("use Method.select[A].toList", "0.5.0")
     def unsortedMethods: List[Method { type Instance = A }] =
       Method.unsortedMethodsOf(using tpe).map(_.asInstanceOf[Method { type Instance = A }])
 
     /** Only the methods named `name`, converting just the matches - see [[Method.unsortedMethodsNamed]]. */
+    @deprecated("use Method.select[A].named(name).toList", "0.5.0")
     def unsortedMethodsNamed(name: String): List[Method { type Instance = A }] =
       Method.unsortedMethodsNamed(name)(using tpe).map(_.asInstanceOf[Method { type Instance = A }])
 
@@ -1404,10 +1495,14 @@ trait Types extends TypeConstructors with TypesCrossQuotes with TypesCompat { th
     def pseudoCompanionObject: Option[Expr_??] = Type.pseudoCompanionObject(using tpe)
     def prefixObject: Option[Expr_??] = Type.prefixObject(using tpe)
 
+    @deprecated("use Type.subtypesOf[A].toListMap", "0.5.0")
     def directChildren: Option[ListMap[String, ??<:[A]]] = Type.directChildren(using tpe)
+    @deprecated("use Type.subtypesOf[A].toList", "0.5.0")
     def directChildrenList: Option[List[(String, ??<:[A])]] = Type.directChildrenList(using tpe)
+    @deprecated("use Type.subtypesOf[A].inOrder(order).toList", "0.5.0")
     def directChildrenInOrder(order: ChildrenOrder): Option[List[(String, ??<:[A])]] =
       Type.directChildrenInOrder(order)(using tpe)
+    @deprecated("use Type.subtypesOf[A].exhaustively.toListMap", "0.5.0")
     def exhaustiveChildren: Option[NonEmptyMap[String, ??<:[A]]] = Type.exhaustiveChildren(using tpe)
 
     def annotations: List[Expr_??] = Type.annotations(using tpe)
