@@ -427,12 +427,23 @@ final private[hearth] class CrossMacroMacros(val c: whitebox.Context) {
     generateBundle(annottees.toList)
   }
 
+  /** Scaladoc parses a documented definition as a `DocDef` wrapping it, which normal compilation does not, so without
+    * unwrapping it a documented method would get no forwarder only when the documentation is generated.
+    */
+  private def withoutDocComment(tree: Tree): Tree = {
+    val global = c.universe.asInstanceOf[scala.tools.nsc.Global]
+    tree.asInstanceOf[global.Tree] match {
+      case global.DocDef(_, definition) => definition.asInstanceOf[Tree]
+      case _                            => tree
+    }
+  }
+
   private def generateBundle(annottees: List[Tree]): Tree = annottees match {
     case (cd: ClassDef) :: rest if cd.mods.hasFlag(Flag.TRAIT) =>
       if (cd.tparams.nonEmpty) c.abort(cd.pos, s"$bundlePrefix: ${cd.name} cannot have type parameters")
       if (Set(bundleClass, whiteboxBundleClass)(cd.name.decodedName.toString))
         c.abort(cd.pos, reservedName(cd.name.decodedName.toString))
-      val declared = cd.impl.body.collect {
+      val declared = cd.impl.body.map(withoutDocComment).collect {
         case dd: DefDef if dd.name != termNames.CONSTRUCTOR && dd.name != TermName("$init$") => dd
       }
       val inherited = inheritedMethods(cd, declared.map(_.name).toSet)
@@ -488,6 +499,7 @@ final private[hearth] class CrossMacroMacros(val c: whitebox.Context) {
       val companion = rest match {
         case List(module @ ModuleDef(mods, name, Template(parents, self, body))) =>
           body
+            .map(withoutDocComment)
             .collectFirst {
               case member: MemberDef if Set(bundleClass, whiteboxBundleClass)(member.name.decodedName.toString) =>
                 member

@@ -902,6 +902,8 @@ lazy val hearthTests = projectMatrix
       val properties = new java.util.Properties
       properties.setProperty("scala3", isScala3.toString)
       properties.setProperty("main", if (isScala3) "dotty.tools.dotc.Main" else "scala.tools.nsc.Main")
+      // Scaladoc of Scala 3 reads TASTy files instead of compiling the sources, so only Scala 2 has one to run here.
+      if (!isScala3) properties.setProperty("scaladocMain", "scala.tools.nsc.ScalaDoc")
       properties.setProperty(
         "compilerClasspath",
         scalaInstance.value.allJars.map(_.getAbsolutePath).mkString(java.io.File.pathSeparator)

@@ -67,6 +67,9 @@ Facts of scalac that shape it (each was checked in a prototype before the implem
    Self-types are not read: their members are not members of the trait, so the selection cannot reach them anyway.
  - Forwarders take a tag for every type parameter and stubs take every parameter whether they use them or not, so
    these parameters are `@unused` (macro libraries compile with `-Wunused:params` too).
+ - Scaladoc runs the same annotations, but its parser wraps every documented definition in a `DocDef` (normal
+   compilation does not), so the trait's body is read through `withoutDocComment`; otherwise a documented method got
+   no forwarder only in `doc`.
  - `CrossMacroBundle.Selection.anyEvidence` is bounded by `Null`: inferred as `Nothing`, it made Scala 2 report the rest
    of the body as dead code.
 
@@ -118,6 +121,7 @@ plugin's pre-typer phases (`CrossQuotesPhase`, `GenerateCtorPhase`, `CrossMacroP
 | The `macro` feature with and without an import (Scala 2) | `hearth-tests/src/main/scala/hearth/examples/adaptersnoimport/`, `hearth-tests/src/main/scala-2/hearth/examples/adaptersimport/` |
 | `Expr.macroReceiver` (Scala 2) | `hearth-tests/src/test/scala-2/hearth/CrossMacroScala2Spec.scala` |
 | Every reported mistake, both versions (in a separate compiler, because `compileErrors` runs neither macro annotations nor the plugin) | `hearth-tests/src/test/scalajvm/hearth/CrossMacroCompileErrorsSpec.scala` |
+| Scaladoc of documented bundles and entry points (Scala 2; Scala 3 Scaladoc reads TASTy, so neither the annotations nor the plugin run in it) | `hearth-tests/src/test/scalajvm/hearth/CrossMacroCompileErrorsSpec.scala` (`NegCompiler.scaladoc`) |
 | Shared rules | `hearth-tests/src/test/scala-2/hearth/cq/CrossMacroRulesSpec.scala` |
 
 After changing the generators, clean `hearthCrossQuotes`, `hearth` and the test modules (see the table in `AGENTS.md`).

@@ -33,6 +33,13 @@ object NegCompiler {
   def compileWithoutCrossQuotesPlugin(sources: (String, String)*)(extraOptions: String*): String =
     run(sources, extraOptions, keepCrossQuotes = false)
 
+  /** Generates the Scaladoc of `sources` (file name -> content) with `extraOptions` and returns what Scaladoc printed.
+    *
+    * Only on Scala 2: Scaladoc of Scala 3 reads TASTy files, so it does not run macro annotations nor compiler plugins.
+    */
+  def scaladoc(sources: (String, String)*)(extraOptions: String*): String =
+    run(sources, extraOptions, keepCrossQuotes = true, main = properties.getProperty("scaladocMain"))
+
   /** A source file of a trait mixed into `MacroCommons`, with `body` inside it. */
   def inMacroCommons(body: String): String =
     s"""package negtest
@@ -44,7 +51,12 @@ object NegCompiler {
        |}
        |""".stripMargin
 
-  private def run(sources: Seq[(String, String)], extraOptions: Seq[String], keepCrossQuotes: Boolean): String = {
+  private def run(
+      sources: Seq[(String, String)],
+      extraOptions: Seq[String],
+      keepCrossQuotes: Boolean,
+      main: String = properties.getProperty("main")
+  ): String = {
     val dir = Files.createTempDirectory("hearth-neg-compiler")
     val out = Files.createDirectory(dir.resolve("out"))
     val files: Seq[Path] = sources.map { case (name, content) =>
@@ -58,7 +70,7 @@ object NegCompiler {
       .filter(option => keepCrossQuotes || !(option.contains("hearth-cross-quotes") || option.startsWith("-P:hearth")))
     val java = Path.of(System.getProperty("java.home"), "bin", "java").toString
     val command =
-      Seq(java, "-Xss8m", "-cp", properties.getProperty("compilerClasspath"), properties.getProperty("main")) ++
+      Seq(java, "-Xss8m", "-cp", properties.getProperty("compilerClasspath"), main) ++
         Seq("-classpath", properties.getProperty("classpath"), "-d", out.toString) ++ options ++ extraOptions ++
         files.map(_.toString)
     val process = new ProcessBuilder(command*).redirectErrorStream(true).start()

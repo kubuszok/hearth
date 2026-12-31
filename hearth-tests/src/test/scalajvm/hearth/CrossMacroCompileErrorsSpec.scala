@@ -1,6 +1,6 @@
 package hearth
 
-import hearth.NegCompiler.{compile, compileWithoutCrossQuotesPlugin, isScala3, macroAnnotations}
+import hearth.NegCompiler.{compile, compileWithoutCrossQuotesPlugin, isScala3, macroAnnotations, scaladoc}
 
 /** Mistakes in `@CrossMacroBundle` traits and `@CrossMacro` entry points (the compiler is run in a separate JVM,
   * because `compileErrors` does not run macro annotations nor the compiler plugin's phases).
@@ -322,6 +322,44 @@ final class CrossMacroCompileErrorsSpec extends MacroSuite {
               |}
               |""".stripMargin
         )().checkNot("error", "already defined")
+    }
+  }
+
+  group("Scaladoc of a module with @CrossMacroBundle and @CrossMacro") {
+
+    test("documented bundle methods and entry points are generated as in normal compilation") {
+      if (!isScala3)
+        scaladoc(
+          "Macros.scala" ->
+            """package negtest
+              |
+              |import hearth._
+              |
+              |/** Documented bundle. */
+              |@CrossMacroBundle
+              |trait Macros { this: MacroCommons =>
+              |
+              |  /** Documented bundle method. */
+              |  @scala.annotation.nowarn("msg=is never used")
+              |  def documented[A: Type](a: Expr[A]): Expr[String] = Expr("documented")
+              |
+              |  def undocumented[A: Type](a: Expr[A]): Expr[String] = Expr("undocumented")
+              |}
+              |
+              |/** Documented companion. */
+              |object Macros {
+              |  /** Documented member of the companion. */
+              |  val constant: Int = 1
+              |}
+              |""".stripMargin,
+          entries(
+            """
+            /** Documented entry point. */
+            @CrossMacro def documented[A](a: A): String = CrossMacroBundle[Macros](_.documented[A](a))
+            @CrossMacro def undocumented[A](a: A): String = CrossMacroBundle[Macros](_.undocumented[A](a))
+            """
+          )
+        )(macroAnnotations*).checkNot("error", "cannot be called by an entry point")
     }
   }
 
