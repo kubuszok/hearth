@@ -1875,11 +1875,30 @@ trait Classes { this: MacroCommons =>
     * @param declaredIn
     *   the parent type the method was declared in
     */
-  final case class ClassifiedMethod(
-      method: Method,
-      classification: MethodClassification,
-      declaredIn: ??
-  )
+  final class ClassifiedMethod private[hearth] (
+      val method: Method,
+      val classification: MethodClassification,
+      val declaredIn: ??
+  ) {
+
+    private def fields: (Method, MethodClassification, ??) = (method, classification, declaredIn)
+    override def equals(other: Any): Boolean = other match {
+      case that: Classes#ClassifiedMethod => fields == that.fields
+      case _                              => false
+    }
+    override def hashCode: Int = fields.##
+    override def toString: String = s"ClassifiedMethod($method, $classification, ${declaredIn.plainPrint})"
+  }
+  object ClassifiedMethod {
+
+    @deprecated("ClassifiedMethod is created by AnonymousInstance.parse; it will not be public in 1.0", "0.5.0")
+    def apply(method: Method, classification: MethodClassification, declaredIn: ??): ClassifiedMethod =
+      new ClassifiedMethod(method, classification, declaredIn)
+
+    /** Extracts the fields of 0.4. Fields added later are read through the accessors. */
+    def unapply(classified: ClassifiedMethod): Some[(Method, MethodClassification, ??)] =
+      Some((classified.method, classified.classification, classified.declaredIn))
+  }
 
   /** Context passed to an [[OverrideBody]] when synthesizing an override for an anonymous instance.
     *
@@ -1905,14 +1924,39 @@ trait Classes { this: MacroCommons =>
     *
     * @since 0.4.0
     */
-  final case class OverrideContext(
-      self: Expr_??,
-      method: UntypedMethod,
-      parameters: List[Expr_??],
-      returnType: ??,
-      typeParameters: List[??],
-      returnsThisType: Boolean
-  )
+  final class OverrideContext private[hearth] (
+      val self: Expr_??,
+      val method: UntypedMethod,
+      val parameters: List[Expr_??],
+      val returnType: ??,
+      val typeParameters: List[??],
+      val returnsThisType: Boolean
+  ) {
+
+    override def toString: String =
+      s"OverrideContext(self = ${self.plainPrint}, method = ${method.name}, parameters = ${parameters.map(_.plainPrint)}, returnType = ${returnType.plainPrint}, typeParameters = ${typeParameters.map(_.plainPrint)}, returnsThisType = $returnsThisType)"
+  }
+  object OverrideContext {
+
+    @deprecated(
+      "OverrideContext is created by AnonymousInstance for an OverrideBody; it will not be public in 1.0",
+      "0.5.0"
+    )
+    def apply(
+        self: Expr_??,
+        method: UntypedMethod,
+        parameters: List[Expr_??],
+        returnType: ??,
+        typeParameters: List[??],
+        returnsThisType: Boolean
+    ): OverrideContext = new OverrideContext(self, method, parameters, returnType, typeParameters, returnsThisType)
+
+    /** Extracts the fields of 0.4. Fields added later (e.g. the type members of the new instance) are read through the
+      * accessors.
+      */
+    def unapply(ctx: OverrideContext): Some[(Expr_??, UntypedMethod, List[Expr_??], ??, List[??], Boolean)] =
+      Some((ctx.self, ctx.method, ctx.parameters, ctx.returnType, ctx.typeParameters, ctx.returnsThisType))
+  }
 
   /** Callback that produces an override's body from its [[OverrideContext]]; the value side of the
     * `Map[UntypedMethod, OverrideBody]` passed to `AnonymousInstance.construct`.
@@ -2018,7 +2062,7 @@ trait Classes { this: MacroCommons =>
       UntypedType
         .abstractTypeMembers(UntypedType.fromTyped[A], parentTypes.map(_.asUntyped))
         .map { member =>
-          AnonymousInstance.TypeMember(
+          new AnonymousInstance.TypeMember(
             name = member.name,
             declaredIn = member.declaredIn.as_??,
             isFixed = member.isFixedByRefinement,
@@ -2068,6 +2112,10 @@ trait Classes { this: MacroCommons =>
       * @return
       *   `Right` of the constructed `Expr[A]`, or `Left` of all validation errors
       */
+    @deprecated(
+      "use construction.withConstructor(constructor, constructorArgs).overriding(overrides).construct",
+      "0.5.0"
+    )
     def construct(
         constructor: Option[Method],
         constructorArgs: Arguments,
@@ -2104,6 +2152,10 @@ trait Classes { this: MacroCommons =>
       * @return
       *   `Right` of the constructed `Expr[A]`, or `Left` of all validation errors
       */
+    @deprecated(
+      "use construction.withConstructor(constructor, constructorArgs).overriding(overrides).definingTypeMembers(typeMemberDefinitions).construct",
+      "0.5.0"
+    )
     def construct(
         constructor: Option[Method],
         constructorArgs: Arguments,
@@ -2220,7 +2272,7 @@ trait Classes { this: MacroCommons =>
                   typeParams: List[UntypedType],
                   returnsThisType: Boolean
               ) => {
-                val ctx = OverrideContext(
+                val ctx = new OverrideContext(
                   self = selfExpr.as_??,
                   method = untypedMethod,
                   parameters = typedParams(selfExpr, params, typeParams),
@@ -2257,6 +2309,25 @@ trait Classes { this: MacroCommons =>
       }
     }
 
+    /** Starts building the instance: choose the constructor of the class parent
+      * ([[AnonymousInstance.Construction.withConstructor]]), add the override bodies
+      * ([[AnonymousInstance.Construction.overriding]]) and the type member definitions
+      * ([[AnonymousInstance.Construction.definingTypeMembers]]), then build it with
+      * [[AnonymousInstance.Construction.construct]].
+      *
+      * {{{
+      * ai.construction.overriding(overrides).construct
+      * ai.construction.withConstructor(ctor, Map("name" -> name.as_??)).overriding(overrides).construct
+      * ai.construction.overriding(overrides).definingTypeMembers(Map("T" -> TypeMemberDefinition.SameAsIn(source))).construct
+      * }}}
+      *
+      * Later options (e.g. members that override nothing, protected members) become new steps.
+      *
+      * @since 0.5.0
+      */
+    final def construction: AnonymousInstance.Construction[A] =
+      new AnonymousInstance.Construction[A](this, None, Map.empty, Map.empty, Map.empty)
+
     override def toString: String = s"AnonymousInstance(${tpe.plainPrint})"
 
     override def equals(other: Any): Boolean = other match {
@@ -2266,6 +2337,50 @@ trait Classes { this: MacroCommons =>
   }
 
   object AnonymousInstance {
+
+    /** Building `new A(...) with Mixins { overrides }`, started by [[AnonymousInstance.construction]]. Immutable: every
+      * step returns a new value, and nothing is built until [[construct]] is called.
+      *
+      * @since 0.5.0
+      */
+    final class Construction[A] private[hearth] (
+        instance: AnonymousInstance[A],
+        val constructor: Option[Method],
+        val constructorArgs: Arguments,
+        val overrides: Map[UntypedMethod, OverrideBody],
+        val typeMemberDefinitions: Map[String, TypeMemberDefinition]
+    ) {
+
+      /** Calls `constructor` of the class parent with `arguments` (keyed by parameter name). Needed when there is a
+        * class parent; without this step the instance extends only traits.
+        */
+      def withConstructor(constructor: Method, arguments: Arguments): Construction[A] =
+        new Construction[A](instance, Some(constructor), arguments, overrides, typeMemberDefinitions)
+
+      /** Adds override bodies, keyed by the parent [[UntypedMethod]] they implement; a later body for the same method
+        * replaces an earlier one. Every [[AnonymousInstance.mustOverride]] member needs one.
+        */
+      def overriding(overrides: Map[UntypedMethod, OverrideBody]): Construction[A] =
+        new Construction[A](instance, constructor, constructorArgs, this.overrides ++ overrides, typeMemberDefinitions)
+
+      /** Adds definitions of the abstract type members that a refinement of `A` does not fix, keyed by their names (see
+        * [[AnonymousInstance.abstractTypeMembers]]).
+        */
+      def definingTypeMembers(definitions: Map[String, TypeMemberDefinition]): Construction[A] =
+        new Construction[A](instance, constructor, constructorArgs, overrides, typeMemberDefinitions ++ definitions)
+
+      /** Validates the steps and builds the instance.
+        *
+        * @return
+        *   the expression, or all the reasons it could not be built (missing overrides, overridden `final` members,
+        *   unresolved diamonds, missing type member definitions, a missing constructor, ...)
+        */
+      def construct: Either[NonEmptyVector[String], Expr[A]] =
+        instance.construct(constructor, constructorArgs, overrides, typeMemberDefinitions)
+
+      override def toString: String =
+        s"$instance.construction(constructor = ${constructor.map(_.name)}, overrides = ${overrides.keys.map(_.name).mkString("[", ", ", "]")}, typeMembers = ${typeMemberDefinitions.keys.mkString("[", ", ", "]")})"
+    }
 
     /** An abstract type member of the parents of an [[AnonymousInstance]] (see
       * [[AnonymousInstance.abstractTypeMembers]]).
@@ -2283,7 +2398,35 @@ trait Classes { this: MacroCommons =>
       *   whether the member takes type parameters (`type F[X]`), so that only [[TypeMemberDefinition.SameAsIn]] can
       *   define it
       */
-    final case class TypeMember(name: String, declaredIn: ??, isFixed: Boolean, isTypeConstructor: Boolean)
+    final class TypeMember private[hearth] (
+        val name: String,
+        val declaredIn: ??,
+        val isFixed: Boolean,
+        val isTypeConstructor: Boolean
+    ) {
+
+      private def fields: (String, ??, Boolean, Boolean) = (name, declaredIn, isFixed, isTypeConstructor)
+      override def equals(other: Any): Boolean = other match {
+        case that: TypeMember => fields == that.fields
+        case _                => false
+      }
+      override def hashCode: Int = fields.##
+      override def toString: String =
+        s"TypeMember($name, ${declaredIn.plainPrint}, isFixed = $isFixed, isTypeConstructor = $isTypeConstructor)"
+    }
+    object TypeMember {
+
+      @deprecated(
+        "TypeMember is listed by AnonymousInstance.abstractTypeMembers; it will not be public in 1.0",
+        "0.5.0"
+      )
+      def apply(name: String, declaredIn: ??, isFixed: Boolean, isTypeConstructor: Boolean): TypeMember =
+        new TypeMember(name, declaredIn, isFixed, isTypeConstructor)
+
+      /** Extracts the fields of 0.4. Fields added later are read through the accessors. */
+      def unapply(member: TypeMember): Some[(String, ??, Boolean, Boolean)] =
+        Some((member.name, member.declaredIn, member.isFixed, member.isTypeConstructor))
+    }
 
     /** How `construct` defines an abstract type member that a refinement does not fix.
       *
@@ -2416,22 +2559,22 @@ trait Classes { this: MacroCommons =>
           val declaredIn = if (method.isDeclared) representative._2 else declaringBaseClass(method, representative._2)
 
           if (method.isFinal) {
-            List(ClassifiedMethod(method, MethodClassification.CannotOverride, declaredIn))
+            List(new ClassifiedMethod(method, MethodClassification.CannotOverride, declaredIn))
           } else if (method.isAbstract) {
             val concreteImpls = methodsWithParent.filterNot(_._1.isAbstract)
             if (concreteImpls.isEmpty) {
-              List(ClassifiedMethod(method, MethodClassification.MustOverride, declaredIn))
+              List(new ClassifiedMethod(method, MethodClassification.MustOverride, declaredIn))
             } else if (hasDistinctDeclaredImpls(concreteImpls)) {
-              List(ClassifiedMethod(method, MethodClassification.DiamondConflict, declaredIn))
+              List(new ClassifiedMethod(method, MethodClassification.DiamondConflict, declaredIn))
             } else {
-              List(ClassifiedMethod(concreteImpls.head._1, MethodClassification.MayOverride, concreteImpls.head._2))
+              List(new ClassifiedMethod(concreteImpls.head._1, MethodClassification.MayOverride, concreteImpls.head._2))
             }
           } else {
             val concreteImpls = methodsWithParent.filterNot(_._1.isAbstract)
             if (concreteImpls.sizeIs > 1 && hasDistinctDeclaredImpls(concreteImpls)) {
-              List(ClassifiedMethod(method, MethodClassification.DiamondConflict, declaredIn))
+              List(new ClassifiedMethod(method, MethodClassification.DiamondConflict, declaredIn))
             } else {
-              List(ClassifiedMethod(method, MethodClassification.MayOverride, declaredIn))
+              List(new ClassifiedMethod(method, MethodClassification.MayOverride, declaredIn))
             }
           }
         }

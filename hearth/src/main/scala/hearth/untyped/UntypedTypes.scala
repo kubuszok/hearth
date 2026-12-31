@@ -474,6 +474,10 @@ trait UntypedTypes { this: MacroCommons =>
       *
       * @since 0.4.0
       */
+    @deprecated(
+      "use AnonymousInstance.parse[A] / parseWithMixins and its construction builder; the untyped tree generator will not be public in 1.0",
+      "0.5.0"
+    )
     final case class UntypedOverride(
         method: UntypedMethod,
         body: (UntypedExpr, List[UntypedExpr], UntypedType, List[UntypedType], Boolean) => UntypedExpr
@@ -501,6 +505,10 @@ trait UntypedTypes { this: MacroCommons =>
       * @return
       *   the synthesized instance expression, or `Left` with error messages when the input is invalid
       */
+    @deprecated(
+      "use AnonymousInstance.parse[A] / parseWithMixins and its construction builder; the untyped tree generator will not be public in 1.0",
+      "0.5.0"
+    )
     def unsafeNewSubtype(
         targetType: UntypedType,
         parentTypes: List[UntypedType],
@@ -517,6 +525,10 @@ trait UntypedTypes { this: MacroCommons =>
       *
       * @since 0.4.6
       */
+    @deprecated(
+      "use AnonymousInstance.parse[A] / parseWithMixins and its construction builder; the untyped tree generator will not be public in 1.0",
+      "0.5.0"
+    )
     sealed trait UntypedTypeMemberDefinition extends Product with Serializable {
 
       /** The name of the abstract type member being defined. */
@@ -550,6 +562,10 @@ trait UntypedTypes { this: MacroCommons =>
       * @param typeMembers
       *   definitions of the abstract type members of the parents which the refinements do not fix
       */
+    @deprecated(
+      "use AnonymousInstance.parse[A] / parseWithMixins and its construction builder; the untyped tree generator will not be public in 1.0",
+      "0.5.0"
+    )
     def unsafeNewSubtype(
         targetType: UntypedType,
         parentTypes: List[UntypedType],
