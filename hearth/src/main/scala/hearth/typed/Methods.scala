@@ -1359,41 +1359,61 @@ trait Methods { this: MacroCommons =>
     *
     * Passed as the `visibility` parameter to construction and enumeration APIs (e.g. [[CaseClass.construct]],
     * [[CaseClass.copyMethod]], [[CaseClass.caseFieldValuesAt]]) to decide which members are usable. The three cases
-    * trade off safety against reach - see [[Everywhere]], [[AtCallSite]] and [[Anywhere]].
+    * trade off safety against reach - see [[Accessible.Everywhere]], [[Accessible.AtCallSite]] and
+    * [[Accessible.Anywhere]].
+    *
+    * New cases may be added (e.g. "accessible inside this class or its companion"), so a match on an `Accessible` needs
+    * a `case _`.
     *
     * @since 0.4.0
     */
   sealed trait Accessible extends Product with Serializable
+  object Accessible {
 
-  /** Requires the class/method to be public (reachable from everywhere).
-    *
-    * The strictest scope: only members with no visibility restriction match.
-    *
-    * @since 0.4.0
-    */
-  case object Everywhere extends Accessible
+    /** Requires the class/method to be public (reachable from everywhere).
+      *
+      * The strictest scope: only members with no visibility restriction match.
+      *
+      * @since 0.4.0
+      */
+    case object Everywhere extends Accessible
 
-  /** Requires the class/method to be reachable at the macro-expansion point.
-    *
-    * A member may be `private[pkg]`/`protected` yet still match if the macro expands within a scope that can reach it.
-    * This is the safe default for generated code, since the emitted access (e.g. `instance.field`) has to compile at
-    * that point.
-    *
-    * @since 0.4.0
-    */
-  case object AtCallSite extends Accessible
+    /** Requires the class/method to be reachable at the macro-expansion point.
+      *
+      * A member may be `private[pkg]`/`protected` yet still match if the macro expands within a scope that can reach
+      * it. This is the safe default for generated code, since the emitted access (e.g. `instance.field`) has to compile
+      * at that point.
+      *
+      * @since 0.4.0
+      */
+    case object AtCallSite extends Accessible
 
-  /** No accessibility requirement - every class/method matches, regardless of its visibility.
-    *
-    * Useful when we only want to enumerate members (e.g. all case fields) without filtering out the non-public ones.
-    *
-    * Do not put the expressions built for such members into the generated code, e.g. the values that
-    * [[CaseClass.caseFieldValuesAt]] returns for a `private val` field: they get around the member's visibility
-    * (through a synthetic public accessor on Scala 2, by selecting the private member on Scala 3), so the generated
-    * code would read what handwritten code at the same place could not. It compiles today, but nothing guarantees it
-    * will.
-    *
-    * @since 0.4.0
-    */
-  case object Anywhere extends Accessible
+    /** No accessibility requirement - every class/method matches, regardless of its visibility.
+      *
+      * Useful when we only want to enumerate members (e.g. all case fields) without filtering out the non-public ones.
+      *
+      * Do not put the expressions built for such members into the generated code, e.g. the values that
+      * [[CaseClass.caseFieldValuesAt]] returns for a `private val` field: they get around the member's visibility
+      * (through a synthetic public accessor on Scala 2, by selecting the private member on Scala 3), so the generated
+      * code would read what handwritten code at the same place could not. It compiles today, but nothing guarantees it
+      * will.
+      *
+      * @since 0.4.0
+      */
+    case object Anywhere extends Accessible
+
+    /** Not a scope: it exists so that a match on [[Accessible]] needs a `case _`, which keeps such a match compiling
+      * and working when a later version adds a case.
+      */
+    private[hearth] case object ReservedForFutureCases extends Accessible
+  }
+
+  @deprecated("use Accessible.Everywhere", "0.5.0")
+  final val Everywhere: Accessible.Everywhere.type = Accessible.Everywhere
+
+  @deprecated("use Accessible.AtCallSite", "0.5.0")
+  final val AtCallSite: Accessible.AtCallSite.type = Accessible.AtCallSite
+
+  @deprecated("use Accessible.Anywhere", "0.5.0")
+  final val Anywhere: Accessible.Anywhere.type = Accessible.Anywhere
 }
