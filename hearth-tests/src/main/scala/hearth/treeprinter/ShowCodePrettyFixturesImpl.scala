@@ -3,6 +3,7 @@ package treeprinter
 
 import scala.util.control.NonFatal
 
+@CrossMacroBundle
 trait ShowCodePrettyFixturesImpl { this: MacroCommons =>
 
   def testExprPrettyPrint[A: Type](expr: Expr[A]): Expr[String] =

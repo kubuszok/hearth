@@ -1,6 +1,7 @@
 package hearth
 package data
 
+@CrossMacroBundle
 trait DataFixturesImpl { this: MacroCommons =>
 
   def example: Expr[Data] = Expr(DataFixturesImpl.example)

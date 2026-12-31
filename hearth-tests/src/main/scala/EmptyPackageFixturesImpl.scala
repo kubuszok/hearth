@@ -1,7 +1,10 @@
+import hearth.CrossMacroBundle
+
 trait InEmptyPackage[A]
 object InEmptyPackage { trait Nested[A] }
 
 /** Defined in the empty package on purpose, its types can be referred to only from there. */
+@CrossMacroBundle
 trait EmptyPackageFixturesImpl { this: hearth.MacroCommons =>
 
   def testTypeOfInEmptyPackage[A: Type]: Expr[String] = Expr(

@@ -73,8 +73,12 @@ final class MioIntegrationsSpec extends MacroSuite {
             // These should fail because the extensions are intended for another test suite, but when we allow failures, we should get the empty collection of loaded extensions.
             "successfulDontAllowFailures" -> Data.map(
               "errors" -> Data.list(
-                Data("Instance of hearth.Example1MacroExtension cannot be applied to hearth.MioIntegrationsFixtures"),
-                Data("Instance of hearth.Example2MacroExtension cannot be applied to hearth.MioIntegrationsFixtures")
+                Data(
+                  "Instance of hearth.Example1MacroExtension cannot be applied to hearth.MioIntegrationsFixturesBundle$Bundle"
+                ),
+                Data(
+                  "Instance of hearth.Example2MacroExtension cannot be applied to hearth.MioIntegrationsFixturesBundle$Bundle"
+                )
               )
             ),
             "successfulAllowFailures" -> Data.map(
@@ -83,7 +87,9 @@ final class MioIntegrationsSpec extends MacroSuite {
             // Same as above.
             "runningFailedDontAllowFailures" -> Data.map(
               "errors" -> Data.list(
-                Data("Instance of hearth.Example3MacroExtension cannot be applied to hearth.MioIntegrationsFixtures")
+                Data(
+                  "Instance of hearth.Example3MacroExtension cannot be applied to hearth.MioIntegrationsFixturesBundle$Bundle"
+                )
               )
             ),
             "runningFailedAllowFailures" -> Data.map(
@@ -108,26 +114,26 @@ final class MioIntegrationsSpec extends MacroSuite {
           "logs" ->
             Data("""Logs:
                    |├ [Error] hearth.SuccessfulMacroExtension - Failed to load 2 extensions:
-                   |│           - hearth.Example1MacroExtension: Instance of hearth.Example1MacroExtension cannot be applied to hearth.MioIntegrationsFixtures
-                   |│           - hearth.Example2MacroExtension: Instance of hearth.Example2MacroExtension cannot be applied to hearth.MioIntegrationsFixtures
+                   |│           - hearth.Example1MacroExtension: Instance of hearth.Example1MacroExtension cannot be applied to hearth.MioIntegrationsFixturesBundle$Bundle
+                   |│           - hearth.Example2MacroExtension: Instance of hearth.Example2MacroExtension cannot be applied to hearth.MioIntegrationsFixturesBundle$Bundle
                    |│         Successfully loaded 0 extensions:
                    |│         
                    |│         but failures were not allowed
                    |├ [Info]  hearth.SuccessfulMacroExtension - Successfully loaded 0 extensions:
                    |│         
                    |│         Failed to load 2 extensions:
-                   |│           - hearth.Example1MacroExtension: Instance of hearth.Example1MacroExtension cannot be applied to hearth.MioIntegrationsFixtures
-                   |│           - hearth.Example2MacroExtension: Instance of hearth.Example2MacroExtension cannot be applied to hearth.MioIntegrationsFixtures
+                   |│           - hearth.Example1MacroExtension: Instance of hearth.Example1MacroExtension cannot be applied to hearth.MioIntegrationsFixturesBundle$Bundle
+                   |│           - hearth.Example2MacroExtension: Instance of hearth.Example2MacroExtension cannot be applied to hearth.MioIntegrationsFixturesBundle$Bundle
                    |│         but failures were allowed
                    |├ [Error] hearth.PartiallyFailedMacroExtension - Failed to load 1 extensions:
-                   |│           - hearth.Example3MacroExtension: Instance of hearth.Example3MacroExtension cannot be applied to hearth.MioIntegrationsFixtures
+                   |│           - hearth.Example3MacroExtension: Instance of hearth.Example3MacroExtension cannot be applied to hearth.MioIntegrationsFixturesBundle$Bundle
                    |│         Successfully loaded 0 extensions:
                    |│         
                    |│         but failures were not allowed
                    |├ [Info]  hearth.PartiallyFailedMacroExtension - Successfully loaded 0 extensions:
                    |│         
                    |│         Failed to load 1 extensions:
-                   |│           - hearth.Example3MacroExtension: Instance of hearth.Example3MacroExtension cannot be applied to hearth.MioIntegrationsFixtures
+                   |│           - hearth.Example3MacroExtension: Instance of hearth.Example3MacroExtension cannot be applied to hearth.MioIntegrationsFixturesBundle$Bundle
                    |│         but failures were allowed
                    |├ [Error] hearth.TotallyFailedMacroExtension - Failed to load extensions:
                    |│         hearth.TotallyFailedMacroExtension: Provider hearth.Example4MacroExtension could not be instantiated

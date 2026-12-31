@@ -1,6 +1,7 @@
 package hearth
 package treeprinter
 
+@CrossMacroBundle
 trait RuntimeAwareTypePrinterFixturesImpl { this: MacroCommons =>
 
   def testPlainPrint[A: Type]: Expr[String] = Expr(Type.plainPrint[A])

@@ -3,6 +3,7 @@ package hearth
 import hearth.data.Data
 import hearth.fp.effect.MIO
 
+@CrossMacroBundle
 trait EnclosuresFixturesImpl { this: MacroCommons =>
 
   /** Package enclosures are filtered out of the rendered chain because their names/segmentation differ between Scala 2

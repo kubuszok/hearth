@@ -4,6 +4,11 @@ import hearth.data.Data
 
 trait EnvironmentFixturesImpl { this: MacroCommons =>
 
+  /** Matches this cake with the extractors of its platform. */
+  protected def platformCommonsExtractors: Data
+
+  def testPlatformCommonsExtractors: Expr[Data] = Expr(platformCommonsExtractors)
+
   def testPosition: Expr[Data] = {
     val currentPosition = Environment.currentPosition
     Expr(

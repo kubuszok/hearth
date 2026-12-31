@@ -6,5 +6,6 @@ package nesting
 final case class NestingProbe[A](enclosingMacros: List[String])
 object NestingProbe {
 
-  inline given probe[A]: NestingProbe[A] = ${ EnvironmentFixtures.nestingProbeImpl[A] }
+  @CrossMacro
+  implicit def probe[A]: NestingProbe[A] = CrossMacroBundle[EnvironmentFixturesBundle](_.nestingProbe[A])
 }

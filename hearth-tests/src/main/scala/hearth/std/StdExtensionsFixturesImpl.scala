@@ -3,6 +3,7 @@ package std
 
 import hearth.data.Data
 
+@CrossMacroBundle
 trait StdExtensionsFixturesImpl { this: MacroCommons & StdExtensions =>
 
   private val IntType = Type.of[Int]
