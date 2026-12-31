@@ -1023,6 +1023,51 @@ Scala versions, e.g.:
 @CrossMacro: derived has to pass all of its parameters to deriveShow, in order and in the same parameter lists: expected (config), found no arguments
 ```
 
+### Version-specific bundles
+
+A `@CrossMacroBundle` trait can also be **single-version code**: self-typed with the platform's cake
+(`this: MacroCommonsScala2 =>` in `src/main/scala-2/`, `this: MacroCommonsScala3 =>` in `src/main/scala-3/`), so that
+its methods can use the platform's API and types (`c.Expr`, `c.WeakTypeTag`, `scala.quoted.Expr`,
+`scala.quoted.Type`, or Hearth's `Expr` and `Type`, which are the same types there). Such a trait and the entry points
+calling its methods **do not cross-compile**: keep them in that version's source directory. What cross-compiles is a
+shared trait self-typed with `MacroCommons`. The two combine:
+
+```scala
+// src/main/scala: shared logic, with what needs the platform's API left abstract
+trait ShowMacrosImpl { this: MacroCommons =>
+  protected def platformName[A: Type]: String
+  def deriveShow[A: Type]: Expr[Show[A]] = ... platformName[A] ...
+}
+object Shows {
+  @CrossMacro
+  def derived[A]: Show[A] = CrossMacroBundle[ShowMacros](_.deriveShow[A]) // ShowMacros exists on both versions
+}
+
+// src/main/scala-2: a Scala 2-only bundle with the same name as the Scala 3 one
+@CrossMacroBundle
+private[mylib] trait ShowMacros extends ShowMacrosImpl with ScalaTwoHelpers { this: MacroCommonsScala2 =>
+  override protected def platformName[A: Type]: String = c.universe.weakTypeOf[A].typeSymbol.fullName
+  def scala2Only[A: c.WeakTypeTag](value: c.Expr[A]): c.Expr[String] = ... // for Scala 2-only entry points
+}
+
+// src/main/scala-3: the Scala 3 one
+@CrossMacroBundle
+private[mylib] trait ShowMacros extends ShowMacrosImpl with ScalaThreeHelpers { this: MacroCommonsScala3 =>
+  override protected def platformName[A: Type]: String = quotes.reflect.TypeRepr.of[A].typeSymbol.fullName
+}
+```
+
+ - The generated bundle classes extend the annotated trait and the traits of its self-type other than the cake, so
+   your own helper traits with per-version implementations can be mixed in either way: extended by the
+   version-specific bundle trait (as `ScalaTwoHelpers` above), or listed in the self-type of a shared bundle trait
+   (`this: MacroCommons & PlatformHelpers =>`, with a `PlatformHelpers` of the same name in `scala-2/` and
+   `scala-3/`). In the second case the shared trait sees the helpers' members as the platform declares them, so
+   give them types that do not involve `Expr` or `Type` (Scala 3 sees `quoted.Expr` there, not the cake's `Expr`);
+   members typed with them belong in a shared trait the version-specific bundle extends (as `platformName` above).
+ - On Scala 2 the body of an entry point calling a version-specific bundle is checked on the cake itself (a misspelled
+   method or a wrong argument type is reported as usual), but IDEs that do not expand macro annotations type it
+   through `CrossMacroBundle.Selection`, where the platform's types do not fit, and may flag it.
+
 ### Limitations
 
  - **Scala 2 binds a macro to a bundle method by its name and by how it is written.** `@CrossMacroBundle` runs before
@@ -1041,11 +1086,6 @@ Scala versions, e.g.:
    bundles with constructor parameters other than the context, entry points that read the macro application itself
    (`c.macroApplication`). Keep hand-written adapters for them.
  - A bundle trait cannot be named `Bundle` or `WhiteboxBundle`, the names of the classes generated in its companion.
- - Keep `MacroCommons` (not `MacroCommonsScala2`) as the self-type of a bundle trait whose methods the entry points
-   call on Scala 2: there the body of an entry point sees the bundle's `Expr` and `Type` as `CrossMacroBundle.Selection`
-   does, which a self-type fixing them to `c.Expr`/`c.WeakTypeTag` defeats. A version-specific bundle trait can still
-   extend the shared one with that self-type and override its abstract members that need the platform's API, if
-   the entry points call only the shared trait's methods.
  - Scala 3.9.0 crashes in the backend ("Cyclic reference involving trait CrossQuotesModule") when code creating a
    Hearth bundle is compiled against bundle classes from an earlier compilation - also with hand-written code (fixed
    for 3.9.1). That happens to entry points in another module than the bundle trait, but also in incremental builds

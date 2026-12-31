@@ -51,7 +51,10 @@ final private[hearth] class CrossMacroMacros(val c: whitebox.Context) {
   private object Applied {
     def unapply(tree: Tree): Option[(String, Tree)] = tree match {
       case AppliedTypeTree(Ident(TypeName(name)), List(arg)) => Some((name, arg))
-      case _                                                 => None
+      // A bundle self-typed with the Scala 2 cake may write the context's types, which Hearth's are aliases of.
+      case AppliedTypeTree(Select(Ident(TermName("c")), TypeName("Expr")), List(arg))        => Some(("Expr", arg))
+      case AppliedTypeTree(Select(Ident(TermName("c")), TypeName("WeakTypeTag")), List(arg)) => Some(("Type", arg))
+      case _                                                                                 => None
     }
   }
 
@@ -552,6 +555,19 @@ final private[hearth] class CrossMacroMacros(val c: whitebox.Context) {
     case _                         => None
   }
 
+  /** Whether the bundle trait is self-typed with the Scala 2 cake (`this: MacroCommonsScala2 =>`), so that its methods
+    * take and return `c.Expr`s (Hearth's `Expr` is the same type there), not the `Expr`s that
+    * `CrossMacroBundle.Selection` shows as values. Such a bundle is Scala 2-only code.
+    */
+  private def isPlatformBundle(bundleTpt: Tree): Boolean = scala.util
+    .Try {
+      val platformCake = c.mirror.staticClass("hearth.MacroCommonsScala2")
+      val bundleSymbol = c.typecheck(bundleTpt.duplicate, c.TYPEmode, silent = true).tpe.typeSymbol
+      bundleSymbol.isClass && !bundleSymbol.asClass.baseClasses.contains(platformCake) &&
+      bundleSymbol.asClass.selfType.baseClasses.contains(platformCake)
+    }
+    .getOrElse(false)
+
   final private class Invalid(val pos: Position, val message: String) extends Exception(message)
   private def invalid(pos: Position, message: String): Nothing = throw new Invalid(pos, message)
 
@@ -656,11 +672,37 @@ final private[hearth] class CrossMacroMacros(val c: whitebox.Context) {
     )
     val checkName = TermName(checkMember(entryName)).encodedName.toTermName
     val checkCall = atPos(rhs.pos) {
-      val checker =
-        if (usesReceiver) q"_root_.hearth.internal.CrossMacroCheck.receiver"
-        else q"_root_.hearth.internal.CrossMacroCheck.apply"
       val builder = rhs match { case Apply(fun, _) => fun.duplicate; case other => other.duplicate }
-      q"$checker[${bundleTpt.duplicate}, ${tpt.duplicate}]($builder)(${selectFn.duplicate})"
+      if (isPlatformBundle(bundleTpt)) {
+        val checker =
+          if (usesReceiver) q"_root_.hearth.internal.CrossMacroCheck.platformReceiver"
+          else q"_root_.hearth.internal.CrossMacroCheck.platform"
+        val helpers = q"_root_.hearth.internal.CrossMacroCheck"
+        val repeated = vparamss.flatten.filter(p => isRepeated(p.tpt)).map(_.name).toSet
+        def wrap(arg: Tree): Tree = atPos(arg.pos) {
+          arg match {
+            case Ident(n: TermName) if repeated(n) => q"$helpers.varArgs(${Ident(lambdaParam)})(${arg.duplicate})"
+            case Typed(Ident(n: TermName), _) if repeated(n) =>
+              q"$helpers.varArgs(${Ident(lambdaParam)})(${Ident(n)})"
+            case _ => q"$helpers.expr(${Ident(lambdaParam)})(${arg.duplicate})"
+          }
+        }
+        val wrappedCall = argss.foldLeft(core.duplicate)((fun, args) => Apply(fun, args.map(wrap)))
+        val bundleView = tq"${bundleTpt.duplicate} with _root_.hearth.MacroCommonsScala2"
+        val select = Function(
+          List(ValDef(Modifiers(Flag.PARAM), lambdaParam, bundleView, EmptyTree)),
+          q"""{
+            import _root_.hearth.internal.CrossMacroCheck.Evidences._
+            $helpers.result(${Ident(lambdaParam)})($wrappedCall)
+          }"""
+        )
+        q"$checker[${bundleTpt.duplicate}, ${tpt.duplicate}]($builder)($select)"
+      } else {
+        val checker =
+          if (usesReceiver) q"_root_.hearth.internal.CrossMacroCheck.receiver"
+          else q"_root_.hearth.internal.CrossMacroCheck.apply"
+        q"$checker[${bundleTpt.duplicate}, ${tpt.duplicate}]($builder)(${selectFn.duplicate})"
+      }
     }
     // Typed before the macro def, so that its errors come first. A parameterless check member gets an empty parameter
     // list: `-Xlint:nullary-unit` would report it for an entry point returning `Unit`.
@@ -754,6 +796,49 @@ final private[hearth] class CrossMacroMacros(val c: whitebox.Context) {
 
   def checkReceiver[B, R](builder: Tree)(select: Tree)(implicit B: WeakTypeTag[B]): Tree =
     checkSelection(B.tpe.typeSymbol, select, receiver = true)
+
+  def checkPlatform[B, R](builder: Tree)(select: Tree)(implicit B: WeakTypeTag[B]): Tree =
+    checkSelection(B.tpe.typeSymbol, withoutPlatformWrappers(select), receiver = false)
+
+  def checkPlatformReceiver[B, R](builder: Tree)(select: Tree)(implicit B: WeakTypeTag[B]): Tree =
+    checkSelection(B.tpe.typeSymbol, withoutPlatformWrappers(select), receiver = true)
+
+  /** The selection of a platform bundle as written: without the `result`/`expr`/`varArgs` calls around it and around
+    * its arguments, and without the import of `anyEvidence`.
+    */
+  private def withoutPlatformWrappers(select: Tree): Tree = {
+    object Helper {
+      def unapply(tree: Tree): Option[(String, Tree)] = tree match {
+        case Apply(Apply(TypeApply(fun @ Select(_, name), _), List(_)), List(arg))
+            if fun.symbol != null && fun.symbol.owner.fullName == "hearth.internal.CrossMacroCheck" =>
+          Some((name.decodedName.toString, arg))
+        case _ => None
+      }
+    }
+    def unwrapArgs(tree: Tree): Tree = tree match {
+      case Apply(fun, args) =>
+        treeCopy.Apply(
+          tree,
+          unwrapArgs(fun),
+          args.map {
+            case Helper(_, arg) => arg
+            case arg            => arg
+          }
+        )
+      case other => other
+    }
+    def unwrapBody(tree: Tree): Tree = tree match {
+      case Block(_, expr)                                   => unwrapBody(expr)
+      case Typed(expr, _)                                   => unwrapBody(expr)
+      case Helper("result", inner)                          => unwrapArgs(inner)
+      case Apply(withoutEvidences @ Helper("result", _), _) => unwrapBody(withoutEvidences)
+      case other                                            => other
+    }
+    select match {
+      case fn @ Function(params, body) => treeCopy.Function(fn, params, unwrapBody(body))
+      case other                       => other
+    }
+  }
 
   private def checkSelection(bundleTrait: Symbol, select: Tree, receiver: Boolean): Tree = {
     def peel(tree: Tree, acc: List[List[Tree]]): (Tree, List[List[Tree]]) = tree match {

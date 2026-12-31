@@ -42,6 +42,17 @@ final class MacroWiringSpec extends MacroSuite {
     }
   }
 
+  group("generated platform-only entry points: a @CrossMacroBundle self-typed with MacroCommonsScala2/3") {
+
+    test("bundle methods written with the platform's types") {
+      MacroWiringPlatformOnlyGenerated.describe("value") <==> "\"value\" : java.lang.String"
+    }
+
+    test("bundle methods written with Hearth's types") {
+      MacroWiringPlatformOnlyGenerated.describeWithHearthTypes("value") <==> "\"value\" : java.lang.String"
+    }
+  }
+
   group("generated entry points: @CrossMacroBundle trait with @CrossMacro defs in one shared file") {
     import MacroWiringGenerated.*
 
@@ -68,6 +79,43 @@ final class MacroWiringSpec extends MacroSuite {
     test("implicit macro in a companion object, found in implicit scope") {
       implicitly[WiringShow[GeneratedSubject]].show(GeneratedSubject(1)) <==>
         "GeneratedSubject(1) shown as hearth.macrowiring.GeneratedSubject"
+    }
+  }
+
+  group("a shared trait with abstract members, overridden by a version-specific @CrossMacroBundle trait") {
+
+    test("generated entry point") {
+      MacroWiringPlatformParts.describeOnPlatform("value") <==> "\"value\" : java.lang.String"
+    }
+
+    test("hand-written entry point") {
+      MacroWiringPlatformPartsHandWritten.describeOnPlatform("value") <==> "\"value\" : java.lang.String"
+    }
+  }
+
+  group("custom helper traits with version-specific implementations") {
+
+    test("combined with the shared logic in a version-specific bundle trait (generated entry point)") {
+      MacroWiringPlatformParts.describeWithHelpers("value") <==> "\"value\" : java.lang.String"
+    }
+
+    test("combined with the shared logic in a version-specific bundle trait (hand-written entry point)") {
+      MacroWiringPlatformPartsHandWritten.describeWithHelpers("value") <==> "\"value\" : java.lang.String"
+    }
+
+    test("mixed into the generated bundle classes through the self-type of a shared bundle trait") {
+      Data(MacroWiringPlatformParts.contextAvailable) <==> Data(true)
+    }
+  }
+
+  group("a method of a version-specific bundle trait, next to the shared ones") {
+
+    test("generated entry point") {
+      MacroWiringPlatformParts.symbolFullName("value") <==> "java.lang.String"
+    }
+
+    test("hand-written entry point") {
+      MacroWiringPlatformPartsHandWritten.symbolFullName("value") <==> "java.lang.String"
     }
   }
 

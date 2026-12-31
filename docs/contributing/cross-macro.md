@@ -70,6 +70,13 @@ Facts of scalac that shape it (each was checked in a prototype before the implem
  - Scaladoc runs the same annotations, but its parser wraps every documented definition in a `DocDef` (normal
    compilation does not), so the trait's body is read through `withoutDocComment`; otherwise a documented method got
    no forwarder only in `doc`.
+ - A bundle trait self-typed with `MacroCommonsScala2` declares its methods with `c.Expr`/`c.WeakTypeTag` (also when
+   written as Hearth's `Expr`/`Type`, which are final aliases of them there), which `CrossMacroBundle.Selection` cannot
+   show as the entry point's values. `@CrossMacro` types the bundle (`isPlatformBundle`) and then checks the selection
+   on the cake itself: `CrossMacroCheck.platform[B, R](builder)((b: B with MacroCommonsScala2) => result(b)(b.m(expr(b)(a),
+   ...)))`, with `CrossMacroCheck.Evidences._` imported for the evidences (`result` requires its marker, so that the
+   import is never unused). The check macro strips those wrappers and checks the selection as written. `@CrossMacroBundle`
+   also recognizes `c.Expr[...]` and `c.WeakTypeTag[...]` written in the trait.
  - `CrossMacroBundle.Selection.anyEvidence` is bounded by `Null`: inferred as `Nothing`, it made Scala 2 report the rest
    of the body as dead code.
 
@@ -141,6 +148,11 @@ Scala Native, plus the Next-LTS, Next and untyped cross-quotes JVM rows.
 | Platform-only macro, without a shared trait | `MacroCommonsScala2` with `c.WeakTypeTag`/`c.Expr` | `MacroCommonsScala3` with `quoted.Type`/`quoted.Expr` | `MacroWiringPlatformOnly` |
 | `@CrossMacroBundle` + `@CrossMacro`: blackbox, `.whitebox`, implicit class receiver, `this`, implicit in a companion | generated | generated | `MacroWiringGenerated`, `WiringBuilder`, `GeneratedShowDerivation` |
 | ... in an `extension` block, `given` | - | generated | `MacroWiringGeneratedScala3` |
+| Version-specific `@CrossMacroBundle` (self-type `MacroCommonsScala2`/`3`), methods written with the platform's types or Hearth's | generated | generated | `MacroWiringPlatformOnlyGenerated` |
+| Shared trait with abstract members, overridden by a version-specific `@CrossMacroBundle` extending it | generated and hand-written | generated and hand-written | `MacroWiringOverriddenBundle`, `MacroWiringPlatformParts(HandWritten).describeOnPlatform` |
+| Custom helper trait with per-version implementations, extended by a version-specific bundle | generated and hand-written | generated and hand-written | `MacroWiringHelpedBundle` |
+| ... listed in the self-type of a shared bundle trait | generated | generated | `MacroWiringSelfTypeHelpersFixturesImpl` |
+| A method only the version-specific bundle declares, next to shared ones | generated and hand-written | generated and hand-written | `MacroWiringPlatformParts(HandWritten).symbolFullName` |
 | Hand-written and generated entry points in one object, calling the same bundle trait | per-version trait the object extends | per-version trait the object extends | `MacroWiringMixed` |
 | A whole derivation with per-version companion adapters, as in the user guide's index | hand-written | hand-written | `hearth-tests/src/main/scala*/hearth/demo/` |
 

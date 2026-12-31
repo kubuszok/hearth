@@ -325,9 +325,7 @@ Per-version code stays only where the code differs per version, next to the shar
 - `XxxFixturesBundle extends XxxFixturesImpl` (`scala-2/`, `scala-3/`, the same name in both) — when the shared trait
   needs the platform's API (`c`, `quotes`): the shared trait declares those members abstract, and this per-version
   `@CrossMacroBundle` trait (self-typed `MacroCommonsScala2`/`MacroCommonsScala3`) overrides them; the shared entry
-  points call `CrossMacroBundle[XxxFixturesBundle](...)`. (Declare in it only overrides of non-`Expr` hooks or
-  members the entry points do not select: on Scala 2 the body of an entry point sees the types written in a
-  self-typed trait as the platform's, not as `CrossMacroBundle.Selection`'s);
+  points call `CrossMacroBundle[XxxFixturesBundle](...)`;
 - `XxxFixturesVersionSpecific` (`scala-2/`, `scala-3/`, may be empty) — a trait the shared `object XxxFixtures` extends,
   with entry points of one version only (Scala 3 syntax, Scala 2-only trees), as `@CrossMacro` defs over a
   version-only `@CrossMacroBundle` trait;

@@ -83,6 +83,67 @@ final class CrossMacroCompileErrorsSpec extends MacroSuite {
     }
   }
 
+  // A bundle self-typed with the platform's cake: single-version code, written with the platform's types.
+  private val platformBundle = "PlatformMacros.scala" -> (
+    if (isScala3)
+      """package negtest
+        |
+        |import hearth._
+        |
+        |@CrossMacroBundle
+        |trait PlatformMacros { this: MacroCommonsScala3 =>
+        |  def pair[A: scala.quoted.Type](a: scala.quoted.Expr[A], label: scala.quoted.Expr[String]): scala.quoted.Expr[String] =
+        |    Expr("pair")
+        |}
+        |""".stripMargin
+    else
+      """package negtest
+        |
+        |import hearth._
+        |
+        |@CrossMacroBundle
+        |trait PlatformMacros { this: MacroCommonsScala2 =>
+        |  def pair[A: c.WeakTypeTag](a: c.Expr[A], label: c.Expr[String]): c.Expr[String] = Expr("pair")
+        |}
+        |""".stripMargin
+  )
+
+  group("@CrossMacro: a bundle self-typed with the platform's cake (single-version code)") {
+
+    test("compiles entry points calling its methods") {
+      val output = compile(
+        platformBundle,
+        entries(
+          """
+          @CrossMacro def pair[A](a: A, label: String): String = CrossMacroBundle[PlatformMacros](_.pair[A](a, label))
+          """
+        )
+      )(macroAnnotations*)
+      assert(!output.toLowerCase.contains("error"), output)
+    }
+
+    test("reports a misspelled method, a wrong argument type, an incompatible result") {
+      val output = compile(
+        platformBundle,
+        entries(
+          """
+          @CrossMacro def misspelled[A](a: A, label: String): String = CrossMacroBundle[PlatformMacros](_.pairs[A](a, label))
+          @CrossMacro def wrongArgument(a: Int, label: Int): String = CrossMacroBundle[PlatformMacros](_.pair[Int](a, label))
+          @CrossMacro def wrongResult(a: Int, label: String): Int = CrossMacroBundle[PlatformMacros](_.pair[Int](a, label))
+          """
+        )
+      )(macroAnnotations*)
+      output.check("value pairs is not a member of")
+      if (isScala3)
+        output.checkEach(
+          "Required: scala.quoted.Expr[String]",
+          "Found:    scala.quoted.Expr[String]\n"
+        )
+      else output.checkEach("required: String", "required: Int")
+      assert(output.errorCount >= 3, output)
+    }
+  }
+
   group("@CrossMacro: a wrong selection is reported where it is written, as an IDE reports it") {
 
     test("a misspelled method, a wrong argument type, an incompatible result") {
