@@ -1684,45 +1684,131 @@ trait MethodsFixturesImpl { this: MacroCommons =>
     )
   }
 
-  def testCheapMemberListings[A: Type]: Expr[Data] = {
-    val untyped = UntypedType.fromTyped[A]
-    def key(methods: List[UntypedMethod]): List[String] = methods.map(_.asTyped[A].plainPrint).sorted
-    val unsorted = untyped.unsortedMethods
-    val names = unsorted.map(_.name).distinct
+  def testMethodSelect[A: Type](names: VarArgs[String]): Expr[Data] = {
+    val literals = names.toIterable.map {
+      case Expr(name) => name
+      case other      => Environment.reportErrorAndAbort(s"Names must be string literals, got ${other.prettyPrint}")
+    }.toList
+    def signatures(methods: List[Method]): Data = Data.list(methods.map(_.plainPrint).sorted.map(Data(_))*)
+    def untypedSignatures(methods: List[UntypedMethod]): Data = signatures(methods.map(_.asTyped[A]))
+    // Selections come first so that they take the paths that do not list every member.
+    val byName = literals.map { n =>
+      n -> Data.map(
+        "toList" -> signatures(Method.select[A].named(n).toList),
+        "toUntypedList" -> untypedSignatures(Method.select[A].named(n).toUntypedList),
+        "implicitOnly.toList" -> signatures(Method.select[A].named(n).implicitOnly.toList),
+        "implicitOnly.toUntypedList" -> untypedSignatures(Method.select[A].implicitOnly.named(n).toUntypedList)
+      )
+    }
     Expr(
       Data.map(
-        "implicit method names" -> Data.list(untyped.implicitMethods.map(_.name).distinct.sorted.map(Data(_))*),
-        "implicitMethods == unsortedMethods.filter(_.isImplicit)" ->
-          Data(key(untyped.implicitMethods) == key(unsorted.filter(_.isImplicit))),
-        "unsortedMethodsNamed(n) == unsortedMethods.filter(_.name == n)" ->
-          Data(names.forall(n => key(untyped.unsortedMethodsNamed(n)) == key(unsorted.filter(_.name == n)))),
-        "unsortedMethodsNamed of a missing name is empty" -> Data(untyped.unsortedMethodsNamed("noSuchMember").isEmpty)
+        "named" -> Data.map(byName*),
+        "implicitOnly names" ->
+          Data.list(Method.select[A].implicitOnly.toList.map(_.name).distinct.sorted.map(Data(_))*),
+        "implicitOnly.toUntypedList names" ->
+          Data.list(Method.select[A].implicitOnly.toUntypedList.map(_.name).distinct.sorted.map(Data(_))*),
+        "constructors" -> signatures(Method.select[A].constructors.toList),
+        "constructors.toUntypedList" -> untypedSignatures(Method.select[A].constructors.toUntypedList)
       )
     )
   }
 
-  def testCheapMemberListingsAgree[A: Type]: Expr[Data] = {
-    val untyped = UntypedType.fromTyped[A]
-    def key(methods: List[UntypedMethod]): List[String] = methods.map(_.asTyped[A].plainPrint).sorted
-    val unsorted = untyped.unsortedMethods
+  def testMethodSelectSorted[A: Type](name: Expr[String]): Expr[Data] = {
+    val n = name match {
+      case Expr(literal) => literal
+      case other         => Environment.reportErrorAndAbort(s"Name must be a string literal, got ${other.prettyPrint}")
+    }
+    val isDeclaredOrCtorArg: Method => Boolean = m => m.isDeclared || m.isConstructorArgument
+    def names(methods: List[Method]): Data = Data.list(methods.map(m => Data(m.name))*)
+    def unsortedNames(methods: List[Method]): Data = Data.list(methods.map(_.name).sorted.map(Data(_))*)
     Expr(
       Data.map(
-        "implicitMethods differing" -> Data.list(
-          (key(untyped.implicitMethods).diff(key(unsorted.filter(_.isImplicit))) ++
-            key(unsorted.filter(_.isImplicit)).diff(key(untyped.implicitMethods))).map(Data(_))*
-        ),
-        "unsortedMethodsNamed differing" -> Data.list(
-          unsorted
-            .map(_.name)
-            .distinct
-            .filter { n =>
-              key(untyped.unsortedMethodsNamed(n)) != key(unsorted.filter(_.name == n))
-            }
-            .map(n => Data(s"$n: ${key(untyped.unsortedMethodsNamed(n))} vs ${key(unsorted.filter(_.name == n))}"))*
-        )
+        "unsorted declared names, alphabetically" ->
+          unsortedNames(Method.select[A].toList.filter(isDeclaredOrCtorArg)),
+        "sorted declared names" -> names(Method.select[A].sorted.toList.filter(isDeclaredOrCtorArg)),
+        "sorted.toUntypedList declared names" ->
+          names(Method.select[A].sorted.toUntypedList.map(_.asTyped[A]).filter(isDeclaredOrCtorArg)),
+        s"named($n).sorted" -> names(Method.select[A].named(n).sorted.toList),
+        "constructors.sorted" -> Data.list(Method.select[A].constructors.sorted.toList.map(m => Data(m.plainPrint))*)
       )
     )
   }
+
+  def testMethodSelectAgrees[A: Type]: Expr[Data] = {
+    def key(methods: List[Method]): List[String] = methods.map(_.plainPrint)
+    def untypedKey(methods: List[UntypedMethod]): List[String] = key(methods.map(_.asTyped[A]))
+    def differences(selected: List[String], expected: List[String]): List[String] =
+      selected.diff(expected).map("unexpected " + _) ++ expected.diff(selected).map("missing " + _)
+    val untyped = UntypedType.fromTyped[A]
+    // Selections are listed before the full listings, so that they take the paths that do not list every member, and
+    // after them, when they reuse what the full listings memoized.
+    def selections(names: List[String]) = List(
+      "implicitOnly" -> (
+        key(Method.select[A].implicitOnly.toList),
+        untypedKey(Method.select[A].implicitOnly.toUntypedList),
+        key(Method.select[A].implicitOnly.sorted.toList)
+      )
+    ) ++ names.map { n =>
+      s"named($n)" -> (
+        key(Method.select[A].named(n).toList),
+        untypedKey(Method.select[A].named(n).toUntypedList),
+        key(Method.select[A].named(n).sorted.toList)
+      )
+    } ++ names.map { n =>
+      s"named($n).implicitOnly" -> (
+        key(Method.select[A].named(n).implicitOnly.toList),
+        untypedKey(Method.select[A].implicitOnly.named(n).toUntypedList),
+        key(Method.select[A].implicitOnly.named(n).sorted.toList)
+      )
+    }
+    // Discovering the names lists the untyped members, which only the untyped selections reuse.
+    val names = untyped.unsortedMethods.map(_.name).distinct :+ "noSuchMember"
+    val beforeFullListings = selections(names)
+    val unsorted = Method.unsortedMethodsOf[A]
+    val sorted = Method.methodsOf[A]
+    val afterFullListings = selections(names)
+    def expected(label: String): (List[String], List[String]) = {
+      val p: Method => Boolean =
+        if (label == "implicitOnly") _.isImplicit
+        else if (label.endsWith(".implicitOnly")) m => m.isImplicit && label == s"named(${m.name}).implicitOnly"
+        else m => label == s"named(${m.name})"
+      (key(unsorted.filter(p)), key(sorted.filter(p)))
+    }
+    def differing(results: List[(String, (List[String], List[String], List[String]))]): Data =
+      Data.list(results.flatMap { case (label, (typed, untypedOnes, typedSorted)) =>
+        val (expectedUnsorted, expectedSorted) = expected(label)
+        val problems = differences(typed.sorted, expectedUnsorted.sorted).map("toList: " + _) ++
+          differences(untypedOnes.sorted, expectedUnsorted.sorted).map("toUntypedList: " + _) ++
+          (if (typedSorted == expectedSorted) Nil else List(s"sorted.toList: $typedSorted vs $expectedSorted"))
+        problems.map(problem => Data(s"$label $problem"))
+      }*)
+    Expr(
+      Data.map(
+        "differing before the full listings" -> differing(beforeFullListings),
+        "differing after the full listings" -> differing(afterFullListings),
+        "select.toList == unsortedMethodsOf" -> Data(key(Method.select[A].toList) == key(unsorted)),
+        "select.sorted.toList == methodsOf" -> Data(key(Method.select[A].sorted.toList) == key(sorted)),
+        "select.toUntypedList == unsortedMethods" ->
+          Data(untypedKey(Method.select[A].toUntypedList) == untypedKey(untyped.unsortedMethods)),
+        "select.sorted.toUntypedList == methods" ->
+          Data(untypedKey(Method.select[A].sorted.toUntypedList) == untypedKey(untyped.methods)),
+        "select.constructors.toList == constructorsOf" ->
+          Data(key(Method.select[A].constructors.toList) == key(Method.constructorsOf[A])),
+        "select.constructors.toUntypedList == constructors" ->
+          Data(untypedKey(Method.select[A].constructors.toUntypedList) == untypedKey(untyped.constructors)),
+        "select.constructors.sorted.toList contains constructorsOf" ->
+          Data(key(Method.select[A].constructors.sorted.toList).sorted == key(Method.constructorsOf[A]).sorted)
+      )
+    )
+  }
+
+  def testMethodSelectToString[A: Type]: Expr[Data] = Expr(
+    Data.list(
+      Data(Method.select[A].toString),
+      Data(Method.select[A].sorted.implicitOnly.named("first").named("second").toString),
+      Data(Method.select[A].constructors.toString)
+    )
+  )
 
   def testHasMethodsNamed[A: Type](names: VarArgs[String]): Expr[Data] = {
     val literals = names.toIterable.map {

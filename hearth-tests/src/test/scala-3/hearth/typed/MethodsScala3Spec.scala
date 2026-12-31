@@ -211,6 +211,56 @@ final class MethodsScala3Spec extends MacroSuite {
         }
       }
 
+      group("Method.select: givens") {
+        import MethodsFixtures.{testMethodSelect, testMethodSelectAgrees}
+
+        test("implicitOnly selects named, anonymous and inherited givens and implicit objects") {
+          val S = "hearth.examples.givens.ShowInstances.type"
+          def selectedByName(isImplicit: Boolean)(signature: String): Data = {
+            val implicitOnes = if isImplicit then Data.list(Data(signature)) else Data.list()
+            Data.map(
+              "toList" -> Data.list(Data(signature)),
+              "toUntypedList" -> Data.list(Data(signature)),
+              "implicitOnly.toList" -> implicitOnes,
+              "implicitOnly.toUntypedList" -> implicitOnes
+            )
+          }
+          val implicitNames =
+            Data.list(Data("ShowBoolean"), Data("given_Show_String"), Data("showInt"), Data("showList"))
+          testMethodSelect[examples.givens.ShowInstances.type]("showInt", "showList", "notGiven") <==> Data.map(
+            "named" -> Data.map(
+              "showInt" -> selectedByName(isImplicit = true)(
+                s"$S: implicit final lazy val showInt: hearth.examples.givens.Show[scala.Int]"
+              ),
+              "showList" -> selectedByName(isImplicit = true)(
+                s"$S: implicit final def showList[A](item: hearth.examples.givens.Show[A]): hearth.examples.givens.Show[scala.collection.immutable.List[A]]"
+              ),
+              "notGiven" -> selectedByName(isImplicit = false)(
+                s"$S: def notGiven: hearth.examples.givens.Show[scala.Long]"
+              )
+            ),
+            "implicitOnly names" -> implicitNames,
+            "implicitOnly.toUntypedList names" -> implicitNames,
+            "constructors" -> Data.list(Data(s"new $S()")),
+            "constructors.toUntypedList" -> Data.list(Data(s"new $S()"))
+          )
+        }
+
+        test("select lists the same givens as filtering the full listings") {
+          testMethodSelectAgrees[examples.givens.ShowInstances.type] <==> Data.map(
+            "differing before the full listings" -> Data.list(),
+            "differing after the full listings" -> Data.list(),
+            "select.toList == unsortedMethodsOf" -> Data(true),
+            "select.sorted.toList == methodsOf" -> Data(true),
+            "select.toUntypedList == unsortedMethods" -> Data(true),
+            "select.sorted.toUntypedList == methods" -> Data(true),
+            "select.constructors.toList == constructorsOf" -> Data(true),
+            "select.constructors.toUntypedList == constructors" -> Data(true),
+            "select.constructors.sorted.toList contains constructorsOf" -> Data(true)
+          )
+        }
+      }
+
       group("isImplicit: given/using detection in Scala 3") {
         import MethodsFixtures.testMethodsExtraction
         import MethodsFixtures.testParameterProperties

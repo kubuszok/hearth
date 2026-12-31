@@ -1095,6 +1095,9 @@ trait UntypedMethodsScala3 extends UntypedMethods { this: MacroCommonsScala3 =>
     }
 
     private val declarationsByOwner = scala.collection.mutable.Map.empty[Symbol, Map[Symbol, Int]]
+    override protected def declarationOrder(method: UntypedMethod): Option[(String, Int)] =
+      Some(declarationIndex(method)).filter(_ != Int.MaxValue).map(method.symbol.owner.fullName -> _)
+
     override protected def declarationIndex(method: UntypedMethod): Int = {
       val owner = if method.symbol.isNoSymbol then Symbol.noSymbol else method.symbol.owner
       if owner.isNoSymbol then Int.MaxValue
@@ -1439,13 +1442,18 @@ trait UntypedMethodsScala3 extends UntypedMethods { this: MacroCommonsScala3 =>
     override def unsortedMethods(instanceTpe: UntypedType): List[UntypedMethod] =
       unsortedMethodsMatching(instanceTpe)(_ => true)
 
-    override def implicitMethods(instanceTpe: UntypedType): List[UntypedMethod] =
-      unsortedMethodsMatching(instanceTpe, fromDeclarations = true)(s =>
-        s.flags.is(Flags.Implicit) || s.flags.is(Flags.Given)
-      ).filter(_.isImplicit)
+    override private[hearth] def implicitMethods(instanceTpe: UntypedType): List[UntypedMethod] =
+      unsortedMethodsMatching(instanceTpe, fromDeclarations = true)(isImplicitSymbol).filter(_.isImplicit)
 
-    override def unsortedMethodsNamed(instanceTpe: UntypedType, name: String): List[UntypedMethod] =
+    override private[hearth] def unsortedMethodsNamed(instanceTpe: UntypedType, name: String): List[UntypedMethod] =
       unsortedMethodsMatching(instanceTpe, fromDeclarations = true)(_.name == name).filter(_.name == name)
+
+    override private[hearth] def implicitMethodsNamed(instanceTpe: UntypedType, name: String): List[UntypedMethod] =
+      // The name is compared first: reading the flags completes the symbol, the name does not.
+      unsortedMethodsMatching(instanceTpe, fromDeclarations = true)(s => s.name == name && isImplicitSymbol(s))
+        .filter(m => m.isImplicit && m.name == name)
+
+    private def isImplicitSymbol(s: Symbol): Boolean = s.flags.is(Flags.Implicit) || s.flags.is(Flags.Given)
 
     /** What `unsortedMethods(instanceTpe).filter(_.symbol == symbol)` gives, without describing every other member. */
     private[hearth] def unsortedMethodsOfSymbol(instanceTpe: UntypedType, symbol: Symbol): List[UntypedMethod] = {

@@ -3692,10 +3692,12 @@ final class MethodsSpec extends MacroSuite {
 
     group("listing methods") {
       import MethodsFixtures.{
-        testCheapMemberListings,
-        testCheapMemberListingsAgree,
         testHasMethodsNamed,
-        testMethodListings
+        testMethodListings,
+        testMethodSelect,
+        testMethodSelectAgrees,
+        testMethodSelectSorted,
+        testMethodSelectToString
       }
 
       test("methods, unsortedMethods, unsortedMethodsNamed, Method.sort/sortBy and the Method.* companions agree") {
@@ -3714,16 +3716,23 @@ final class MethodsSpec extends MacroSuite {
         )
       }
 
-      test("implicitMethods and unsortedMethodsNamed list the same methods as filtering unsortedMethods") {
-        import examples.implicits.*
-        def expected(implicitNames: String*) = Data.map(
-          "implicit method names" -> Data.list(implicitNames.map(Data(_))*),
-          "implicitMethods == unsortedMethods.filter(_.isImplicit)" -> Data(true),
-          "unsortedMethodsNamed(n) == unsortedMethods.filter(_.name == n)" -> Data(true),
-          "unsortedMethodsNamed of a missing name is empty" -> Data(true)
+      // `named(n)` of a selection, listed with both terminals, with and without `implicitOnly`
+      def selectedByName(isImplicit: Boolean)(signatures: String*): Data = {
+        val all = Data.list(signatures.map(Data(_))*)
+        val implicitOnes = if (isImplicit) all else Data.list()
+        Data.map(
+          "toList" -> all,
+          "toUntypedList" -> all,
+          "implicitOnly.toList" -> implicitOnes,
+          "implicitOnly.toUntypedList" -> implicitOnes
         )
-        // a class: its own implicits and those of its companion, inherited ones included
-        testCheapMemberListings[CodecUser] <==> expected(
+      }
+      def selectedNames(names: String*): Data = Data.list(names.map(Data(_))*)
+
+      test("Method.select of a class selects by name (all overloads) and implicitness, its companion's too") {
+        import examples.implicits.*
+        val C = "hearth.examples.implicits.CodecUser"
+        val implicitNames = selectedNames(
           "BooleanCodec",
           "derived",
           "hiddenCodec",
@@ -3733,8 +3742,33 @@ final class MethodsSpec extends MacroSuite {
           "stringCodec",
           "userCodec"
         )
-        // an object: its own and inherited implicits
-        testCheapMemberListings[CodecUser.type] <==> expected(
+        testMethodSelect[CodecUser]("overloaded", "userCodec", "derived", "plain", "noSuchMember") <==> Data.map(
+          "named" -> Data.map(
+            "overloaded" -> selectedByName(isImplicit = false)(
+              s"$C: def overloaded(a: java.lang.String): java.lang.String",
+              s"$C: def overloaded(a: scala.Int): scala.Int",
+              s"$C: def overloaded(a: scala.Int, b: scala.Int): scala.Int"
+            ),
+            "userCodec" -> selectedByName(isImplicit = true)(
+              s"$C: implicit def userCodec: hearth.examples.implicits.Codec[$C]"
+            ),
+            "derived" -> selectedByName(isImplicit = true)(
+              s"$C: implicit def derived[A]: hearth.examples.implicits.Codec[A]"
+            ),
+            "plain" -> selectedByName(isImplicit = false)(s"$C: def plain: scala.Int"),
+            "noSuchMember" -> selectedByName(isImplicit = false)()
+          ),
+          "implicitOnly names" -> implicitNames,
+          "implicitOnly.toUntypedList names" -> implicitNames,
+          "constructors" -> selectedNames(s"new $C(name: java.lang.String)"),
+          "constructors.toUntypedList" -> selectedNames(s"new $C(name: java.lang.String)")
+        )
+      }
+
+      test("Method.select of an object selects its own and inherited implicit defs, vals and objects") {
+        import examples.implicits.*
+        val C = "hearth.examples.implicits.CodecUser.type"
+        val implicitNames = selectedNames(
           "BooleanCodec",
           "derived",
           "hiddenCodec",
@@ -3743,30 +3777,92 @@ final class MethodsSpec extends MacroSuite {
           "overriddenCodec",
           "stringCodec"
         )
-        // a case class with a non-public field, listed through its accessor
-        testCheapMemberListings[CodecCaseClass] <==> expected("codec")
-        testCheapMemberListings[Codec[Int]] <==> expected()
+        testMethodSelect[CodecUser.type]("overriddenCodec", "intCodec", "notImplicitInParent") <==> Data.map(
+          "named" -> Data.map(
+            "overriddenCodec" -> selectedByName(isImplicit = true)(
+              s"$C: implicit override def overriddenCodec: hearth.examples.implicits.Codec[scala.Long]"
+            ),
+            "intCodec" -> selectedByName(isImplicit = true)(
+              s"$C: implicit val intCodec: hearth.examples.implicits.Codec[scala.Int]"
+            ),
+            "notImplicitInParent" -> selectedByName(isImplicit = false)(s"$C: def notImplicitInParent: scala.Int")
+          ),
+          "implicitOnly names" -> implicitNames,
+          "implicitOnly.toUntypedList names" -> implicitNames,
+          "constructors" -> selectedNames(s"new $C()"),
+          "constructors.toUntypedList" -> selectedNames(s"new $C()")
+        )
       }
 
-      test("implicitMethods and unsortedMethodsNamed agree with filtering unsortedMethods for any kind of type") {
+      test("Method.select of a case class selects a non-public field by its name") {
+        import examples.implicits.*
+        val C = "hearth.examples.implicits.CodecCaseClass"
+        testMethodSelect[CodecCaseClass]("a", "b", "codec") <==> Data.map(
+          "named" -> Data.map(
+            "a" -> selectedByName(isImplicit = false)(s"$C: val a: scala.Int"),
+            "b" -> selectedByName(isImplicit = false)(s"$C: private val b: java.lang.String"),
+            "codec" -> selectedByName(isImplicit = true)(s"$C: implicit def codec: hearth.examples.implicits.Codec[$C]")
+          ),
+          "implicitOnly names" -> selectedNames("codec"),
+          "implicitOnly.toUntypedList names" -> selectedNames("codec"),
+          "constructors" -> selectedNames(s"new $C(a: scala.Int, b: java.lang.String)"),
+          "constructors.toUntypedList" -> selectedNames(s"new $C(a: scala.Int, b: java.lang.String)")
+        )
+      }
+
+      test("Method.select sorts on request: constructor arguments, then declared members in their order") {
+        testMethodSelectSorted[examples.methodsedge.Ordered]("zeta") <==> Data.map(
+          "unsorted declared names, alphabetically" ->
+            selectedNames("alpha", "first", "mid", "second", "zeta"),
+          "sorted declared names" -> selectedNames("first", "second", "zeta", "alpha", "mid"),
+          "sorted.toUntypedList declared names" -> selectedNames("first", "second", "zeta", "alpha", "mid"),
+          "named(zeta).sorted" -> selectedNames("zeta"),
+          "constructors.sorted" ->
+            selectedNames("new hearth.examples.methodsedge.Ordered(first: scala.Int, second: scala.Int)")
+        )
+      }
+
+      test("Method.select lists the same methods as filtering the full listings, for any kind of type") {
         import examples.methods.*
-        val agree =
-          Data.map("implicitMethods differing" -> Data.list(), "unsortedMethodsNamed differing" -> Data.list())
-        testCheapMemberListingsAgree[NoCompanionClass] <==> agree
-        testCheapMemberListingsAgree[WithCompanion] <==> agree
-        testCheapMemberListingsAgree[WithCompanion.type] <==> agree
-        testCheapMemberListingsAgree[CaseWithDefaults] <==> agree
-        testCheapMemberListingsAgree[IdStatusEntity] <==> agree
-        testCheapMemberListingsAgree[ScopeVisibility] <==> agree
-        testCheapMemberListingsAgree[WithImplicits] <==> agree
-        testCheapMemberListingsAgree[Person] <==> agree
-        testCheapMemberListingsAgree[WithVarCtorParam] <==> agree
-        testCheapMemberListingsAgree[ExampleBeanLikeNames] <==> agree
-        testCheapMemberListingsAgree[String] <==> agree
-        testCheapMemberListingsAgree[List[Int]] <==> agree
-        testCheapMemberListingsAgree[Option[Long]] <==> agree
-        testCheapMemberListingsAgree[scala.collection.mutable.ArrayBuffer[String]] <==> agree
-        testCheapMemberListingsAgree[Int] <==> agree
+        import examples.implicits.*
+        val agree = Data.map(
+          "differing before the full listings" -> Data.list(),
+          "differing after the full listings" -> Data.list(),
+          "select.toList == unsortedMethodsOf" -> Data(true),
+          "select.sorted.toList == methodsOf" -> Data(true),
+          "select.toUntypedList == unsortedMethods" -> Data(true),
+          "select.sorted.toUntypedList == methods" -> Data(true),
+          "select.constructors.toList == constructorsOf" -> Data(true),
+          "select.constructors.toUntypedList == constructors" -> Data(true),
+          "select.constructors.sorted.toList contains constructorsOf" -> Data(true)
+        )
+        testMethodSelectAgrees[CodecUser] <==> agree
+        testMethodSelectAgrees[CodecUser.type] <==> agree
+        testMethodSelectAgrees[CodecCaseClass] <==> agree
+        testMethodSelectAgrees[examples.methodsedge.Ordered] <==> agree
+        testMethodSelectAgrees[NoCompanionClass] <==> agree
+        testMethodSelectAgrees[WithCompanion] <==> agree
+        testMethodSelectAgrees[WithCompanion.type] <==> agree
+        testMethodSelectAgrees[CaseWithDefaults] <==> agree
+        testMethodSelectAgrees[IdStatusEntity] <==> agree
+        testMethodSelectAgrees[ScopeVisibility] <==> agree
+        testMethodSelectAgrees[WithImplicits] <==> agree
+        testMethodSelectAgrees[Person] <==> agree
+        testMethodSelectAgrees[WithVarCtorParam] <==> agree
+        testMethodSelectAgrees[ExampleBeanLikeNames] <==> agree
+        testMethodSelectAgrees[String] <==> agree
+        testMethodSelectAgrees[List[Int]] <==> agree
+        testMethodSelectAgrees[Option[Long]] <==> agree
+        testMethodSelectAgrees[scala.collection.mutable.ArrayBuffer[String]] <==> agree
+        testMethodSelectAgrees[Int] <==> agree
+      }
+
+      test("Method.select describes its steps") {
+        testMethodSelectToString[Ordered] <==> Data.list(
+          Data("Method.select[hearth.examples.methodsedge.Ordered]"),
+          Data("""Method.select[hearth.examples.methodsedge.Ordered].named("second").implicitOnly.sorted"""),
+          Data("Method.select[hearth.examples.methodsedge.Ordered].constructors")
+        )
       }
 
       test("methods of Any and of a primitive type") {

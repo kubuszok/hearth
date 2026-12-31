@@ -752,9 +752,9 @@ trait Methods { this: MacroCommons =>
       * resolution). Prefer this over [[methodsOf]]/[[unsortedMethodsOf]] + `filter`/`find` when looking methods up by
       * name (e.g. resolving one getter per field): a type with ~25 methods then converts ~1 instead of all.
       *
-      * Unless all the methods of `A` were already listed in this expansion, only the members named `name` are looked up
-      * (see [[UntypedMethod.unsortedMethodsNamed]]). Each name's converted methods are memoized per type within the
-      * expansion.
+      * Unless all the methods of `A` were already listed in this expansion, only the members named `name` are looked
+      * up. Each name's converted methods are memoized per type within the expansion. The same as
+      * `Method.select[A].named(name).toList` (see [[select]]).
       *
       * @since 0.4.1
       */
@@ -769,11 +769,156 @@ trait Methods { this: MacroCommons =>
             case None          =>
               val untyped = untypedMethodsOfCache.get(Type[A]) match {
                 case Some(methods) => methods.filter(_.name == name)
-                case None          => UntypedType.fromTyped[A].unsortedMethodsNamed(name)
+                case None          => UntypedMethod.unsortedMethodsNamed(UntypedType.fromTyped[A], name)
               }
               untyped.map(_.asTyped[A])
           }
         )
+
+    /** Starts selecting members of `A`: narrow down which ones with steps ([[Selection.named]],
+      * [[Selection.implicitOnly]], [[Selection.constructors]]), choose the order ([[Selection.sorted]]), then list them
+      * with [[Selection.toList]] (builder chains resolved against `A`) or [[Selection.toUntypedList]].
+      *
+      * {{{
+      * Method.select[A].named("apply").toList          // the overloads of `apply`: List[Method { type Instance = A }]
+      * Method.select[A].constructors.toList            // every constructor
+      * Method.select[A].implicitOnly.toUntypedList     // e.g. the implicits to pass to Expr.summoning(...).ignoring
+      * Method.select[A].named("derived").implicitOnly.toUntypedList
+      * Method.select[A].sorted.toList                  // a stable order, for code emitted in a reproducible sequence
+      * }}}
+      *
+      * Every step narrows the selection down, and the steps can be called in any order. Without
+      * [[Selection.constructors]] the methods (declared, inherited and synthetic) are selected.
+      *
+      * Without [[Selection.sorted]] the order is unspecified (and may differ between the terminals, platforms and
+      * compiler versions): sorting resolves the position of every selected member, which is comparatively expensive,
+      * and most callers only search by name.
+      *
+      * The filters run before the members are described: [[Selection.named]] looks up only the members of that name and
+      * [[Selection.implicitOnly]] only the implicit ones (on Scala 2 the compiler keeps them apart, on Scala 3 the
+      * declarations of the base classes are searched), so selecting a few members of a companion object with hundreds
+      * of instances stays cheap even when done on every expansion. Only the selected members pay for the typed
+      * conversion, and the typed results are memoized per type within the expansion.
+      *
+      * For a type known only as an `UntypedType`: `import tpe.as_??.Underlying as T; Method.select[T].toUntypedList`.
+      *
+      * The primary and the default constructor stay [[primaryConstructorOf]] and `Type[A].defaultConstructor`: there is
+      * one of each, not a selection.
+      *
+      * @since 0.4.8
+      *
+      * @tparam A
+      *   the type whose members are selected and against which they are resolved
+      */
+    def select[A: Type]: Selection[A] =
+      new Selection[A](Type[A], selectsConstructors = false, isSorted = false, name = None, isImplicitOnly = false)
+
+    /** A selection of members of `A`, started by [[select]]. Immutable: every step returns a new selection, and nothing
+      * is listed until a terminal ([[toList]] or [[toUntypedList]]) is called.
+      *
+      * @since 0.4.8
+      */
+    final class Selection[A] private[Method] (
+        tpe: Type[A],
+        selectsConstructors: Boolean,
+        isSorted: Boolean,
+        name: Option[String],
+        isImplicitOnly: Boolean
+    ) {
+
+      /** Selects the constructors of `A` instead of its methods. */
+      def constructors: Selection[A] = new Selection[A](tpe, selectsConstructors = true, isSorted, name, isImplicitOnly)
+
+      /** Selects only the members named `name` (all of its overloads).
+        *
+        * Called more than once, the last name wins.
+        */
+      def named(name: String): Selection[A] =
+        new Selection[A](tpe, selectsConstructors, isSorted, Some(name), isImplicitOnly)
+
+      /** Selects only the `implicit` (and, on Scala 3, `given`) members: implicit `def`s, `val`s, `lazy val`s and
+        * `object`s, inherited ones included.
+        */
+      def implicitOnly: Selection[A] = new Selection[A](tpe, selectsConstructors, isSorted, name, isImplicitOnly = true)
+
+      /** Lists the members in a stable order, the same on both Scala versions: constructor arguments first (by their
+        * position in the primary constructor), then declared members by their source position, then inherited and
+        * synthetic members by name, overloads by their number of parameters (see [[Method.sort]]).
+        */
+      def sorted: Selection[A] = new Selection[A](tpe, selectsConstructors, isSorted = true, name, isImplicitOnly)
+
+      /** Lists the selected members as builder chains resolved against `A`. */
+      def toList: List[Method { type Instance = A }] = {
+        implicit val A: Type[A] = tpe
+        val typed =
+          if (selectsConstructors) sortIfNeeded(selectedUntyped.map(_.asTyped[A]))
+          else
+            (name, isImplicitOnly) match {
+              case (None, false) if isSorted => methodsOf[A]
+              case (None, false)             => unsortedMethodsOf[A]
+              case (Some(n), false)          => sortIfNeeded(unsortedMethodsNamed[A](n))
+              case (None, true)              => sortIfNeeded(implicitMethodsOf[A])
+              case (Some(n), true)           =>
+                sortIfNeeded(namedLookupCache.get(Type[A]).flatMap(_.byName.get(n)) match {
+                  case Some(named) => named.filter(_.isImplicit)
+                  case None        =>
+                    unsortedMethodsOfCache.get(Type[A]) match {
+                      case Some(methods) => methods.filter(m => m.isImplicit && m.name == n)
+                      case None          => selectedUntyped.map(_.asTyped[A])
+                    }
+                })
+            }
+        typed.asInstanceOf[List[Method { type Instance = A }]]
+      }
+
+      /** Lists the selected members untyped. */
+      def toUntypedList: List[UntypedMethod] = {
+        val untyped = selectedUntyped
+        if (isSorted) UntypedMethod.sortMethodsBy(untyped)(identity) else untyped
+      }
+
+      private def sortIfNeeded(methods: List[Method]): List[Method] = if (isSorted) Method.sort(methods) else methods
+
+      private def selectedUntyped: List[UntypedMethod] = {
+        implicit val A: Type[A] = tpe
+        val untyped = UntypedType.fromTyped[A]
+        def isSelected(method: UntypedMethod): Boolean =
+          name.forall(_ == method.name) && (!isImplicitOnly || method.isImplicit)
+        if (selectsConstructors) UntypedMethod.constructors(untyped).filter(isSelected)
+        else
+          untypedMethodsOfCache.get(Type[A]) match {
+            case Some(methods) => methods.filter(isSelected)
+            case None          =>
+              (name, isImplicitOnly) match {
+                case (None, false)    => untypedMethodsOf[A]
+                case (Some(n), false) => UntypedMethod.unsortedMethodsNamed(untyped, n)
+                case (None, true)     => UntypedMethod.implicitMethods(untyped)
+                case (Some(n), true)  => UntypedMethod.implicitMethodsNamed(untyped, n)
+              }
+          }
+      }
+
+      override def toString: String = {
+        val steps = List(
+          if (selectsConstructors) Some(".constructors") else None,
+          name.map(n => s".named(\"$n\")"),
+          if (isImplicitOnly) Some(".implicitOnly") else None,
+          if (isSorted) Some(".sorted") else None
+        ).flatten
+        s"Method.select[${tpe.plainPrint}]${steps.mkString}"
+      }
+    }
+
+    private def implicitMethodsOf[A: Type]: List[Method] =
+      implicitMethodsOfCache.getOrPut(Type[A])(unsortedMethodsOfCache.get(Type[A]) match {
+        case Some(methods) => methods.filter(_.isImplicit)
+        case None          =>
+          (untypedMethodsOfCache.get(Type[A]) match {
+            case Some(methods) => methods.filter(_.isImplicit)
+            case None          => UntypedMethod.implicitMethods(UntypedType.fromTyped[A])
+          }).map(_.asTyped[A])
+      })
+    private lazy val implicitMethodsOfCache = new Type.Cache[CachedMethods]
 
     /** The case fields of `A` in raw discovery order - `unsortedMethodsOf[A].filter(_.isCaseField)`, but unless all the
       * methods of `A` were already listed in this expansion, only the case fields are looked up and converted.

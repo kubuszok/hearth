@@ -287,32 +287,23 @@ trait UntypedMethods { this: MacroCommons =>
     def unsortedMethods(instanceTpe: UntypedType): List[UntypedMethod]
 
     /** The implicit (and `given`) members of `instanceTpe` - the same methods as
-      * `unsortedMethods(instanceTpe).filter(_.isImplicit)` - without describing all the other members.
-      *
-      * Meant for building the list of implicits to pass to `Expr.summonImplicitIgnoring` from a companion object with
-      * many members (e.g. a type class companion with an instance for every standard type), on every expansion:
-      *
-      * {{{
-      * val ignored = Type.of[Encoder.type].asUntyped.implicitMethods.filter(_.name == "derived")
-      * Expr.summonImplicitIgnoring[Encoder[A]](ignored*)
-      * }}}
-      *
-      * On Scala 2 only the implicit members are looked up (the compiler keeps them apart); on Scala 3 the declarations
-      * of the base classes are searched instead of computing every member.
-      *
-      * @since 0.4.8
+      * `unsortedMethods(instanceTpe).filter(_.isImplicit)` - without describing all the other members. On Scala 2 only
+      * the implicit members are looked up (the compiler keeps them apart); on Scala 3 the declarations of the base
+      * classes are searched instead of computing every member. Users reach it through `Method.select[A].implicitOnly`.
       */
-    def implicitMethods(instanceTpe: UntypedType): List[UntypedMethod]
+    private[hearth] def implicitMethods(instanceTpe: UntypedType): List[UntypedMethod]
 
     /** The members of `instanceTpe` named `name` (all overloads) - the same methods as
-      * `unsortedMethods(instanceTpe).filter(_.name == name)` - without describing all the other members.
-      *
-      * On Scala 3 the declarations of the base classes are searched for that name instead of computing every member; on
-      * Scala 2 the members are filtered before they are described.
-      *
-      * @since 0.4.8
+      * `unsortedMethods(instanceTpe).filter(_.name == name)` - without describing all the other members. Users reach it
+      * through `Method.select[A].named(name)`.
       */
-    def unsortedMethodsNamed(instanceTpe: UntypedType, name: String): List[UntypedMethod]
+    private[hearth] def unsortedMethodsNamed(instanceTpe: UntypedType, name: String): List[UntypedMethod]
+
+    /** The implicit members of `instanceTpe` named `name` - the same methods as
+      * `unsortedMethods(instanceTpe).filter(m => m.isImplicit && m.name == name)` - describing only those. Users reach
+      * it through `Method.select[A].named(name).implicitOnly`.
+      */
+    private[hearth] def implicitMethodsNamed(instanceTpe: UntypedType, name: String): List[UntypedMethod]
 
     /** The case fields of `instanceTpe` - the same methods as `unsortedMethods(instanceTpe).filter(_.isCaseField)` -
       * without describing the other members, the companion's included: a macro expanded in a case class's companion
@@ -335,7 +326,8 @@ trait UntypedMethods { this: MacroCommons =>
       *
       * Constructor arguments come first, ordered by their position in the primary constructor. Then declared
       * non-constructor-argument methods, ordered by source position. Then inherited/synthetic methods, ordered by name
-      * using [[hearth.fp.NaturalLanguageOrdering]] (which handles _1, _2, ..., _10, _11 correctly).
+      * using [[hearth.fp.NaturalLanguageOrdering]] (which handles _1, _2, ..., _10, _11 correctly), and overloads of
+      * one name by their number of parameters, then by their owner's name and their order in its declarations.
       */
     final protected def sortMethods(methods: List[UntypedMethod]): List[UntypedMethod] =
       sortMethodsBy(methods)(identity)
@@ -356,7 +348,7 @@ trait UntypedMethods { this: MacroCommons =>
       import scala.collection.mutable.ListBuffer
       val ctorArgs = ListBuffer.empty[(Int, M)]
       val declared = ListBuffer.empty[((Boolean, Option[Position], Int), M)]
-      val others = ListBuffer.empty[(String, M)]
+      val others = ListBuffer.empty[(String, UntypedMethod, M)]
       methods.iterator.foreach { m =>
         val u = toUntyped(m)
         if (u.isConstructorArgument) ctorArgs += ((u.constructorArgumentIndex.getOrElse(Int.MaxValue), m))
@@ -365,18 +357,47 @@ trait UntypedMethods { this: MacroCommons =>
           // so the order of the owner's declarations (which is the source order) decides then.
           val position = u.position
           declared += (((position.isEmpty, position, declarationIndex(u)), m))
-        } else others += ((u.name, m))
+        } else others += ((u.name, u, m))
       }
 
       val result = ListBuffer.empty[M]
       ctorArgs.sortBy(_._1).foreach { case (_, m) => result += m }
       declared.sortBy(_._1).foreach { case (_, m) => result += m }
-      others.sortBy(_._1)(hearth.fp.NaturalLanguageOrdering.caseInsensitive).foreach { case (_, m) => result += m }
+      // Overloads share a name, and the listings discover them in different orders (all members vs the members of one
+      // name), so they are ordered by their number of parameters, then by their owner's name and declaration order -
+      // computed only for the names that are overloaded. Overloads with as many parameters, one of which is missing
+      // from its owner's declarations, have no such order, so then the discovery order stays.
+      val byName = others.toVector.sortBy(_._1)(hearth.fp.NaturalLanguageOrdering.caseInsensitive)
+      var start = 0
+      while (start < byName.length) {
+        val name = byName(start)._1
+        var end = start + 1
+        while (end < byName.length && byName(end)._1 == name) end += 1
+        val overloads = byName.slice(start, end)
+        if (overloads.length == 1) result += overloads.head._3
+        else
+          overloads.groupBy(o => parameterCountForOrdering(o._2)).toVector.sortBy(_._1).foreach { case (_, sameCount) =>
+            val ordered = sameCount.map(o => declarationOrder(o._2) -> o._3)
+            if (sameCount.length == 1 || ordered.exists(_._1.isEmpty)) ordered.foreach(o => result += o._2)
+            else ordered.sortBy(_._1.get).foreach(o => result += o._2)
+          }
+        start = end
+      }
       result.toList
     }
 
     /** Index of the method among its owner's declarations, in source order. */
     protected def declarationIndex(method: UntypedMethod): Int = Int.MaxValue
+
+    /** The full name of the method's owner and [[declarationIndex]], if the method is among the owner's declarations.
+      */
+    protected def declarationOrder(method: UntypedMethod): Option[(String, Int)] = None
+
+    // The signature of a member whose type is still being inferred (`def f(a: Int) = someMacro`, expanded in its own
+    // class) cannot be completed yet, and the compiler throws a `CyclicReference` - such an overload just goes last.
+    private def parameterCountForOrdering(method: UntypedMethod): Int =
+      try method.parameters.iterator.map(_.size).sum
+      catch { case e: Throwable if e.getClass.getName.endsWith("CyclicReference") => Int.MaxValue }
 
     // Defaults methods' positions are 1-indexed. They are named `methodName$default$indexOfParameter`.
 

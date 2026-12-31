@@ -318,8 +318,9 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
     final class Summoning[A] private[hearth] (tpe: Type[A], val config: SummoningConfig) {
 
       /** Adds implicit definitions not to use as the candidate for `A` - e.g. so that a macro does not summon the very
-        * instance it is currently deriving. Take them from the untyped listing (`UntypedType.implicitMethods`,
-        * `UntypedType.unsortedMethodsNamed`), which is cheaper than the typed one.
+        * instance it is currently deriving. Take them from the untyped listing
+        * (`Method.select[Companion].implicitOnly.toUntypedList`,
+        * `Method.select[Companion].named("derived").toUntypedList`), which is cheaper than the typed one.
         *
         * Needs Scala 2.13.17+ / 3.7.0+ where the macro expands (as [[summonImplicitIgnoring]] does) when it is not
         * empty: the compilers have no API for it before, so on an older one the terminal throws a
@@ -3014,7 +3015,7 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
       *
       * {{{
       * // the types that `placeholder[A]` of MyLib was called with in the summoned instance
-      * val placeholders = Type.of[MyLib.type].asUntyped.unsortedMethodsNamed("placeholder")
+      * val placeholders = Method.select[MyLib.type].named("placeholder").toUntypedList
       * DestructuredExpr.findCalls(summoned, placeholders*).flatMap(_.applied).collect {
       *   case types: DestructuredExpr.MethodCall.AppliedTypes => types.typeArgs.head
       * }

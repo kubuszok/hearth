@@ -211,10 +211,17 @@ object MethodsFixtures {
   def testMethodListings[A]: Data = CrossMacroBundle[MethodsFixturesImpl](_.testMethodListings[A])
 
   @CrossMacro
-  def testCheapMemberListings[A]: Data = CrossMacroBundle[MethodsFixturesImpl](_.testCheapMemberListings[A])
+  def testMethodSelect[A](names: String*): Data = CrossMacroBundle[MethodsFixturesImpl](_.testMethodSelect[A](names))
 
   @CrossMacro
-  def testCheapMemberListingsAgree[A]: Data = CrossMacroBundle[MethodsFixturesImpl](_.testCheapMemberListingsAgree[A])
+  def testMethodSelectSorted[A](name: String): Data =
+    CrossMacroBundle[MethodsFixturesImpl](_.testMethodSelectSorted[A](name))
+
+  @CrossMacro
+  def testMethodSelectAgrees[A]: Data = CrossMacroBundle[MethodsFixturesImpl](_.testMethodSelectAgrees[A])
+
+  @CrossMacro
+  def testMethodSelectToString[A]: Data = CrossMacroBundle[MethodsFixturesImpl](_.testMethodSelectToString[A])
 
   @CrossMacro
   def testHasMethodsNamed[A](names: String*): Data =

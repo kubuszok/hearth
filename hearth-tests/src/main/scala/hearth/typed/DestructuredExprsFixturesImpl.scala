@@ -227,8 +227,9 @@ trait DestructuredExprsFixturesImpl { this: MacroCommons =>
 
   /** Reports every call of `CallsDsl.mark`/`CallsDsl.ordered` in `expr`, as found by `DestructuredExpr.findCalls`. */
   def testFindCalls[A: Type](expr: Expr[A]): Expr[Data] = {
-    val dsl = UntypedType.fromTyped(using Type.of[examples.calls.CallsDsl.type])
-    val methods = dsl.unsortedMethodsNamed("mark") ++ dsl.unsortedMethodsNamed("ordered")
+    implicit val CallsDsl: Type[examples.calls.CallsDsl.type] = Type.of[examples.calls.CallsDsl.type]
+    val methods = Method.select[examples.calls.CallsDsl.type].named("mark").toUntypedList ++
+      Method.select[examples.calls.CallsDsl.type].named("ordered").toUntypedList
     Expr(Data(DestructuredExpr.findCalls(expr, methods*).map { call =>
       Data.map(
         "method" -> Data(call.method.name),

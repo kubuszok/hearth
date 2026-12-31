@@ -1065,23 +1065,26 @@ It can be used to e.g. prevent the macro from summoning itself, so that recursio
 The implicits to ignore are `UntypedMethod`s. Take them from the untyped listing, not from `Type[A].methods` /
 `Type[A].unsortedMethods`: those convert every member into a typed `Method` (resolving all parameter and return types),
 which for a type class companion with an instance for every standard type costs more than the search itself. Since
-0.4.8 `UntypedType.implicitMethods` lists only the implicit members and `UntypedType.unsortedMethodsNamed(name)` only
-the members of one name (both give the same methods as filtering `unsortedMethods`, without computing every member
-of the type):
+0.4.8 `Method.select[X.type].implicitOnly.toUntypedList` lists only the implicit members and
+`Method.select[X.type].named(name).toUntypedList` only the members of one name (see [Obtaining `Method`](#obtaining-method)),
+without computing every member of the type:
 
 ```scala
 // computed on every expansion, so keep it cheap
-lazy val ignored: Seq[UntypedMethod] =
-  Type.of[MyTypeClass.type].asUntyped.unsortedMethodsNamed("derived") ++
-    Type.of[MyAutoDerivation.type].asUntyped.implicitMethods
+lazy val ignored: Seq[UntypedMethod] = {
+  implicit val MyTypeClassModule: Type[MyTypeClass.type] = Type.of[MyTypeClass.type]
+  implicit val MyAutoDerivationModule: Type[MyAutoDerivation.type] = Type.of[MyAutoDerivation.type]
+  Method.select[MyTypeClass.type].named("derived").toUntypedList ++
+    Method.select[MyAutoDerivation.type].implicitOnly.toUntypedList
+}
 
 Expr.summonImplicitIgnoring[MyTypeClass[A]](ignored*)
 ```
 
-Name the object with `Type.of[X.type].asUntyped` rather than `UntypedType.fromTyped[X.type]`: `fromTyped` uses the
-implicit `Type[X.type]` found where it is called, which in a trait or class with implicit `Type` values of its own (e.g.
-the rules of a derivation) is not always the type of `X` - then the methods of another type are listed. `Type.of`
-always builds the type written in it.
+Build the object's `Type` with `Type.of[X.type]` right there rather than relying on an implicit `Type[X.type]` found
+where it is used, which in a trait or class with implicit `Type` values of its own (e.g. the rules of a derivation) is
+not always the type of `X` - then the methods of another type are listed. `Type.of` always builds the type written in
+it.
 
 The compilers exclude the given implicits only as the candidate for the searched type itself, not in the searches for
 the implicit parameters of a candidate. With an auto-derivation `derived` imported by the user, excluding `derived` while
@@ -1233,10 +1236,12 @@ with `.using(config)`:
 
 ```scala
 // computed once per expansion
-lazy val summoningConfig: Expr.SummoningConfig =
+lazy val summoningConfig: Expr.SummoningConfig = {
+  implicit val MyAutoDerivationModule: Type[MyAutoDerivation.type] = Type.of[MyAutoDerivation.type]
   Expr.SummoningConfig.default
-    .withIgnored(Type.of[MyAutoDerivation.type].asUntyped.implicitMethods*)
+    .withIgnored(Method.select[MyAutoDerivation.type].implicitOnly.toUntypedList*)
     .withHidingIgnoredInNestedSearches(false)
+}
 
 def summonField[F: Type]: Option[Expr[MyTypeClass[F]]] =
   Expr.summoning[MyTypeClass[F]].using(summoningConfig).resolveAsOption
@@ -3056,6 +3061,7 @@ We should just call one of the methods on `Method` or `Type[A]`, depending on wh
 | `Method.methodsOf[MyClass]`                    | `Type[MyClass].methods`                      | `List[Method]`   | instance and companion methods, stable order |
 | `Method.unsortedMethodsOf[MyClass]`            | `Type[MyClass].unsortedMethods`              | `List[Method]`   | the same, unspecified order (since 0.4.1)    |
 | `Method.unsortedMethodsNamed[MyClass]("name")` | `Type[MyClass].unsortedMethodsNamed("name")` | `List[Method]`   | only methods with that name (since 0.4.1)    |
+| `Method.select[MyClass]...toList`              | —                                            | `List[Method]`   | the members chosen by steps (since 0.4.8)    |
 
 `methods` lists declared, inherited and synthetic methods in a deterministic order (constructor arguments first, then
 declared methods by their position in the source, then the rest by name). Computing that order is relatively
@@ -3064,10 +3070,43 @@ you look methods up by name, `unsortedMethodsNamed` - it converts only the match
 order of a few methods, filter the unsorted list first and sort the rest with `Method.sort(methods)` (or
 `Method.sortBy(values)(toMethod)` for e.g. name-method pairs) - the result is the same as filtering `methods`.
 
-The untyped listings behind them are on `UntypedType` (`UntypedType.fromTyped[MyClass]`): `methods`, `unsortedMethods`,
-and (since 0.4.8) `implicitMethods` and `unsortedMethodsNamed(name)`, which give the same methods as filtering
-`unsortedMethods` by `isImplicit` / by name without describing the other members. Use them when you only need
-`UntypedMethod`s, e.g. for `Expr.summonImplicitIgnoring`.
+The untyped listings behind them are on `UntypedType` (`UntypedType.fromTyped[MyClass]`): `constructors`, `methods` and
+`unsortedMethods`.
+
+#### Selecting members with `Method.select`
+
+Since 0.4.8 `Method.select[A]` is one builder for all of these listings: steps narrow down which members are
+listed, and a terminal lists them, typed or untyped. Every step returns a new selection (it is immutable), and the steps
+can be called in any order:
+
+| Step / terminal       | Meaning                                                                                       |
+|-----------------------|-----------------------------------------------------------------------------------------------|
+| `.constructors`       | the constructors instead of the methods (declared, inherited and synthetic, companion's too)  |
+| `.named(name)`        | only the members of that name, all overloads (the last `named` wins)                          |
+| `.implicitOnly`       | only `implicit` / `given` members: `def`s, `val`s, `lazy val`s, `object`s, inherited ones too |
+| `.sorted`             | the stable order of `methods`; without it the order is unspecified                            |
+| `.toList`             | `List[Method { type Instance = A }]`, builder chains resolved against `A`                     |
+| `.toUntypedList`      | `List[UntypedMethod]`, e.g. for `Expr.summonImplicitIgnoring` or `DestructuredExpr.findCalls` |
+
+```scala
+Method.select[A].named("apply").toList                       // the overloads of `apply`
+Method.select[A].constructors.toList                         // every constructor
+Method.select[A].implicitOnly.toUntypedList                  // the implicits to exclude from a search
+Method.select[A].named("derived").implicitOnly.toUntypedList // only the implicit `derived`
+Method.select[A].sorted.toList                               // the same as Method.methodsOf[A]
+```
+
+The filters run before the members are described: `named` looks up only the members of that name and `implicitOnly`
+only the implicit ones (on Scala 2 the compiler keeps them apart, on Scala 3 the declarations of the base classes are
+searched), so selecting a few members of a companion object with hundreds of instances stays cheap even on every
+expansion. `.toList` converts only the selected members, and memoizes them per type within the expansion. They give the
+same members as filtering the full listings: `Method.select[A].toList` is `Method.unsortedMethodsOf[A]`,
+`.sorted.toList` is `Method.methodsOf[A]`, `.named(n).toList` is `Method.unsortedMethodsNamed[A](n)` and
+`.constructors.toList` is `Method.constructorsOf[A]`. The primary and the default constructor are not a selection:
+they stay `Method.primaryConstructorOf[A]` and `Type[A].defaultConstructor`.
+
+For a type known only as an `UntypedType`, go through its existential: `import tpe.as_??.Underlying as T` and then
+`Method.select[T]`.
 
 The `apply` the compiler generates in a case class's companion is not listed among the methods of the class (it only
 forwards to the constructor), but it is listed among the methods of the companion object's own type
@@ -4074,7 +4113,8 @@ the `position`. Calls nested in the receiver or the arguments of a found call ar
 
 ```scala
 // which types was `placeholder[A]` of MyLib called with in the summoned instance?
-val placeholders = Type.of[MyLib.type].asUntyped.unsortedMethodsNamed("placeholder")
+implicit val MyLibModule: Type[MyLib.type] = Type.of[MyLib.type]
+val placeholders = Method.select[MyLib.type].named("placeholder").toUntypedList
 val types: List[??] = DestructuredExpr.findCalls(summoned, placeholders*).flatMap(_.applied).collect {
   case types: DestructuredExpr.MethodCall.AppliedTypes => types.typeArgs.head
 }

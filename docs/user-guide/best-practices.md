@@ -578,9 +578,9 @@ cache, but the first print of a type, or any print of an `Expr`, still costs mic
 #### List members untyped when you only need names or symbols
 
 `Type[A].methods` describes every member as a typed `Method`, resolving all its parameter and return types. To build
-an ignore list for implicit search, or to find one member by name, use the untyped listings
-`UntypedType.implicitMethods` and `UntypedType.unsortedMethodsNamed`, and `unsortedMethods` when the order does not
-matter. On a companion object with 300 members this was 0.05-0.2 ms per expansion instead of 0.4-0.55 ms.
+an ignore list for implicit search, or to find one member by name, select only what you need with
+`Method.select[A].implicitOnly` / `.named(name)` (`.toUntypedList` when `UntypedMethod`s are enough), and leave out
+`.sorted` when the order does not matter. On a companion object with 300 members this was 0.05-0.2 ms per expansion instead of 0.4-0.55 ms.
 
 #### Build trees flat
 

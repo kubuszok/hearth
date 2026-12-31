@@ -632,6 +632,12 @@ trait UntypedMethodsScala2 extends UntypedMethods { this: MacroCommonsScala2 =>
     }
 
     private val declarationsByOwner = scala.collection.mutable.Map.empty[Symbol, Map[Symbol, Int]]
+    // Scala 3 does not read a Java class's bridges (`compareTo(Object)` of an enum) into its declarations, so ordering
+    // them by their position there would order such overloads differently on the two versions.
+    override protected def declarationOrder(method: UntypedMethod): Option[(String, Int)] =
+      if (method.symbol.asInstanceOf[scala.reflect.internal.Symbols#Symbol].isBridge) None
+      else Some(declarationIndex(method)).filter(_ != Int.MaxValue).map(method.symbol.owner.fullName -> _)
+
     override protected def declarationIndex(method: UntypedMethod): Int = {
       val owner = method.symbol.owner
       declarationsByOwner
@@ -922,23 +928,32 @@ trait UntypedMethodsScala2 extends UntypedMethods { this: MacroCommonsScala2 =>
     override def unsortedMethods(instanceTpe: UntypedType): List[UntypedMethod] =
       unsortedMethodsAmong(instanceTpe)(_.members)
 
-    override def implicitMethods(instanceTpe: UntypedType): List[UntypedMethod] =
-      // The compiler keeps the implicit members apart (and caches them for objects), so asking for them does not build
-      // the scope of every member, which is what makes `members` costly on a companion with many instances.
-      unsortedMethodsAmong(instanceTpe)(
-        _.asInstanceOf[scala.reflect.internal.Types#Type].implicitMembers.toList.asInstanceOf[List[Symbol]]
-      ).filter(_.isImplicit)
+    override private[hearth] def implicitMethods(instanceTpe: UntypedType): List[UntypedMethod] =
+      unsortedMethodsAmong(instanceTpe)(implicitMembersOf).filter(_.isImplicit)
 
-    override def unsortedMethodsNamed(instanceTpe: UntypedType, name: String): List[UntypedMethod] = {
+    override private[hearth] def unsortedMethodsNamed(instanceTpe: UntypedType, name: String): List[UntypedMethod] = {
+      val isNamed = symbolNamed(name)
+      // Not `member(name)`: it leaves out what `members` lists, e.g. the bridge `compareTo(Object)` of a Java class.
+      unsortedMethodsAmong(instanceTpe)(_.members.filter(isNamed)).filter(_.name == name)
+    }
+
+    override private[hearth] def implicitMethodsNamed(instanceTpe: UntypedType, name: String): List[UntypedMethod] = {
+      val isNamed = symbolNamed(name)
+      unsortedMethodsAmong(instanceTpe)(implicitMembersOf(_).filter(isNamed)).filter(m =>
+        m.isImplicit && m.name == name
+      )
+    }
+
+    // The compiler keeps the implicit members apart (and caches them for objects), so asking for them does not build
+    // the scope of every member, which is what makes `members` costly on a companion with many instances.
+    private def implicitMembersOf(tpe: UntypedType): List[Symbol] =
+      tpe.asInstanceOf[scala.reflect.internal.Types#Type].implicitMembers.toList.asInstanceOf[List[Symbol]]
+
+    private def symbolNamed(name: String): Symbol => Boolean = {
       val encoded = TermName(name).encodedName.toTermName
       // A non-public case field `b` is listed through its public accessor `b$access$1`, which has another name.
       val caseAccessorOfName = (java.util.regex.Pattern.quote(name) + "\\$access\\$\\d+").r
-      // Not `member(name)`: it leaves out what `members` lists, e.g. the bridge `compareTo(Object)` of a Java class.
-      unsortedMethodsAmong(instanceTpe) { tpe =>
-        tpe.members.filter { s =>
-          s.name == encoded || (s.isMethod && caseAccessorOfName.pattern.matcher(symbolName(s)).matches())
-        }
-      }.filter(_.name == name)
+      s => s.name == encoded || (s.isMethod && caseAccessorOfName.pattern.matcher(symbolName(s)).matches())
     }
 
     /** What `unsortedMethods(instanceTpe).filter(_.symbol == symbol)` gives, without describing every other member. */
