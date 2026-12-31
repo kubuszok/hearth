@@ -3,7 +3,17 @@ package typed
 
 import hearth.data.Data
 
+@CrossMacroBundle
 trait AnonymousInstanceFixturesImpl { this: MacroCommons =>
+
+  def testAnonymousInstanceParseWithMixinsOf[A: Type, M1: Type]: Expr[Data] =
+    testAnonymousInstanceParseWithMixins[A](Type[M1].as_??)
+  def testAnonymousInstanceConstructWithMixinsOf[A: Type, M1: Type]: Expr[String] =
+    testAnonymousInstanceConstructWithMixins[A](Type[M1].as_??)
+  def testAnonymousInstanceConstructNoOverridesWithMixinsOf[A: Type, M1: Type]: Expr[String] =
+    testAnonymousInstanceConstructNoOverridesWithMixins[A](Type[M1].as_??)
+  def testAnonymousInstanceClassifiedMethodsWithMixinsOf[A: Type, M1: Type]: Expr[Data] =
+    testAnonymousInstanceClassifiedMethodsWithMixins[A](Type[M1].as_??)
 
   private val intTypeAI: Type[Int] = Type.of[Int]
   private val stringTypeAI: Type[String] = Type.of[String]

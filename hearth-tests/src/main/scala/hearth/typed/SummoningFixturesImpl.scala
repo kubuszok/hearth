@@ -6,6 +6,7 @@ import hearth.data.Data
 /** Fixtures for [[Exprs.ExprModule.summonImplicit]]'s failure reasons, [[Exprs.ExprModule.summonImplicitWith]] and
   * [[Exprs.ExprModule.summoning]].
   */
+@CrossMacroBundle
 trait SummoningFixturesImpl { this: MacroCommons =>
 
   def testSummoningReason[A: Type]: Expr[Data] = {
@@ -133,9 +134,8 @@ trait SummoningFixturesImpl { this: MacroCommons =>
   /** The instance of `A` found by [[Expr.summoning]] with a given `G`, built with `value` as that given. */
   def summoningWithGiven[A: Type, G: Type, Companion: Type](
       excludedName: Expr[String],
-      hiding: Expr[Boolean],
-      value: Expr[G]
-  ): Expr[A] =
+      hiding: Expr[Boolean]
+  )(value: Expr[G]): Expr[A] =
     Expr
       .summoning[A]
       .ignoring(methodsNamed[Companion](excludedName)*)
@@ -220,9 +220,8 @@ trait SummoningFixturesImpl { this: MacroCommons =>
 
   /** As [[summonWithGiven]], with the implicits named `excludedName` of `Companion` excluded from the search. */
   def summonWithGivenExcluding[A: Type, G: Type, Companion: Type](
-      excludedName: Expr[String],
-      value: Expr[G]
-  ): Expr[A] = {
+      excludedName: Expr[String]
+  )(value: Expr[G]): Expr[A] = {
     val name = Expr.unapply(excludedName).getOrElse(Environment.reportErrorAndAbort("excludedName must be a literal"))
     val excluded = Type[Companion].asUntyped.methods.filter(_.name == name)
     Expr.summonImplicitWith[A](List(Type[G].as_??), excluded*) match {

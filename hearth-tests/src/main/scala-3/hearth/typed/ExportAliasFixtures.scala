@@ -5,7 +5,8 @@ import hearth.data.Data
 
 import scala.quoted.*
 
-final private class ExportAliasFixtures(q: Quotes) extends MacroCommonsScala3(using q) {
+@CrossMacroBundle
+private[typed] trait ExportAliasFixtures { this: MacroCommonsScala3 =>
 
   def testSubtyping[A: Type, B: Type]: Expr[Data] = Expr(
     Data.map(
@@ -25,7 +26,7 @@ final private class ExportAliasFixtures(q: Quotes) extends MacroCommonsScala3(us
           onValues = _.parameters.flatten.map { case (name, _) => name -> arg.as_?? }.toMap
         ) match {
           case Right(built) =>
-            given Quotes = q
+            given Quotes = quotes
             val builtExpr = built.value.asInstanceOf[scala.quoted.Expr[Any]]
             '{ Data($builtExpr.toString) }
           case Left(error) => Expr(Data(s"LEFT: ${removeAnsiColors(error)}"))
@@ -44,16 +45,14 @@ final private class ExportAliasFixtures(q: Quotes) extends MacroCommonsScala3(us
 }
 
 object ExportAliasFixtures {
+  @CrossMacro
+  def testSubtyping[A, B]: Data = CrossMacroBundle[ExportAliasFixtures](_.testSubtyping[A, B])
 
-  inline def testSubtyping[A, B]: Data = ${ testSubtypingImpl[A, B] }
-  private def testSubtypingImpl[A: Type, B: Type](using q: Quotes): Expr[Data] =
-    new ExportAliasFixtures(q).testSubtyping[A, B]
+  @CrossMacro
+  def testConstructWith[A, Arg](arg: Arg): Data =
+    CrossMacroBundle[ExportAliasFixtures](_.testConstructWith[A, Arg](arg))
 
-  inline def testConstructWith[A, Arg](inline arg: Arg): Data = ${ testConstructWithImpl[A, Arg]('arg) }
-  private def testConstructWithImpl[A: Type, Arg: Type](arg: Expr[Arg])(using q: Quotes): Expr[Data] =
-    new ExportAliasFixtures(q).testConstructWith[A, Arg](arg)
+  @CrossMacro
+  def testChildrenConformToParent[A]: Data = CrossMacroBundle[ExportAliasFixtures](_.testChildrenConformToParent[A])
 
-  inline def testChildrenConformToParent[A]: Data = ${ testChildrenConformToParentImpl[A] }
-  private def testChildrenConformToParentImpl[A: Type](using q: Quotes): Expr[Data] =
-    new ExportAliasFixtures(q).testChildrenConformToParent[A]
 }

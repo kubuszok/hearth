@@ -6,6 +6,7 @@ import hearth.fp.data.NonEmptyVector
 import hearth.fp.effect.MIO
 import hearth.fp.syntax.*
 
+@CrossMacroBundle
 trait ClassesFixturesImpl { this: MacroCommons =>
 
   def testClass[A: Type](excluding: VarArgs[String]): Expr[Data] = {

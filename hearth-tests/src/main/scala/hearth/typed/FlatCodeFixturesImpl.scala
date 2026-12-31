@@ -3,6 +3,7 @@ package typed
 
 import hearth.data.Data
 
+@CrossMacroBundle
 trait FlatCodeFixturesImpl { this: MacroCommons =>
 
   private def literal(expr: Expr[Int], what: String): Int = expr match {

@@ -1057,7 +1057,8 @@ trait TypesFixturesImpl { this: MacroCommons =>
     )
   }
 
-  /** A wildcard `? <: A` (`_ <: A`), built by each platform's bridge: Hearth has no API creating one. */
+  /** A wildcard `? <: A` (`_ <: A`), built by each platform's `TypesFixturesBundle`: Hearth has no API creating one.
+    */
   def wildcardUpperBoundedBy[A: Type]: ??
 
   private def kindFlags[A: Type]: Data = Data.map(

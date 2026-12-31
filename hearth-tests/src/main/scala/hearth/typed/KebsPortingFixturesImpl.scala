@@ -1,6 +1,7 @@
 package hearth
 package typed
 
+@CrossMacroBundle
 trait KebsPortingFixturesImpl { this: MacroCommons =>
 
   /** Issue: children of a sealed type declared in a trait come back prefixed with the trait's `this` instead of the

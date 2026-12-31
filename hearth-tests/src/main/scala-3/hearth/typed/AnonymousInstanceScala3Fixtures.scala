@@ -6,7 +6,8 @@ import scala.quoted.*
 /** Scala 3-only AnonymousInstance fixtures for shapes that cannot be expressed in shared (Scala 2 + 3) sources — here,
   * a context-function return type (`Int ?=> String`).
   */
-final private class AnonymousInstanceScala3Fixtures(q: Quotes) extends MacroCommonsScala3(using q) {
+@CrossMacroBundle
+private[typed] trait AnonymousInstanceScala3Fixtures { this: MacroCommonsScala3 =>
 
   def testContextFunctionReturn: Expr[String] =
     AnonymousInstance.parse(using Type.of[examples.anonymous_instances.TraitWithContextFunctionReturn]) match {
@@ -64,12 +65,10 @@ final private class AnonymousInstanceScala3Fixtures(q: Quotes) extends MacroComm
 }
 
 object AnonymousInstanceScala3Fixtures {
+  @CrossMacro
+  def testContextFunctionReturn: String = CrossMacroBundle[AnonymousInstanceScala3Fixtures](_.testContextFunctionReturn)
 
-  inline def testContextFunctionReturn: String = ${ testContextFunctionReturnImpl }
-  private def testContextFunctionReturnImpl(using q: Quotes): Expr[String] =
-    new AnonymousInstanceScala3Fixtures(q).testContextFunctionReturn
+  @CrossMacro
+  def testUsingParam: String = CrossMacroBundle[AnonymousInstanceScala3Fixtures](_.testUsingParam)
 
-  inline def testUsingParam: String = ${ testUsingParamImpl }
-  private def testUsingParamImpl(using q: Quotes): Expr[String] =
-    new AnonymousInstanceScala3Fixtures(q).testUsingParam
 }

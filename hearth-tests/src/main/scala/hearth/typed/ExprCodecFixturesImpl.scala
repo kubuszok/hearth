@@ -3,6 +3,7 @@ package typed
 
 import hearth.data.Data
 
+@CrossMacroBundle
 trait ExprCodecFixturesImpl { this: MacroCommons =>
 
   // Cross-quotes Type.of cannot be assigned directly to a local implicit val (on Scala 2 the expansion would reference

@@ -13,7 +13,8 @@ import scala.quoted.*
   * [[passQuotes]] and [[withQuotes]] calls.
   */
 // format: off
-final private class ExprsScala3Fixtures(q: Quotes) extends MacroCommonsScala3(using q) {
+@CrossMacroBundle
+private[typed] trait ExprsScala3Fixtures { this: MacroCommonsScala3 =>
 
   // Cannot use Type[Int] in any annotations (parameter types, local vals) in scala-3 source files because the
   // cross-quotes plugin transforms these into self-referencing code, causing infinite loop errors.
@@ -312,58 +313,48 @@ final private class ExprsScala3Fixtures(q: Quotes) extends MacroCommonsScala3(us
 // format: on
 
 object ExprsScala3Fixtures {
+  @CrossMacro
+  def testLambdaBuilderOf1ScopeIssue: Data = CrossMacroBundle[ExprsScala3Fixtures](_.testLambdaBuilderOf1ScopeIssue)
 
-  inline def testLambdaBuilderOf1ScopeIssue: Data = ${ testLambdaBuilderOf1ScopeIssueImpl }
-  private def testLambdaBuilderOf1ScopeIssueImpl(using q: Quotes): Expr[Data] =
-    new ExprsScala3Fixtures(q).testLambdaBuilderOf1ScopeIssue
+  @CrossMacro
+  def testLambdaBuilderOf2ScopeIssue: Data = CrossMacroBundle[ExprsScala3Fixtures](_.testLambdaBuilderOf2ScopeIssue)
 
-  inline def testLambdaBuilderOf2ScopeIssue: Data = ${ testLambdaBuilderOf2ScopeIssueImpl }
-  private def testLambdaBuilderOf2ScopeIssueImpl(using q: Quotes): Expr[Data] =
-    new ExprsScala3Fixtures(q).testLambdaBuilderOf2ScopeIssue
+  @CrossMacro
+  def testLambdaBuilderOf3ScopeIssue: Data = CrossMacroBundle[ExprsScala3Fixtures](_.testLambdaBuilderOf3ScopeIssue)
 
-  inline def testLambdaBuilderOf3ScopeIssue: Data = ${ testLambdaBuilderOf3ScopeIssueImpl }
-  private def testLambdaBuilderOf3ScopeIssueImpl(using q: Quotes): Expr[Data] =
-    new ExprsScala3Fixtures(q).testLambdaBuilderOf3ScopeIssue
+  @CrossMacro
+  def testValDefBuilderOfValScopeIssue: Data = CrossMacroBundle[ExprsScala3Fixtures](_.testValDefBuilderOfValScopeIssue)
 
-  inline def testValDefBuilderOfValScopeIssue: Data = ${ testValDefBuilderOfValScopeIssueImpl }
-  private def testValDefBuilderOfValScopeIssueImpl(using q: Quotes): Expr[Data] =
-    new ExprsScala3Fixtures(q).testValDefBuilderOfValScopeIssue
+  @CrossMacro
+  def testValDefBuilderOfVarScopeIssue: Data = CrossMacroBundle[ExprsScala3Fixtures](_.testValDefBuilderOfVarScopeIssue)
 
-  inline def testValDefBuilderOfVarScopeIssue: Data = ${ testValDefBuilderOfVarScopeIssueImpl }
-  private def testValDefBuilderOfVarScopeIssueImpl(using q: Quotes): Expr[Data] =
-    new ExprsScala3Fixtures(q).testValDefBuilderOfVarScopeIssue
+  @CrossMacro
+  def testSemiEvalIsInstanceOfTrue: Data = CrossMacroBundle[ExprsScala3Fixtures](_.testSemiEvalIsInstanceOfTrue)
 
-  inline def testSemiEvalIsInstanceOfTrue: Data = ${ testSemiEvalIsInstanceOfTrueImpl }
-  private def testSemiEvalIsInstanceOfTrueImpl(using q: Quotes): Expr[Data] =
-    new ExprsScala3Fixtures(q).testSemiEvalIsInstanceOfTrue
+  @CrossMacro
+  def testSemiEvalIsInstanceOfFalse: Data = CrossMacroBundle[ExprsScala3Fixtures](_.testSemiEvalIsInstanceOfFalse)
 
-  inline def testSemiEvalIsInstanceOfFalse: Data = ${ testSemiEvalIsInstanceOfFalseImpl }
-  private def testSemiEvalIsInstanceOfFalseImpl(using q: Quotes): Expr[Data] =
-    new ExprsScala3Fixtures(q).testSemiEvalIsInstanceOfFalse
+  @CrossMacro
+  def testSemiEvalIsInstanceOfSupertype: Data =
+    CrossMacroBundle[ExprsScala3Fixtures](_.testSemiEvalIsInstanceOfSupertype)
 
-  inline def testSemiEvalIsInstanceOfSupertype: Data = ${ testSemiEvalIsInstanceOfSupertypeImpl }
-  private def testSemiEvalIsInstanceOfSupertypeImpl(using q: Quotes): Expr[Data] =
-    new ExprsScala3Fixtures(q).testSemiEvalIsInstanceOfSupertype
+  @CrossMacro
+  def testSemiEvalAsInstanceOf: Data = CrossMacroBundle[ExprsScala3Fixtures](_.testSemiEvalAsInstanceOf)
 
-  inline def testSemiEvalAsInstanceOf: Data = ${ testSemiEvalAsInstanceOfImpl }
-  private def testSemiEvalAsInstanceOfImpl(using q: Quotes): Expr[Data] =
-    new ExprsScala3Fixtures(q).testSemiEvalAsInstanceOf
+  @CrossMacro
+  def testSemiEvalValueOf: Data = CrossMacroBundle[ExprsScala3Fixtures](_.testSemiEvalValueOf)
 
-  inline def testSemiEvalValueOf: Data = ${ testSemiEvalValueOfImpl }
-  private def testSemiEvalValueOfImpl(using q: Quotes): Expr[Data] =
-    new ExprsScala3Fixtures(q).testSemiEvalValueOf
+  @CrossMacro
+  def testValDefBuilderOfLazyScopeIssue: Data =
+    CrossMacroBundle[ExprsScala3Fixtures](_.testValDefBuilderOfLazyScopeIssue)
 
-  inline def testValDefBuilderOfLazyScopeIssue: Data = ${ testValDefBuilderOfLazyScopeIssueImpl }
-  private def testValDefBuilderOfLazyScopeIssueImpl(using q: Quotes): Expr[Data] =
-    new ExprsScala3Fixtures(q).testValDefBuilderOfLazyScopeIssue
+  @CrossMacro
+  def testValDefBuilderOfDef0ScopeIssue: Data =
+    CrossMacroBundle[ExprsScala3Fixtures](_.testValDefBuilderOfDef0ScopeIssue)
 
-  inline def testValDefBuilderOfDef0ScopeIssue: Data = ${ testValDefBuilderOfDef0ScopeIssueImpl }
-  private def testValDefBuilderOfDef0ScopeIssueImpl(using q: Quotes): Expr[Data] =
-    new ExprsScala3Fixtures(q).testValDefBuilderOfDef0ScopeIssue
-
-  inline def testValDefBuilderOfDef1ScopeIssue: Data = ${ testValDefBuilderOfDef1ScopeIssueImpl }
-  private def testValDefBuilderOfDef1ScopeIssueImpl(using q: Quotes): Expr[Data] =
-    new ExprsScala3Fixtures(q).testValDefBuilderOfDef1ScopeIssue
+  @CrossMacro
+  def testValDefBuilderOfDef1ScopeIssue: Data =
+    CrossMacroBundle[ExprsScala3Fixtures](_.testValDefBuilderOfDef1ScopeIssue)
 
   // The receiver of an inline extension method reaches the macro as a reference to the proxy val binding it.
   extension (sc: StringContext) {
@@ -371,7 +362,8 @@ object ExprsScala3Fixtures {
     inline def valueParts(@scala.annotation.unused args: Any*): Data = ${ valuePartsImpl('sc) }
   }
   private def semiEvalPartsImpl(sc: Expr[StringContext])(using q: Quotes): Expr[Data] =
-    new ExprsScala3Fixtures(q).semiEvalParts(sc)
+    new ExprsScala3Fixtures.Bundle(q).semiEvalParts(sc)
   private def valuePartsImpl(sc: Expr[StringContext])(using q: Quotes): Expr[Data] =
-    new ExprsScala3Fixtures(q).valueParts(sc)
+    new ExprsScala3Fixtures.Bundle(q).valueParts(sc)
+
 }

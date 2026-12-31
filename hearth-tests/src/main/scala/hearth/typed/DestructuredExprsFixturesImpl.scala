@@ -3,6 +3,7 @@ package typed
 
 import hearth.data.Data
 
+@CrossMacroBundle
 trait DestructuredExprsFixturesImpl { this: MacroCommons =>
 
   def testParseGeneral[A: Type](expr: Expr[A]): Expr[Data] = {

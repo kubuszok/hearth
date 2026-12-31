@@ -3,6 +3,7 @@ package typed
 
 import hearth.data.Data
 
+@CrossMacroBundle
 trait MethodsFixturesImpl { this: MacroCommons =>
 
   def testConstructorsExtraction[A: Type]: Expr[Data] = Expr(

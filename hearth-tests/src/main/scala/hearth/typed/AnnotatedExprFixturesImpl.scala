@@ -1,6 +1,7 @@
 package hearth
 package typed
 
+@CrossMacroBundle
 trait AnnotatedExprFixturesImpl { this: MacroCommons =>
 
   implicit private def nowarnType: Type[scala.annotation.nowarn] = Type.of[scala.annotation.nowarn]

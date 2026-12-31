@@ -3,6 +3,7 @@ package typed
 
 import hearth.data.Data
 
+@CrossMacroBundle
 trait AnnotationsFixturesImpl { this: MacroCommons =>
 
   /** With `separatingWritten` the written argument and the default, otherwise only what the annotation's value is. */

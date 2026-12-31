@@ -8,6 +8,7 @@ import hearth.fp.syntax.*
 
 import scala.util.control.NonFatal
 
+@CrossMacroBundle
 trait ExprsFixturesImpl { this: MacroCommons =>
 
   private val stringTypeEF: Type[String] = Type.of[String]
@@ -403,6 +404,14 @@ trait ExprsFixturesImpl { this: MacroCommons =>
   /** Every cached lazy val reads `member` (an expression which might refer to the enclosing class, like `this.field`),
     * so moving the definitions to a holder object must not change what `member` means.
     */
+  def testLazyValHoldersReading40(member: Expr[Int]): Expr[Data] = testLazyValHoldersReading(40, member)
+  def testLazyValHoldersAroundStrictVals40: Expr[Data] = testLazyValHoldersAroundStrictVals(40)
+  def testLazyValHoldersAroundStrictVals300: Expr[Data] = testLazyValHoldersAroundStrictVals(300)
+  def testLazyValHolders10: Expr[Data] = testLazyValHolders(10)
+  def testLazyValHolders40: Expr[Data] = testLazyValHolders(40)
+  def testLazyValHolders300: Expr[Data] = testLazyValHolders(300)
+  def testLazyValHoldersInLambda40: Expr[() => Int] = testLazyValHoldersInLambda(40)
+
   def testLazyValHoldersReading(count: Int, member: Expr[Int]): Expr[Data] = {
     implicit val intType: Type[Int] = IntType
     var cache = ValDefsCache.empty

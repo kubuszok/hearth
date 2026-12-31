@@ -6,7 +6,8 @@ import hearth.data.Data
 import scala.deriving.Mirror
 import scala.quoted.*
 
-final private class EnumCaseChildrenFixtures(q: Quotes) extends MacroCommonsScala3(using q) {
+@CrossMacroBundle
+private[typed] trait EnumCaseChildrenFixtures { this: MacroCommonsScala3 =>
 
   def testEnumCaseChildren[A: Type]: Expr[Data] =
     Expr(Data.map(Type[A].directChildren.toList.flatMap(_.toList).map { case (name, child) =>
@@ -28,8 +29,8 @@ final private class EnumCaseChildrenFixtures(q: Quotes) extends MacroCommonsScal
 
   // The implicits the compiler resolves for a type are what derivations built on `directChildren` rely on.
   private def describe[C: Type]: Data = {
-    given Quotes = q
-    import q.reflect.*
+    given Quotes = quotes
+    import quotes.reflect.*
     val mirror = scala.quoted.Expr.summon[Mirror.Of[C]].map(_.asTerm.tpe) match {
       case Some(m) if m <:< TypeRepr.of[Mirror.Singleton] => "Mirror.Singleton"
       case Some(m) if m <:< TypeRepr.of[Mirror.Sum]       => "Mirror.Sum"
@@ -47,20 +48,17 @@ final private class EnumCaseChildrenFixtures(q: Quotes) extends MacroCommonsScal
 }
 
 object EnumCaseChildrenFixtures {
+  @CrossMacro
+  def testEnumCaseChildren[A]: Data = CrossMacroBundle[EnumCaseChildrenFixtures](_.testEnumCaseChildren[A])
 
-  inline def testEnumCaseChildren[A]: Data = ${ testEnumCaseChildrenImpl[A] }
-  private def testEnumCaseChildrenImpl[A: Type](using q: Quotes): Expr[Data] =
-    new EnumCaseChildrenFixtures(q).testEnumCaseChildren[A]
+  @CrossMacro
+  def testEnumCase[A]: Data = CrossMacroBundle[EnumCaseChildrenFixtures](_.testEnumCase[A])
 
-  inline def testEnumCase[A]: Data = ${ testEnumCaseImpl[A] }
-  private def testEnumCaseImpl[A: Type](using q: Quotes): Expr[Data] =
-    new EnumCaseChildrenFixtures(q).testEnumCase[A]
+  @CrossMacro
+  def testEnumCaseChildrenAnnotations[A]: Data =
+    CrossMacroBundle[EnumCaseChildrenFixtures](_.testEnumCaseChildrenAnnotations[A])
 
-  inline def testEnumCaseChildrenAnnotations[A]: Data = ${ testEnumCaseChildrenAnnotationsImpl[A] }
-  private def testEnumCaseChildrenAnnotationsImpl[A: Type](using q: Quotes): Expr[Data] =
-    new EnumCaseChildrenFixtures(q).testEnumCaseChildrenAnnotations[A]
+  @CrossMacro
+  def testEnumCaseAnnotations[A]: Data = CrossMacroBundle[EnumCaseChildrenFixtures](_.testEnumCaseAnnotations[A])
 
-  inline def testEnumCaseAnnotations[A]: Data = ${ testEnumCaseAnnotationsImpl[A] }
-  private def testEnumCaseAnnotationsImpl[A: Type](using q: Quotes): Expr[Data] =
-    new EnumCaseChildrenFixtures(q).testEnumCaseAnnotations[A]
 }

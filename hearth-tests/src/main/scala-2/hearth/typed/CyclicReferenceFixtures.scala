@@ -1,9 +1,6 @@
 package hearth
 package typed
 
-import scala.language.experimental.macros
-import scala.reflect.macros.blackbox
-
 /** Scala 2 only: `case class A() { val foo = this.cyclicConvertInto[B] }` reflects on `A` INSIDE an implicit search
   * that runs while `foo`'s type is still being inferred. Forcing `foo`'s signature re-enters its own completer, which
   * scala-reflect signals with a `CyclicReference`; letting it escape fails the compilation with
@@ -11,7 +8,8 @@ import scala.reflect.macros.blackbox
   * parameters) and only its unknown return type surfaces as `knownReturning == None` - the caller decides what to do
   * with it. Here the materializer ignores it and returns a stub, so the whole thing compiles.
   */
-trait CyclicReferenceFixturesImpl { this: MacroCommons =>
+@CrossMacroBundle
+trait CyclicReferenceFixturesImpl { this: MacroCommons & CyclicReferenceFixturesPlatform =>
 
   def deriveCyclicTC[A: Type, B: Type]: Expr[CyclicTC[A, B]] = {
     // The same calls a product-type derivation would make. Under the implicit search this re-enters the still-running
@@ -34,13 +32,28 @@ trait CyclicReferenceFixturesImpl { this: MacroCommons =>
 
   /** A do-nothing `CyclicTC[A, B]` value — the derivation's correctness is irrelevant, only its reflection is. */
   protected def cyclicStub[A: Type, B: Type]: Expr[CyclicTC[A, B]]
+
+  // Control: return a stub WITHOUT reflecting on `A`, so an inferred `val` driven by it compiles cleanly.
+  def derivePlainTC[A: Type, B: Type]: Expr[PlainTC[A, B]]
+}
+
+private[typed] trait CyclicReferenceFixturesPlatform extends CyclicReferenceFixturesImpl { this: MacroCommonsScala2 =>
+
+  import c.universe.Quasiquote
+
+  override protected def cyclicStub[A: Type, B: Type]: Expr[CyclicTC[A, B]] =
+    c.Expr[CyclicTC[A, B]](q"null.asInstanceOf[_root_.hearth.typed.CyclicTC[${c.weakTypeOf[A]}, ${c.weakTypeOf[B]}]]")
+
+  override def derivePlainTC[A: Type, B: Type]: Expr[PlainTC[A, B]] =
+    c.Expr[PlainTC[A, B]](q"null.asInstanceOf[_root_.hearth.typed.PlainTC[${c.weakTypeOf[A]}, ${c.weakTypeOf[B]}]]")
 }
 
 trait CyclicTC[A, B]
 
 object CyclicTC {
   // Reflecting on `A` is what triggers the cycle.
-  implicit def derive[A, B]: CyclicTC[A, B] = macro CyclicReferenceFixtures.deriveCyclicTCImpl[A, B]
+  @CrossMacro
+  implicit def derive[A, B]: CyclicTC[A, B] = CrossMacroBundle[CyclicReferenceFixturesImpl](_.deriveCyclicTC[A, B])
 }
 
 /** Same shape as [[CyclicTC]] but its materializer does NOT reflect on `A` — the control that isolates the reflection
@@ -49,7 +62,8 @@ object CyclicTC {
 trait PlainTC[A, B]
 
 object PlainTC {
-  implicit def derive[A, B]: PlainTC[A, B] = macro CyclicReferenceFixtures.derivePlainTCImpl[A, B]
+  @CrossMacro
+  implicit def derive[A, B]: PlainTC[A, B] = CrossMacroBundle[CyclicReferenceFixturesImpl](_.derivePlainTC[A, B])
 }
 
 /** `transformInto`-shaped syntax: extension methods whose result type is `B`, driven by an implicit. */
@@ -61,22 +75,7 @@ object CyclicConvertSyntax {
 }
 
 object CyclicReferenceFixtures {
-  def knownReturningReport[A]: String = macro CyclicReferenceFixtures.knownReturningReportImpl[A]
-}
 
-final private class CyclicReferenceFixtures(val c: blackbox.Context)
-    extends MacroCommonsScala2
-    with CyclicReferenceFixturesImpl {
-  import c.universe.*
-
-  protected def cyclicStub[A: Type, B: Type]: Expr[CyclicTC[A, B]] =
-    c.Expr[CyclicTC[A, B]](q"null.asInstanceOf[_root_.hearth.typed.CyclicTC[${c.weakTypeOf[A]}, ${c.weakTypeOf[B]}]]")
-
-  def deriveCyclicTCImpl[A: c.WeakTypeTag, B: c.WeakTypeTag]: c.Expr[CyclicTC[A, B]] = deriveCyclicTC[A, B]
-
-  // Control: return a stub WITHOUT reflecting on `A`, so an inferred `val` driven by it compiles cleanly.
-  def derivePlainTCImpl[A: c.WeakTypeTag, B: c.WeakTypeTag]: c.Expr[PlainTC[A, B]] =
-    c.Expr[PlainTC[A, B]](q"null.asInstanceOf[_root_.hearth.typed.PlainTC[${c.weakTypeOf[A]}, ${c.weakTypeOf[B]}]]")
-
-  def knownReturningReportImpl[A: c.WeakTypeTag]: c.Expr[String] = knownReturningReport[A]
+  @CrossMacro
+  def knownReturningReport[A]: String = CrossMacroBundle[CyclicReferenceFixturesImpl](_.knownReturningReport[A])
 }
