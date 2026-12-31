@@ -188,6 +188,16 @@ trait EnvironmentsScala2 extends Environments { this: MacroCommonsScala2 =>
 
   object Environment extends EnvironmentModule {
 
+    // Composed instead of mixed into the bundle, so that their members do not become members of every user's bundle
+    // (where no option and no method could ever be added to them).
+    private[hearth] lazy val betterPrinters
+        : treeprinter.ShowCodePrettyScala2 & treeprinter.RuntimeAwareTypePrinterScala2 {
+          val c: EnvironmentsScala2.this.c.type
+        } = {
+      val ctx: EnvironmentsScala2.this.c.type = EnvironmentsScala2.this.c
+      new treeprinter.ShowCodePrettyScala2 with treeprinter.RuntimeAwareTypePrinterScala2 { val c: ctx.type = ctx }
+    }
+
     override lazy val enclosingMethodParameters: List[List[Enclosure.Parameter]] = {
       import c.universe.{Position as _, *}
       def isHidden(symbol: Symbol): Boolean = {
