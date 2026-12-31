@@ -662,12 +662,14 @@ final private[hearth] class CrossMacroMacros(val c: whitebox.Context) {
       val builder = rhs match { case Apply(fun, _) => fun.duplicate; case other => other.duplicate }
       q"$checker[${bundleTpt.duplicate}, ${tpt.duplicate}]($builder)(${selectFn.duplicate})"
     }
-    // Typed before the macro def, so that its errors come first.
+    // Typed before the macro def, so that its errors come first. A parameterless check member gets an empty parameter
+    // list: `-Xlint:nullary-unit` would report it for an entry point returning `Unit`.
+    val checkParamss = if (vparamss.isEmpty) List(Nil) else vparamss
     val check = DefDef(
       Modifiers(Flag.PRIVATE, typeNames.EMPTY, List(q"new _root_.scala.annotation.unused()")),
       checkName,
       tparams.map(t => TypeDef(Modifiers(Flag.PARAM), t.name, t.tparams.map(_.duplicate), t.rhs.duplicate)),
-      vparamss.map(
+      checkParamss.map(
         _.map(p =>
           ValDef(
             Modifiers(if (p.mods.hasFlag(Flag.IMPLICIT)) Flag.PARAM | Flag.IMPLICIT else Flag.PARAM),

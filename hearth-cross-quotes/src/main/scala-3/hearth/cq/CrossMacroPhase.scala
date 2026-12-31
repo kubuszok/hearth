@@ -693,7 +693,7 @@ final private class CrossMacroTreeMap(loggingEnabled: (Option[JFile], Int, Int) 
     else {
       def substitute(body: Tree, params: List[TypeDef], args: List[Tree]): Tree = {
         val bySymbol = params.map(_.name.toTypeName).zip(args).toMap
-        new UntypedTreeMap {
+        new ContextualFunctionsKeepingMap {
           override def transform(tree: Tree)(using Context): Tree = tree match {
             case Ident(n: TypeName) if bySymbol.contains(n) => copy(bySymbol(n))
             case _                                          => super.transform(tree)
@@ -702,7 +702,7 @@ final private class CrossMacroTreeMap(loggingEnabled: (Option[JFile], Int, Int) 
       }
       def expand(tree: Tree, depth: Int): Tree = if depth > 16 then tree
       else
-        new UntypedTreeMap {
+        new ContextualFunctionsKeepingMap {
           override def transform(t: Tree)(using Context): Tree = t match {
             case AppliedTypeTree(Ident(n: TypeName), args) if aliases.contains(n) =>
               aliases(n).rhs match {
@@ -723,10 +723,34 @@ final private class CrossMacroTreeMap(loggingEnabled: (Option[JFile], Int, Int) 
 
   /** A deep copy: the typer attaches symbols to untyped trees, so a tree cannot be shared by two definitions. */
   private def copy(tree: Tree): Tree = Copier.transform(tree)
-  private object Copier extends UntypedTreeMap {
+  private object Copier extends ContextualFunctionsKeepingMap {
     override def transform(tree: Tree)(using Context): Tree = {
       val transformed = super.transform(tree)
       if (transformed eq tree) && !tree.isEmpty then tree.cloneIn(tree.source).asInstanceOf[Tree] else transformed
+    }
+  }
+
+  /** `UntypedTreeMap` rebuilds a context function type (`A ?=> B`, a `FunctionWithMods`) whose children it changed as a
+    * plain `Function`, i.e. `A => B`, so this map rebuilds it with its modifiers. Its constructor lost a parameter in
+    * Scala 3.10, and the plugin compiled against the LTS runs on later compilers too, so it is called reflectively.
+    */
+  private class ContextualFunctionsKeepingMap extends UntypedTreeMap {
+    override def transform(tree: Tree)(using Context): Tree = tree match {
+      case fn: FunctionWithMods =>
+        val args = fn.args.map(transform)
+        val body = transform(fn.body)
+        val constructor = fn.getClass.getConstructors.head
+        val rebuilt =
+          if constructor.getParameterCount == 5 then constructor.newInstance(
+            args,
+            body,
+            fn.mods,
+            fn.getClass.getMethod("erasedParams").invoke(fn),
+            fn.source
+          )
+          else constructor.newInstance(args, body, fn.mods, fn.source)
+        rebuilt.asInstanceOf[Tree].withSpan(fn.span)
+      case _ => super.transform(tree)
     }
   }
 

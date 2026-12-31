@@ -1,6 +1,6 @@
 package hearth
 
-import hearth.examples.adapters.{AdapterShow, AdapterSubject}
+import hearth.examples.adapters.{AdapterConfig, AdapterShow, AdapterSubject}
 
 // Entry points that only Scala 3 sources can write: in `extension` blocks (top-level and in an object) and givens.
 
@@ -11,7 +11,18 @@ extension [A](value: A) {
     CrossMacroBundle[CrossMacroFixturesBundle](_.describeReceiver[A](value, label))
 }
 
+@CrossMacroBundle
+private[hearth] trait CrossMacroScala3FixturesBundle { this: MacroCommons =>
+
+  def withSeparator(f: Expr[AdapterConfig ?=> String]): Expr[String] =
+    Expr.quote(Expr.splice(f)(using AdapterConfig("|")))
+}
+
 object CrossMacroScala3Fixtures {
+
+  @CrossMacro
+  def withSeparator(f: AdapterConfig ?=> String): String =
+    CrossMacroBundle[CrossMacroScala3FixturesBundle](_.withSeparator(f))
 
   extension [A](list: List[A]) {
 

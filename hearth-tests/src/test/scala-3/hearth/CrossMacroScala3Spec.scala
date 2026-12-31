@@ -17,6 +17,10 @@ final class CrossMacroScala3Spec extends MacroSuite {
       hearth.data.Data(List(1, 2).notAnEntryPoint) <==> hearth.data.Data(2)
     }
 
+    test("keeps a context function type of a parameter (A ?=> B, not A => B)") {
+      CrossMacroScala3Fixtures.withSeparator(summon[AdapterConfig].separator + "!") <==> "|!"
+    }
+
     test("generates an inline given") {
       import CrossMacroScala3Fixtures.given
       summon[AdapterShow[Int]].show(1) <==> "scala.Int(1)"

@@ -60,6 +60,8 @@ private[hearth] trait CrossMacroFixturesBundle { this: MacroCommons =>
 
   def phantomTypeParameter[A]: Expr[Data] = Expr(Data("phantom"))
 
+  def unitResult: Expr[Unit] = Expr.quote(())
+
   def derivedShow[A: Type]: Expr[AdapterShowImpl[A]] = {
     val typeName = Expr(Type[A].plainPrint)
     Expr.quote {
@@ -251,6 +253,10 @@ object CrossMacroFixtures {
 
   @CrossMacro
   def phantomTypeParameter[A]: Data = CrossMacroBundle[CrossMacroFixturesBundle](_.phantomTypeParameter[A])
+
+  // Without parameters and returning `Unit`, which `-Xlint:nullary-unit` reports unless it is a macro.
+  @CrossMacro
+  def unitResult: Unit = CrossMacroBundle[CrossMacroFixturesBundle](_.unitResult)
 
   def notGenerated: String = "methods without @CrossMacro are left alone"
 

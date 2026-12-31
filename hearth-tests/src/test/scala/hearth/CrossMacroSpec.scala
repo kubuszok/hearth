@@ -89,6 +89,10 @@ final class CrossMacroSpec extends MacroSuite {
       phantomTypeParameter[AdapterSubject] <==> Data("phantom")
     }
 
+    test("return Unit without parameters (no -Xlint:nullary-unit warning for the generated members)") {
+      assertEquals(unitResult, ())
+    }
+
     test("leave methods without @CrossMacro alone") {
       notGenerated <==> "methods without @CrossMacro are left alone"
     }

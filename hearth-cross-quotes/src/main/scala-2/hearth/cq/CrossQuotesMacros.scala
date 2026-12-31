@@ -1453,6 +1453,20 @@ final class CrossQuotesMacros(val c: blackbox.Context) extends ShowCodePrettySca
     case _                  => false
   }
 
+  // The trees of the typer contexts the macro is expanded in: the public macro API exposes only the closest enclosing
+  // class and method, so they are read through the compiler's own `Context`.
+  private lazy val enclosingContextTrees: List[(Tree, Symbol)] = scala.util
+    .Try {
+      val macroContext = c.asInstanceOf[scala.reflect.macros.contexts.Context]
+      val noContext = macroContext.universe.analyzer.NoContext
+      Iterator
+        .iterate(macroContext.callsiteTyper.context)(_.outer)
+        .takeWhile(context => context != noContext && context.outer != context)
+        .map(context => (context.tree.asInstanceOf[Tree], context.owner.asInstanceOf[Symbol]))
+        .toList
+    }
+    .getOrElse(Nil)
+
   /** The evidences of type constructors visible where the macro expands, innermost first, without the ones whose name
     * is shadowed by an inner one: implicit values and parameters of the enclosing method, implicit parameters of the
     * outer methods, implicit members of the enclosing classes, and imported implicits.
@@ -1512,24 +1526,34 @@ final class CrossQuotesMacros(val c: blackbox.Context) extends ShowCodePrettySca
     @scala.annotation.nowarn // No replacement and it's not going anywhere
     val unitBody = c.enclosingUnit.body
     val membersByClass = scala.collection.mutable.Map.empty[Symbol, List[(String, Type)]]
+    def classOf(sym: Symbol): Symbol = if (sym.isModule) sym.asModule.moduleClass else sym
+    def implicitMembers(body: List[Tree]): List[(String, Type)] = body.collect {
+      case vd: ValDef
+          if vd.mods.hasFlag(Flag.IMPLICIT) && vd.symbol != null && vd.symbol != NoSymbol && hasWrittenType(vd.tpt) =>
+        vd.name.decodedName.toString.trim -> vd.symbol.info
+      case dd: DefDef
+          if dd.mods.hasFlag(Flag.IMPLICIT) && dd.tparams.isEmpty && dd.vparamss.isEmpty && dd.symbol != null &&
+            dd.symbol != NoSymbol && hasWrittenType(dd.tpt) =>
+        dd.name.decodedName.toString -> dd.symbol.info.finalResultType
+    }
     new Traverser {
       override def traverse(tree: Tree): Unit = tree match {
         case impl: ImplDef if impl.symbol != null && classSymbols.contains(classOf(impl.symbol)) =>
-          membersByClass(classOf(impl.symbol)) = impl.impl.body.collect {
-            case vd: ValDef
-                if vd.mods
-                  .hasFlag(Flag.IMPLICIT) && vd.symbol != null && vd.symbol != NoSymbol && hasWrittenType(vd.tpt) =>
-              vd.name.decodedName.toString.trim -> vd.symbol.info
-            case dd: DefDef
-                if dd.mods.hasFlag(Flag.IMPLICIT) && dd.tparams.isEmpty && dd.vparamss.isEmpty && dd.symbol != null &&
-                  dd.symbol != NoSymbol && hasWrittenType(dd.tpt) =>
-              dd.name.decodedName.toString -> dd.symbol.info.finalResultType
-          }
+          membersByClass(classOf(impl.symbol)) = implicitMembers(impl.impl.body)
           super.traverse(tree)
         case _ => super.traverse(tree)
       }
-      private def classOf(sym: Symbol): Symbol = if (sym.isModule) sym.asModule.moduleClass else sym
     }.traverse(unitBody)
+    // The expansion of a macro annotation (e.g. `@CrossMacroBundle` on the enclosing trait) is typed in place of its
+    // annottee, which stays untyped in `c.enclosingUnit`, but the typer contexts of the expansion hold its trees.
+    enclosingContextTrees.foreach { case (tree, owner) =>
+      val cls = classOf(owner)
+      if (classSymbols.contains(cls) && membersByClass.getOrElse(cls, Nil).isEmpty) tree match {
+        case impl: ImplDef      => membersByClass(cls) = implicitMembers(impl.impl.body)
+        case template: Template => membersByClass(cls) = implicitMembers(template.body)
+        case _                  => ()
+      }
+    }
     classSymbols.foreach(cls => classes ++= membersByClass.getOrElse(cls, Nil))
 
     val imported = List.newBuilder[(String, Type)]
