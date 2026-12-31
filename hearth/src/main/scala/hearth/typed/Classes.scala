@@ -118,27 +118,12 @@ trait Classes { this: MacroCommons =>
       *
       * @since 0.3.0
       */
-    class Compatible[V] private[hearth] (val value: V) extends ClassViewResult[V] {
+    // Stays a case class: a custom extractor of a generic class under the covariant `ClassViewResult` does not get
+    // its type argument inferred from the scrutinee on Scala 3 (`case Compatible(view)` would type `view` as an
+    // unknown `V$1`), and `value` is the only field this case can ever have.
+    case class Compatible[V](value: V) extends ClassViewResult[V] {
       def toOption: Option[V] = Some(value)
       def toEither: Either[String, V] = Right(value)
-      override def productPrefix: String = "Compatible"
-      override def productArity: Int = 1
-      override def productElement(n: Int): Any = n match {
-        case 0 => value; case _ => throw new IndexOutOfBoundsException(n.toString)
-      }
-      override def canEqual(that: Any): Boolean = that.isInstanceOf[Compatible[?]]
-      override def equals(other: Any): Boolean = other match {
-        case that: Compatible[?] => that.canEqual(this) && productIterator.sameElements(that.productIterator)
-        case _                   => false
-      }
-      override def hashCode: Int = (productPrefix, productIterator.toList).##
-      override def toString: String = scala.runtime.ScalaRunTime._toString(this)
-    }
-    object Compatible {
-      def apply[V](value: V): Compatible[V] = new Compatible[V](value)
-
-      /** Extracts the fields of 0.4. Fields added later are read through the accessors. */
-      def unapply[V](value: Compatible[V]): Some[V] = Some(value.value)
     }
 
     /** The type is incompatible with the requested class view.
