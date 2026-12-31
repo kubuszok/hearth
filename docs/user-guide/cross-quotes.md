@@ -1041,6 +1041,11 @@ Scala versions, e.g.:
    bundles with constructor parameters other than the context, entry points that read the macro application itself
    (`c.macroApplication`). Keep hand-written adapters for them.
  - A bundle trait cannot be named `Bundle` or `WhiteboxBundle`, the names of the classes generated in its companion.
+ - Keep `MacroCommons` (not `MacroCommonsScala2`) as the self-type of a bundle trait whose methods the entry points
+   call on Scala 2: there the body of an entry point sees the bundle's `Expr` and `Type` as `CrossMacroBundle.Selection`
+   does, which a self-type fixing them to `c.Expr`/`c.WeakTypeTag` defeats. A version-specific bundle trait can still
+   extend the shared one with that self-type and override its abstract members that need the platform's API, if
+   the entry points call only the shared trait's methods.
  - Scala 3.9.0 crashes in the backend ("Cyclic reference involving trait CrossQuotesModule") when code creating a
    Hearth bundle is compiled against bundle classes from an earlier compilation - also with hand-written code (fixed
    for 3.9.1). That happens to entry points in another module than the bundle trait, but also in incremental builds
