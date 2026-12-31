@@ -111,7 +111,14 @@ final private class CrossMacroTreeMap(loggingEnabled: (Option[JFile], Int, Int) 
       val stats = transformStats(pkg.stats.map(transform(_)))
       // Top-level entry points (Scala 3-only sources): the implementations are top-level too.
       val (body, impls) =
-        rewriteBody(stats, implOwner = None, holderTypeParams = Nil, thisType = None, aliases = Map.empty)
+        rewriteBody(
+          stats,
+          implOwner = None,
+          holderTypeParams = Nil,
+          thisType = None,
+          aliases = Map.empty,
+          holderImports = false
+        )
       cpy.PackageDef(pkg)(pkg.pid, body ++ impls)
     case tpl: Template => cpy.Template(tpl)(body = transformStats(tpl.body.map(transform(_))))
     case _             => super.transform(tree)
@@ -212,7 +219,10 @@ final private class CrossMacroTreeMap(loggingEnabled: (Option[JFile], Int, Int) 
           .setApplyKind(ApplyKind.Using)
       val selfTypes = selfTypeComponents(tpl.self.tpt).filterNot(tree => lastName(tree).exists(hearthCake)).map(copy)
       val template = Template(ctor, cake :: Ident(td.name) :: selfTypes, Nil, EmptyValDef, Nil)
-      val cls = TypeDef(typeName(bundleClass), template).withMods(Modifiers(Flags.Final, td.mods.privateWithin))
+      // The trait loses its annotation, which `-Wunused:imports` would then see as the unused import of it.
+      val annotations = td.mods.annotations.filter(isAnnotation(_, bundleAnnotation)).map(copy)
+      val cls = TypeDef(typeName(bundleClass), template)
+        .withMods(Modifiers(Flags.Final, td.mods.privateWithin, annotations))
       Some(positioned(cls, td.span.toSynthetic))
     }
   }
@@ -226,7 +236,8 @@ final private class CrossMacroTreeMap(loggingEnabled: (Option[JFile], Int, Int) 
       receiverTypeParams: List[TypeDef],
       receiver: Option[ValDef],
       thisType: Option[Tree],
-      aliases: Map[TypeName, TypeDef]
+      aliases: Map[TypeName, TypeDef],
+      importsInReach: Boolean
   )
 
   private def rewriteHolder[T <: MemberDef](holder: T, addToCompanion: (TermName, List[Tree]) => Unit): T = {
@@ -243,22 +254,43 @@ final private class CrossMacroTreeMap(loggingEnabled: (Option[JFile], Int, Int) 
             implOwner = None,
             holderTypeParams = Nil,
             thisType = Some(SingletonTypeTree(Ident(md.name))),
-            aliases = Map.empty
+            aliases = Map.empty,
+            holderImports = false
           )
           untpd.cpy.ModuleDef(md)(md.name, cpy.Template(tpl)(body = body ++ impls)).asInstanceOf[T]
         case td: TypeDef =>
           val holderTypeParams = typeParamsOf(tpl.constr)
-          val thisType =
+          val holderType =
             if holderTypeParams.isEmpty then Ident(td.name)
             else AppliedTypeTree(Ident(td.name), holderTypeParams.map(t => Ident(t.name)))
+          // `this` of a trait with a self-type is also of that type, which the bundle method may require.
+          val thisType =
+            if tpl.self.tpt.isEmpty then holderType
+            else
+              AppliedTypeTree(
+                Select(Select(Ident(nme.ROOTPKG), termName("scala")), typeName("&")),
+                List(holderType, copy(tpl.self.tpt))
+              )
           // The implementations are in the companion object, where the holder's type aliases are not in scope.
           val aliases = tpl.body.collect {
             case alias: TypeDef if !alias.isClassDef && isAlias(alias.rhs) => alias.name.toTypeName -> alias
           }.toMap
-          val (body, impls) = rewriteBody(tpl.body, Some(td.name.toTermName), holderTypeParams, Some(thisType), aliases)
+          val (body, impls) = rewriteBody(
+            tpl.body,
+            Some(td.name.toTermName),
+            holderTypeParams,
+            Some(thisType),
+            aliases,
+            holderImports = hasImports(tpl)
+          )
           addToCompanion(td.name.toTermName, impls)
           cpy.TypeDef(td)(td.name, cpy.Template(tpl)(body = body)).asInstanceOf[T]
       }
+  }
+
+  private def hasImports(tpl: Template): Boolean = tpl.body.exists {
+    case _: Import => true
+    case _         => false
   }
 
   private def isAlias(rhs: Tree): Boolean = rhs match {
@@ -284,18 +316,27 @@ final private class CrossMacroTreeMap(loggingEnabled: (Option[JFile], Int, Int) 
       implOwner: Option[TermName],
       holderTypeParams: List[TypeDef],
       thisType: Option[Tree],
-      aliases: Map[TypeName, TypeDef]
+      aliases: Map[TypeName, TypeDef],
+      holderImports: Boolean
   ): (List[Tree], List[Tree]) =
     if !body.exists(hasEntryPoints) then (body, Nil)
     else {
       val entries: List[(DefDef, Enclosing)] = body.flatMap {
-        case dd: DefDef if isEntryPoint(dd) => List(dd -> Enclosing(holderTypeParams, Nil, None, thisType, aliases))
+        case dd: DefDef if isEntryPoint(dd) =>
+          List(dd -> Enclosing(holderTypeParams, Nil, None, thisType, aliases, importsInReach = !holderImports))
         case cls: TypeDef if isImplicitClassWithEntryPoints(cls) =>
           val classTpl = cls.rhs.asInstanceOf[Template]
           receiverOf(cls).fold(
             _ => Nil,
             receiver => {
-              val enclosing = Enclosing(holderTypeParams, typeParamsOf(classTpl.constr), Some(receiver), None, aliases)
+              val enclosing = Enclosing(
+                holderTypeParams,
+                typeParamsOf(classTpl.constr),
+                Some(receiver),
+                None,
+                aliases,
+                importsInReach = !holderImports && !hasImports(classTpl)
+              )
               classTpl.body.collect { case dd: DefDef if isEntryPoint(dd) => dd -> enclosing }
             }
           )
@@ -303,7 +344,8 @@ final private class CrossMacroTreeMap(loggingEnabled: (Option[JFile], Int, Int) 
           extensionReceiverOf(ext).fold(
             _ => Nil,
             { case (typeParams, receiver) =>
-              val enclosing = Enclosing(holderTypeParams, typeParams, Some(receiver), None, aliases)
+              val enclosing =
+                Enclosing(holderTypeParams, typeParams, Some(receiver), None, aliases, importsInReach = !holderImports)
               ext.methods.collect { case dd: DefDef if isEntryPoint(dd) => dd -> enclosing }
             }
           )
@@ -444,20 +486,23 @@ final private class CrossMacroTreeMap(loggingEnabled: (Option[JFile], Int, Int) 
     case other                  => other
   }
 
-  /** `CrossMacroBundle[B](select)` or `CrossMacroBundle[B].option1.option2(select)`. */
+  /** `CrossMacroBundle[B](select)` or `CrossMacroBundle[B].option1.option2(select)`, with the reference to
+    * `CrossMacroBundle` as written.
+    */
   private object Marker {
-    def unapply(tree: Tree): Option[(Tree, List[(String, Tree)], Tree)] = tree match {
+    def unapply(tree: Tree): Option[(Tree, Tree, List[(String, Tree)], Tree)] = tree match {
       case Apply(builder, List(select)) =>
-        steps(builder, Nil).map { case (bundle, options) => (bundle, options, select) }
+        steps(builder, Nil).map { case (reference, bundle, options) => (reference, bundle, options, select) }
       case Parens(inner)     => unapply(inner)
       case Block(Nil, inner) => unapply(inner)
       case _                 => None
     }
-    private def steps(tree: Tree, options: List[(String, Tree)]): Option[(Tree, List[(String, Tree)])] = tree match {
-      case TypeApply(fun, List(bundle)) if isNamed(fun, bundleAnnotation) => Some((bundle, options))
-      case Select(qualifier, name) => steps(qualifier, (name.toString, tree) :: options)
-      case _                       => None
-    }
+    private def steps(tree: Tree, options: List[(String, Tree)]): Option[(Tree, Tree, List[(String, Tree)])] =
+      tree match {
+        case TypeApply(fun, List(bundle)) if isNamed(fun, bundleAnnotation) => Some((fun, bundle, options))
+        case Select(qualifier, name) => steps(qualifier, (name.toString, tree) :: options)
+        case _                       => None
+      }
   }
 
   final private class Invalid(val tree: Tree, val message: String) extends Exception(message)
@@ -512,8 +557,8 @@ final private class CrossMacroTreeMap(loggingEnabled: (Option[JFile], Int, Int) 
         s"the kind of type parameter ${tparam.name} of $name is not supported (only A, F[_], F[_, _], ... and Alg[_[_]])"
       )
     }
-    val (bundleTpt, steps, selectFn) = dd.rhs match {
-      case Marker(bundle, options, select) => (bundle, options, select)
+    val (bundleReference, bundleTpt, steps, selectFn) = dd.rhs match {
+      case Marker(reference, bundle, options, select) => (reference, bundle, options, select)
       case other => invalid(other, s"the body of $name has to be CrossMacroBundle[Bundle](_.method(...))")
     }
     val options = parseOptions(steps.map(_._1)).fold(errors => invalid(steps.head._2, errors.mkString("\n")), identity)
@@ -629,7 +674,16 @@ final private class CrossMacroTreeMap(loggingEnabled: (Option[JFile], Int, Int) 
       case other        => invalid(other, s"${other.show} has to be a reference to a @$bundleAnnotation trait")
     }
     val newBundle = New(Select(bundleModule, typeName(bundleClass)), List(List(Ident(quotesName))))
-    val body = Block(ValDef(bundleName, TypeTree(), newBundle) :: ctors, bundleCall)
+    // The rewritten entry point mentions neither the annotation nor `CrossMacroBundle`, so `-Wunused:imports` would
+    // report their imports: the implementation refers to them, the way they were written, from annotations of a local
+    // value, which (unlike annotations of members) are typed only with the body, so they cannot cause cyclic references.
+    val importedNames =
+      if !enclosing.importsInReach then Nil
+      else
+        dd.mods.annotations.filter(isAnnotation(_, entryPointAnnotation)).map(copy) ++
+          asAnnotation(bundleReference).toList
+    val bundleVal = ValDef(bundleName, TypeTree(), newBundle).withMods(Modifiers(annotations = importedNames))
+    val body = Block(bundleVal :: ctors, bundleCall)
     val impl = DefDef(
       implName,
       ((if implTypeParams.isEmpty then Nil else List(implTypeParams)) ++
@@ -684,6 +738,16 @@ final private class CrossMacroTreeMap(loggingEnabled: (Option[JFile], Int, Int) 
   }
 
   private val thisArgument = "this"
+
+  /** `@CrossMacroBundle` written like the `CrossMacroBundle[B]` reference (the annotation and the object share it). */
+  private def asAnnotation(reference: Tree): Option[Tree] = {
+    val annotationType = reference match {
+      case Ident(n)     => Some(Ident(n.toTypeName))
+      case Select(q, n) => Some(Select(copy(q), n.toTypeName))
+      case _            => None
+    }
+    annotationType.map(tpt => positioned(Apply(Select(New(tpt), nme.CONSTRUCTOR), Nil), reference.span))
+  }
 
   /** `tpe` with the holder's type aliases replaced by what they stand for, so that it means the same in the holder's
     * companion object, where the implementation is.

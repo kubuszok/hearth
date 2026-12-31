@@ -912,7 +912,8 @@ Entry points can be defined:
     ```
 
    The bundle method takes an `Expr` of the holder's type: `Builder[From, Cfg]` for a class or a trait (with its type
-   parameters), `Holder.type` for an object. `this` goes into the entry point's first parameter list, also when that
+   parameters), `Holder.type` for an object - or of a supertype of it, also one coming from the trait's self-type
+   (`trait NamedCompat { this: Named => ... }` can pass `this` to a bundle method taking `Expr[Named]`). `this` goes into the entry point's first parameter list, also when that
    list is implicit: `def transform(implicit tc: TypeClass): To` passes `_.transform(this, tc)` to a bundle method
    taking `(holder: Expr[Holder], tc: Expr[TypeClass])`. A bundle method may declare supertypes of what entry points pass
    (`def withFieldConst(dsl: Expr[WithRuntimeDataStore], value: Expr[Any])` called as `_.withFieldConst(this, value)`):
@@ -1106,6 +1107,10 @@ private[mylib] trait ShowMacros extends ShowMacrosImpl with ScalaThreeHelpers { 
    without a prefix (`method(...)`) can be reported as ambiguous; `this.method(...)` works.
  - The annotations are recognized by name on Scala 3 (`@CrossMacro`, `@hearth.CrossMacro`), so do not rename them in
    an import.
+ - `-Wunused:imports` on Scala 3 sees the imports of `CrossMacro` and `CrossMacroBundle` as used, except an import
+   written in the body of a class or a trait with entry points (`trait Compat { import hearth.CrossMacro; ... }`):
+   their implementations are generated in its companion object, out of that import's reach, so import the
+   annotations at the top of the file.
  - As with any macro, changing a bundle method's body does not recompile the code that already expanded the macro in
    another module: clean the modules using the macros after changing them.
 
@@ -1677,6 +1682,12 @@ While all of these are inconvenient, they can usually be worked around. The issu
     the suppression is registered the way the compiler registers it for `@deprecated` definitions, which
     `-Wunused:nowarn` does not report, so the `-Wconf:msg=@nowarn annotation does not suppress:s` workaround can be
     removed.
+
+    Up to 0.4.7, under `-Wunused:implicits` (or `params`) with `-Wmacros:after`, a quote in a method with a `Type` that
+    the quote does not use (`def optionOf[A: Type, B: Type](a: Expr[A]) = Expr.quote(Option(Expr.splice(a)))`) was
+    reported as "evidence parameter ... in method workaround_N is never used", without a position, so no suppression
+    covered it. Since 0.4.8 the generated method takes only the `Type`s that the quote uses, so the
+    `-Wconf:msg=.* in method workaround_[0-9]+ is never used:s` workaround can be removed.
 
 ## Debugging
 

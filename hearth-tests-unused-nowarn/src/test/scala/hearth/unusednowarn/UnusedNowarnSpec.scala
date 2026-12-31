@@ -16,6 +16,10 @@ final class UnusedNowarnSpec extends MacroSuite {
       UnusedNowarnFixtures.mapIdentity(List("a", "b")) ==> List("a", "b")
     }
 
+    test("Expr.quote in a method with a type parameter that the quote does not use") {
+      UnusedNowarnFixtures.wrapIgnoring[Int, String](1) ==> Some(1)
+    }
+
     test("Expr.quote with a spliced value") {
       UnusedNowarnFixtures.describe[Int] <==> "type: scala.Int"
     }

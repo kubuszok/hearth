@@ -1091,6 +1091,7 @@ final class CrossQuotesMacros(val c: blackbox.Context) extends ShowCodePrettySca
     } else
       {
         var skipWorkaround = true
+        val usedParams = scala.collection.mutable.Set.empty[Int]
 
         val workaround: TermName = freshName("workaround")
         val paramDefs: Seq[TypeDef] = importedUnderlying.map(_._1)
@@ -1118,18 +1119,23 @@ final class CrossQuotesMacros(val c: blackbox.Context) extends ShowCodePrettySca
         def fixWorkaroundBody(patchBody: DefDef => c.Tree): c.Tree = {
           val Block(List(ctxVal, ctxImport, unpatchedDef: DefDef), callDef) = c.typecheck(uncheckedResultPrototype)
           val patchedBody = patchBody(unpatchedDef)
+          // Every `Type` in scope is a candidate, but a tag that the patched type does not mention would be reported by
+          // `-Wunused:implicits` under `-Wmacros:after` - without a position, so no suppression of the expansion covers
+          // it. The type parameters stay: the bounds of the used ones can mention the others.
+          val usedVparamss = unpatchedDef.vparamss.map(_.zipWithIndex.collect { case (p, i) if usedParams(i) => p })
           val patchedDef = treeCopy.DefDef(
             unpatchedDef,
             unpatchedDef.mods,
             unpatchedDef.name,
             unpatchedDef.tparams ++ existentialTypeParams,
-            unpatchedDef.vparamss,
+            usedVparamss,
             unpatchedDef.tpt,
             patchedBody
           )
           val patchedCall = callDef match {
-            case Apply(TypeApply(fun, typeArgs), args) if existentialTypeArgs.nonEmpty =>
-              Apply(TypeApply(fun, typeArgs ++ existentialTypeArgs), args)
+            case Apply(TypeApply(fun, typeArgs), args) =>
+              val usedArgs = args.zipWithIndex.collect { case (arg, i) if usedParams(i) => arg }
+              Apply(TypeApply(fun, typeArgs ++ existentialTypeArgs), usedArgs)
             case _ => callDef
           }
           if (skipWorkaround) noInjectResult
@@ -1152,6 +1158,7 @@ final class CrossQuotesMacros(val c: blackbox.Context) extends ShowCodePrettySca
               if (index < 0) oldType
               else {
                 skipWorkaround = false
+                usedParams += index
                 paramTpes(index)
               }
             }

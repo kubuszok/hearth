@@ -359,6 +359,73 @@ final class CrossMacroCompileErrorsSpec extends MacroSuite {
     }
   }
 
+  group("@CrossMacroBundle and @CrossMacro keep the imports of the annotations used") {
+
+    val unusedImports =
+      if (isScala3) Seq("-Wunused:all", "-Werror") else Seq("-Wunused:imports", "-Wmacros:after", "-Werror")
+
+    test("imported by name, in a bundle and in entry points of an object and of a trait") {
+      compile(
+        "NameMacros.scala" ->
+          """package negtest
+            |
+            |import hearth.{CrossMacroBundle, MacroCommons}
+            |
+            |@CrossMacroBundle
+            |trait NameMacros { this: MacroCommons =>
+            |  def nameOf[A: Type]: Expr[String] = Expr(Type[A].plainPrint)
+            |}
+            |""".stripMargin,
+        "Names.scala" ->
+          """package negtest
+            |
+            |import hearth.{CrossMacro, CrossMacroBundle}
+            |
+            |object Names {
+            |  @CrossMacro def nameOf[A]: String = CrossMacroBundle[NameMacros](_.nameOf[A])
+            |}
+            |
+            |trait NamesSupport {
+            |  @CrossMacro def nameOf[A]: String = CrossMacroBundle[NameMacros](_.nameOf[A])
+            |}
+            |""".stripMargin,
+        "QualifiedNames.scala" ->
+          """package negtest
+            |
+            |import hearth.CrossMacro
+            |
+            |object QualifiedNames {
+            |  @CrossMacro def nameOf[A]: String = hearth.CrossMacroBundle[NameMacros](_.nameOf[A])
+            |}
+            |""".stripMargin
+      )((macroAnnotations ++ unusedImports)*).checkNot("warning", "error")
+    }
+
+    test("imported in the body of a trait, out of reach of the implementations in its companion: still compiles") {
+      compile(
+        "NameMacros.scala" ->
+          """package negtest
+            |
+            |import hearth._
+            |
+            |@CrossMacroBundle
+            |trait NameMacros { this: MacroCommons =>
+            |  def nameOf[A: Type]: Expr[String] = Expr(Type[A].plainPrint)
+            |}
+            |""".stripMargin,
+        "Names.scala" ->
+          """package negtest
+            |
+            |trait NamesSupport {
+            |  import hearth.{CrossMacro, CrossMacroBundle}
+            |
+            |  @CrossMacro def nameOf[A]: String = CrossMacroBundle[NameMacros](_.nameOf[A])
+            |}
+            |""".stripMargin
+      )(macroAnnotations*).checkNot("error")
+    }
+  }
+
   group("the Scala 3 plugin lets a macro be used in the compilation that defines it") {
 
     test("a file using a macro of another file of the same compilation compiles when compiled again") {

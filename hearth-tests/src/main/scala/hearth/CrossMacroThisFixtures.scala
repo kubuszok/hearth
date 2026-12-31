@@ -119,6 +119,11 @@ private[hearth] trait CrossMacroThisBundle { this: MacroCommons & CrossMacroHelp
     Expr.quote(Expr.splice(holder).name + " of " + Expr.splice(typeName))
   }
 
+  def describeNamed[X: Type](holder: Expr[CrossMacroNamed]): Expr[String] = {
+    val typeName = Expr(Type[X].plainPrint)
+    Expr.quote(Expr.splice(holder).name + " of " + Expr.splice(typeName))
+  }
+
   def describeObject(holder: Expr[CrossMacroThisObject.type]): Expr[String] =
     Expr.quote(Expr.splice(holder).name)
 
@@ -200,6 +205,18 @@ trait CrossMacroThisTrait[X] {
 
   @CrossMacro
   def describeThis: String = CrossMacroBundle[CrossMacroThisBundle](_.describeTrait[X](this))
+}
+
+trait CrossMacroNamed {
+
+  def name: String
+}
+
+// `this` is a `CrossMacroNamed` only through the self-type.
+trait CrossMacroSelfTypedHolder[X] { this: CrossMacroNamed =>
+
+  @CrossMacro
+  def describeNamed: String = CrossMacroBundle[CrossMacroThisBundle](_.describeNamed[X](this))
 }
 
 object CrossMacroThisObject {

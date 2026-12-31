@@ -16,6 +16,9 @@ trait UnusedNowarnFixturesImpl { this: MacroCommons =>
   // would report.
   def mapIdentity[A: Type](list: Expr[List[A]]): Expr[List[A]] = Expr.quote(Expr.splice(list).map(a => a))
 
+  // Every `Type` of the enclosing method is a candidate for the generated method, also those the quote does not use.
+  def wrapIgnoring[A: Type, B: Type](a: Expr[A]): Expr[Option[A]] = Expr.quote(_root_.scala.Option(Expr.splice(a)))
+
   def describe[A: Type]: Expr[String] = {
     val name = Expr(Type.plainPrint[A])
     Expr.quote("type: " + Expr.splice(name))
@@ -69,6 +72,8 @@ final private class UnusedNowarnFixtures(val c: blackbox.Context)
 
   def mapIdentityImpl[A: c.WeakTypeTag](list: c.Expr[List[A]]): c.Expr[List[A]] = mapIdentity[A](list)
 
+  def wrapIgnoringImpl[A: c.WeakTypeTag, B: c.WeakTypeTag](a: c.Expr[A]): c.Expr[Option[A]] = wrapIgnoring[A, B](a)
+
   def describeImpl[A: c.WeakTypeTag]: c.Expr[String] = describe[A]
 
   def literalTypeImpl: c.Expr[String] = literalType
@@ -91,6 +96,8 @@ object UnusedNowarnFixtures {
   def wrap[A](a: A): Option[A] = macro UnusedNowarnFixtures.wrapImpl[A]
 
   def mapIdentity[A](list: List[A]): List[A] = macro UnusedNowarnFixtures.mapIdentityImpl[A]
+
+  def wrapIgnoring[A, B](a: A): Option[A] = macro UnusedNowarnFixtures.wrapIgnoringImpl[A, B]
 
   def describe[A]: String = macro UnusedNowarnFixtures.describeImpl[A]
 
