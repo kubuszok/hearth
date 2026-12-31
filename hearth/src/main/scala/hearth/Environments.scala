@@ -802,7 +802,7 @@ trait Environments extends EnvironmentCrossQuotesSupport { env: MacroCommons =>
         // No provider could be instantiated at all (e.g. every candidate threw, or the only service jar has a
         // forward-incompatible TASTy file): `LoaderFailed` keeps the cause visible.
         case Right(loaded) if loaded.services.isEmpty && loaded.failures.nonEmpty =>
-          ExtensionLoadingResult.LoaderFailed(loaded.failures.head._2)
+          new ExtensionLoadingResult.LoaderFailed(loaded.failures.head._2)
         case Right(loaded) =>
           // Providers that could not be instantiated (e.g. one unloadable extension jar next to Hearth's built-ins)
           // were skipped, so that a single broken jar does not fail EVERY derivation in the module. They are NOT
@@ -812,10 +812,10 @@ trait Environments extends EnvironmentCrossQuotesSupport { env: MacroCommons =>
           val (failure, success) = sorted.partitionMap(safeLoadExtension)
           val loadedExtensions = ListSet.from(success)
           NonEmptyMap.fromListMap(ListMap.from(failure)) match {
-            case Some(failed) => ExtensionLoadingResult.SomeFailed(loadedExtensions, failed)
-            case None         => ExtensionLoadingResult.AllLoaded(loadedExtensions)
+            case Some(failed) => new ExtensionLoadingResult.SomeFailed(loadedExtensions, failed)
+            case None         => new ExtensionLoadingResult.AllLoaded(loadedExtensions)
           }
-        case Left(error) => ExtensionLoadingResult.LoaderFailed(error)
+        case Left(error) => new ExtensionLoadingResult.LoaderFailed(error)
       }
     }
   }
@@ -849,20 +849,77 @@ trait Environments extends EnvironmentCrossQuotesSupport { env: MacroCommons =>
     type Loaded[Extension] = ListSet[Extension]
     type Failed[Extension] = NonEmptyMap[Extension, Throwable]
 
-    case class AllLoaded[Extension](
-        loadedExtensions: Loaded[Extension]
-    ) extends ExtensionLoadingResult[Extension]
+    class AllLoaded[Extension] private[hearth] (val loadedExtensions: Loaded[Extension])
+        extends ExtensionLoadingResult[Extension] {
+      override def productPrefix: String = "AllLoaded"
+      override def productArity: Int = 1
+      override def productElement(n: Int): Any = n match {
+        case 0 => loadedExtensions; case _ => throw new IndexOutOfBoundsException(n.toString)
+      }
+      override def canEqual(that: Any): Boolean = that.isInstanceOf[AllLoaded[?]]
+      override def equals(other: Any): Boolean = other match {
+        case that: AllLoaded[?] => that.canEqual(this) && productIterator.sameElements(that.productIterator)
+        case _                  => false
+      }
+      override def hashCode: Int = (productPrefix, productIterator.toList).##
+      override def toString: String = scala.runtime.ScalaRunTime._toString(this)
+    }
+    object AllLoaded {
+      @deprecated("AllLoaded is created by Hearth; it will not be constructible in 1.0", "0.5.0")
+      def apply[Extension](loadedExtensions: Loaded[Extension]): AllLoaded[Extension] =
+        new AllLoaded[Extension](loadedExtensions)
 
-    case class SomeFailed[Extension](
-        loadedExtensions: Loaded[Extension],
-        errors: Failed[Extension]
-    ) extends ExtensionLoadingResult[Extension]
+      /** Extracts the fields of 0.4. Fields added later are read through the accessors. */
+      def unapply[Extension](value: AllLoaded[Extension]): Some[Loaded[Extension]] = Some(value.loadedExtensions)
+    }
 
-    case class LoaderFailed[Extension](
-        error: Throwable
-    ) extends ExtensionLoadingResult[Extension] {
+    class SomeFailed[Extension] private[hearth] (val loadedExtensions: Loaded[Extension], val errors: Failed[Extension])
+        extends ExtensionLoadingResult[Extension] {
+      override def productPrefix: String = "SomeFailed"
+      override def productArity: Int = 2
+      override def productElement(n: Int): Any = n match {
+        case 0 => loadedExtensions; case 1 => errors; case _ => throw new IndexOutOfBoundsException(n.toString)
+      }
+      override def canEqual(that: Any): Boolean = that.isInstanceOf[SomeFailed[?]]
+      override def equals(other: Any): Boolean = other match {
+        case that: SomeFailed[?] => that.canEqual(this) && productIterator.sameElements(that.productIterator)
+        case _                   => false
+      }
+      override def hashCode: Int = (productPrefix, productIterator.toList).##
+      override def toString: String = scala.runtime.ScalaRunTime._toString(this)
+    }
+    object SomeFailed {
+      @deprecated("SomeFailed is created by Hearth; it will not be constructible in 1.0", "0.5.0")
+      def apply[Extension](loadedExtensions: Loaded[Extension], errors: Failed[Extension]): SomeFailed[Extension] =
+        new SomeFailed[Extension](loadedExtensions, errors)
 
+      /** Extracts the fields of 0.4. Fields added later are read through the accessors. */
+      def unapply[Extension](value: SomeFailed[Extension]): Some[(Loaded[Extension], Failed[Extension])] = Some(
+        (value.loadedExtensions, value.errors)
+      )
+    }
+
+    class LoaderFailed[Extension] private[hearth] (val error: Throwable) extends ExtensionLoadingResult[Extension] {
       override def loadedExtensions: Loaded[Extension] = ListSet.empty
+      override def productPrefix: String = "LoaderFailed"
+      override def productArity: Int = 1
+      override def productElement(n: Int): Any = n match {
+        case 0 => error; case _ => throw new IndexOutOfBoundsException(n.toString)
+      }
+      override def canEqual(that: Any): Boolean = that.isInstanceOf[LoaderFailed[?]]
+      override def equals(other: Any): Boolean = other match {
+        case that: LoaderFailed[?] => that.canEqual(this) && productIterator.sameElements(that.productIterator)
+        case _                     => false
+      }
+      override def hashCode: Int = (productPrefix, productIterator.toList).##
+      override def toString: String = scala.runtime.ScalaRunTime._toString(this)
+    }
+    object LoaderFailed {
+      @deprecated("LoaderFailed is created by Hearth; it will not be constructible in 1.0", "0.5.0")
+      def apply[Extension](error: Throwable): LoaderFailed[Extension] = new LoaderFailed[Extension](error)
+
+      /** Extracts the fields of 0.4. Fields added later are read through the accessors. */
+      def unapply[Extension](value: LoaderFailed[Extension]): Some[Throwable] = Some(value.error)
     }
   }
 

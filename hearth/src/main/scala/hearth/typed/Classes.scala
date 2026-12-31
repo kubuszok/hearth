@@ -118,9 +118,27 @@ trait Classes { this: MacroCommons =>
       *
       * @since 0.3.0
       */
-    case class Compatible[V](value: V) extends ClassViewResult[V] {
+    class Compatible[V] private[hearth] (val value: V) extends ClassViewResult[V] {
       def toOption: Option[V] = Some(value)
       def toEither: Either[String, V] = Right(value)
+      override def productPrefix: String = "Compatible"
+      override def productArity: Int = 1
+      override def productElement(n: Int): Any = n match {
+        case 0 => value; case _ => throw new IndexOutOfBoundsException(n.toString)
+      }
+      override def canEqual(that: Any): Boolean = that.isInstanceOf[Compatible[?]]
+      override def equals(other: Any): Boolean = other match {
+        case that: Compatible[?] => that.canEqual(this) && productIterator.sameElements(that.productIterator)
+        case _                   => false
+      }
+      override def hashCode: Int = (productPrefix, productIterator.toList).##
+      override def toString: String = scala.runtime.ScalaRunTime._toString(this)
+    }
+    object Compatible {
+      def apply[V](value: V): Compatible[V] = new Compatible[V](value)
+
+      /** Extracts the fields of 0.4. Fields added later are read through the accessors. */
+      def unapply[V](value: Compatible[V]): Some[V] = Some(value.value)
     }
 
     /** The type is incompatible with the requested class view.
@@ -1788,48 +1806,232 @@ trait Classes { this: MacroCommons =>
   }
   object AnonymousInstanceError {
 
-    case class TypeIsFinal(tpe: ??) extends AnonymousInstanceError {
+    class TypeIsFinal private[hearth] (val tpe: ??) extends AnonymousInstanceError {
       def message: String = s"Cannot create anonymous instance of final type ${tpe.plainPrint}"
+      override def productPrefix: String = "TypeIsFinal"
+      override def productArity: Int = 1
+      override def productElement(n: Int): Any = n match {
+        case 0 => tpe; case _ => throw new IndexOutOfBoundsException(n.toString)
+      }
+      override def canEqual(that: Any): Boolean = that.isInstanceOf[TypeIsFinal]
+      override def equals(other: Any): Boolean = other match {
+        case that: TypeIsFinal => that.canEqual(this) && productIterator.sameElements(that.productIterator)
+        case _                 => false
+      }
+      override def hashCode: Int = (productPrefix, productIterator.toList).##
+      override def toString: String = scala.runtime.ScalaRunTime._toString(this)
+    }
+    object TypeIsFinal {
+      @deprecated("TypeIsFinal is created by Hearth; it will not be constructible in 1.0", "0.5.0")
+      def apply(tpe: ??): TypeIsFinal = new TypeIsFinal(tpe)
+
+      /** Extracts the fields of 0.4. Fields added later are read through the accessors. */
+      def unapply(value: TypeIsFinal): Some[??] = Some(value.tpe)
     }
 
-    case class TypeIsSealed(tpe: ??) extends AnonymousInstanceError {
+    class TypeIsSealed private[hearth] (val tpe: ??) extends AnonymousInstanceError {
       def message: String = s"Cannot create anonymous instance of sealed type ${tpe.plainPrint}"
+      override def productPrefix: String = "TypeIsSealed"
+      override def productArity: Int = 1
+      override def productElement(n: Int): Any = n match {
+        case 0 => tpe; case _ => throw new IndexOutOfBoundsException(n.toString)
+      }
+      override def canEqual(that: Any): Boolean = that.isInstanceOf[TypeIsSealed]
+      override def equals(other: Any): Boolean = other match {
+        case that: TypeIsSealed => that.canEqual(this) && productIterator.sameElements(that.productIterator)
+        case _                  => false
+      }
+      override def hashCode: Int = (productPrefix, productIterator.toList).##
+      override def toString: String = scala.runtime.ScalaRunTime._toString(this)
+    }
+    object TypeIsSealed {
+      @deprecated("TypeIsSealed is created by Hearth; it will not be constructible in 1.0", "0.5.0")
+      def apply(tpe: ??): TypeIsSealed = new TypeIsSealed(tpe)
+
+      /** Extracts the fields of 0.4. Fields added later are read through the accessors. */
+      def unapply(value: TypeIsSealed): Some[??] = Some(value.tpe)
     }
 
-    case class TypeInaccessible(tpe: ??) extends AnonymousInstanceError {
+    class TypeInaccessible private[hearth] (val tpe: ??) extends AnonymousInstanceError {
       def message: String = s"Type ${tpe.plainPrint} is not accessible at the call site"
+      override def productPrefix: String = "TypeInaccessible"
+      override def productArity: Int = 1
+      override def productElement(n: Int): Any = n match {
+        case 0 => tpe; case _ => throw new IndexOutOfBoundsException(n.toString)
+      }
+      override def canEqual(that: Any): Boolean = that.isInstanceOf[TypeInaccessible]
+      override def equals(other: Any): Boolean = other match {
+        case that: TypeInaccessible => that.canEqual(this) && productIterator.sameElements(that.productIterator)
+        case _                      => false
+      }
+      override def hashCode: Int = (productPrefix, productIterator.toList).##
+      override def toString: String = scala.runtime.ScalaRunTime._toString(this)
+    }
+    object TypeInaccessible {
+      @deprecated("TypeInaccessible is created by Hearth; it will not be constructible in 1.0", "0.5.0")
+      def apply(tpe: ??): TypeInaccessible = new TypeInaccessible(tpe)
+
+      /** Extracts the fields of 0.4. Fields added later are read through the accessors. */
+      def unapply(value: TypeInaccessible): Some[??] = Some(value.tpe)
     }
 
-    case class ConstructorInaccessible(tpe: ??, constructor: Method) extends AnonymousInstanceError {
+    class ConstructorInaccessible private[hearth] (val tpe: ??, val constructor: Method)
+        extends AnonymousInstanceError {
       def message: String =
         s"No accessible constructor for ${tpe.plainPrint}: ${constructor.asUntyped.plainPrint(tpe.asUntyped)}"
+      override def productPrefix: String = "ConstructorInaccessible"
+      override def productArity: Int = 2
+      override def productElement(n: Int): Any = n match {
+        case 0 => tpe; case 1 => constructor; case _ => throw new IndexOutOfBoundsException(n.toString)
+      }
+      override def canEqual(that: Any): Boolean = that.isInstanceOf[ConstructorInaccessible]
+      override def equals(other: Any): Boolean = other match {
+        case that: ConstructorInaccessible => that.canEqual(this) && productIterator.sameElements(that.productIterator)
+        case _                             => false
+      }
+      override def hashCode: Int = (productPrefix, productIterator.toList).##
+      override def toString: String = scala.runtime.ScalaRunTime._toString(this)
+    }
+    object ConstructorInaccessible {
+      @deprecated("ConstructorInaccessible is created by Hearth; it will not be constructible in 1.0", "0.5.0")
+      def apply(tpe: ??, constructor: Method): ConstructorInaccessible = new ConstructorInaccessible(tpe, constructor)
+
+      /** Extracts the fields of 0.4. Fields added later are read through the accessors. */
+      def unapply(value: ConstructorInaccessible): Some[(??, Method)] = Some((value.tpe, value.constructor))
     }
 
-    case class MultipleClassParents(types: List[??]) extends AnonymousInstanceError {
+    class MultipleClassParents private[hearth] (val types: List[??]) extends AnonymousInstanceError {
       def message: String =
         s"At most one class parent allowed, got: ${types.map(_.plainPrint).mkString(", ")}"
+      override def productPrefix: String = "MultipleClassParents"
+      override def productArity: Int = 1
+      override def productElement(n: Int): Any = n match {
+        case 0 => types; case _ => throw new IndexOutOfBoundsException(n.toString)
+      }
+      override def canEqual(that: Any): Boolean = that.isInstanceOf[MultipleClassParents]
+      override def equals(other: Any): Boolean = other match {
+        case that: MultipleClassParents => that.canEqual(this) && productIterator.sameElements(that.productIterator)
+        case _                          => false
+      }
+      override def hashCode: Int = (productPrefix, productIterator.toList).##
+      override def toString: String = scala.runtime.ScalaRunTime._toString(this)
+    }
+    object MultipleClassParents {
+      @deprecated("MultipleClassParents is created by Hearth; it will not be constructible in 1.0", "0.5.0")
+      def apply(types: List[??]): MultipleClassParents = new MultipleClassParents(types)
+
+      /** Extracts the fields of 0.4. Fields added later are read through the accessors. */
+      def unapply(value: MultipleClassParents): Some[List[??]] = Some(value.types)
     }
 
-    case class MissingRequiredOverride(method: Method) extends AnonymousInstanceError {
+    class MissingRequiredOverride private[hearth] (val method: Method) extends AnonymousInstanceError {
       def message: String =
         s"Missing required override: ${method.name} (${method.asUntyped.plainPrint(method.untypedInstanceType)})"
+      override def productPrefix: String = "MissingRequiredOverride"
+      override def productArity: Int = 1
+      override def productElement(n: Int): Any = n match {
+        case 0 => method; case _ => throw new IndexOutOfBoundsException(n.toString)
+      }
+      override def canEqual(that: Any): Boolean = that.isInstanceOf[MissingRequiredOverride]
+      override def equals(other: Any): Boolean = other match {
+        case that: MissingRequiredOverride => that.canEqual(this) && productIterator.sameElements(that.productIterator)
+        case _                             => false
+      }
+      override def hashCode: Int = (productPrefix, productIterator.toList).##
+      override def toString: String = scala.runtime.ScalaRunTime._toString(this)
+    }
+    object MissingRequiredOverride {
+      @deprecated("MissingRequiredOverride is created by Hearth; it will not be constructible in 1.0", "0.5.0")
+      def apply(method: Method): MissingRequiredOverride = new MissingRequiredOverride(method)
+
+      /** Extracts the fields of 0.4. Fields added later are read through the accessors. */
+      def unapply(value: MissingRequiredOverride): Some[Method] = Some(value.method)
     }
 
-    case class CannotOverrideFinalMethod(method: Method) extends AnonymousInstanceError {
+    class CannotOverrideFinalMethod private[hearth] (val method: Method) extends AnonymousInstanceError {
       def message: String =
         s"Cannot override final method: ${method.name} (${method.asUntyped.plainPrint(method.untypedInstanceType)})"
+      override def productPrefix: String = "CannotOverrideFinalMethod"
+      override def productArity: Int = 1
+      override def productElement(n: Int): Any = n match {
+        case 0 => method; case _ => throw new IndexOutOfBoundsException(n.toString)
+      }
+      override def canEqual(that: Any): Boolean = that.isInstanceOf[CannotOverrideFinalMethod]
+      override def equals(other: Any): Boolean = other match {
+        case that: CannotOverrideFinalMethod =>
+          that.canEqual(this) && productIterator.sameElements(that.productIterator)
+        case _ => false
+      }
+      override def hashCode: Int = (productPrefix, productIterator.toList).##
+      override def toString: String = scala.runtime.ScalaRunTime._toString(this)
+    }
+    object CannotOverrideFinalMethod {
+      @deprecated("CannotOverrideFinalMethod is created by Hearth; it will not be constructible in 1.0", "0.5.0")
+      def apply(method: Method): CannotOverrideFinalMethod = new CannotOverrideFinalMethod(method)
+
+      /** Extracts the fields of 0.4. Fields added later are read through the accessors. */
+      def unapply(value: CannotOverrideFinalMethod): Some[Method] = Some(value.method)
     }
 
-    case class DiamondConflict(methodName: String, sources: List[??]) extends AnonymousInstanceError {
+    class DiamondConflict private[hearth] (val methodName: String, val sources: List[??])
+        extends AnonymousInstanceError {
       def message: String =
         s"Diamond conflict for method '$methodName' — conflicting implementations from: ${sources.map(_.plainPrint).mkString(", ")}"
+      override def productPrefix: String = "DiamondConflict"
+      override def productArity: Int = 2
+      override def productElement(n: Int): Any = n match {
+        case 0 => methodName; case 1 => sources; case _ => throw new IndexOutOfBoundsException(n.toString)
+      }
+      override def canEqual(that: Any): Boolean = that.isInstanceOf[DiamondConflict]
+      override def equals(other: Any): Boolean = other match {
+        case that: DiamondConflict => that.canEqual(this) && productIterator.sameElements(that.productIterator)
+        case _                     => false
+      }
+      override def hashCode: Int = (productPrefix, productIterator.toList).##
+      override def toString: String = scala.runtime.ScalaRunTime._toString(this)
+    }
+    object DiamondConflict {
+      @deprecated("DiamondConflict is created by Hearth; it will not be constructible in 1.0", "0.5.0")
+      def apply(methodName: String, sources: List[??]): DiamondConflict = new DiamondConflict(methodName, sources)
+
+      /** Extracts the fields of 0.4. Fields added later are read through the accessors. */
+      def unapply(value: DiamondConflict): Some[(String, List[??])] = Some((value.methodName, value.sources))
     }
 
     /** @since 0.4.6 */
-    case class MissingTypeMemberDefinition(name: String, declaredIn: ??) extends AnonymousInstanceError {
+    class MissingTypeMemberDefinition private[hearth] (val name: String, val declaredIn: ??)
+        extends AnonymousInstanceError {
       def message: String =
         s"Missing definition of abstract type member: $name (declared in ${declaredIn.plainPrint}); define it with " +
           "the `typeMemberDefinitions` of `construct`, or fix it with a refinement of the instantiated type"
+      override def productPrefix: String = "MissingTypeMemberDefinition"
+      override def productArity: Int = 2
+      override def productElement(n: Int): Any = n match {
+        case 0 => name; case 1 => declaredIn; case _ => throw new IndexOutOfBoundsException(n.toString)
+      }
+      override def canEqual(that: Any): Boolean = that.isInstanceOf[MissingTypeMemberDefinition]
+      override def equals(other: Any): Boolean = other match {
+        case that: MissingTypeMemberDefinition =>
+          that.canEqual(this) && productIterator.sameElements(that.productIterator)
+        case _ => false
+      }
+      override def hashCode: Int = (productPrefix, productIterator.toList).##
+      override def toString: String = scala.runtime.ScalaRunTime._toString(this)
+    }
+    object MissingTypeMemberDefinition {
+      @deprecated("MissingTypeMemberDefinition is created by Hearth; it will not be constructible in 1.0", "0.5.0")
+      def apply(name: String, declaredIn: ??): MissingTypeMemberDefinition =
+        new MissingTypeMemberDefinition(name, declaredIn)
+
+      /** Extracts the fields of 0.4. Fields added later are read through the accessors. */
+      def unapply(value: MissingTypeMemberDefinition): Some[(String, ??)] = Some((value.name, value.declaredIn))
+    }
+
+    /** Not an error: it exists so that a match on [[AnonymousInstanceError]] needs a `case _`, which keeps such a match
+      * compiling and working when a later version adds a kind of error.
+      */
+    private[hearth] case object ReservedForFutureCases extends AnonymousInstanceError {
+      def message: String = "reserved"
     }
   }
 
@@ -2166,7 +2368,8 @@ trait Classes { this: MacroCommons =>
 
       val typeMembersByName = abstractTypeMembers.map(member => member.name -> member).toMap
       abstractTypeMembers.filterNot(member => member.isFixed || typeMemberDefinitions.contains(member.name)).foreach {
-        member => errors += AnonymousInstanceError.MissingTypeMemberDefinition(member.name, member.declaredIn).message
+        member =>
+          errors += new AnonymousInstanceError.MissingTypeMemberDefinition(member.name, member.declaredIn).message
       }
       typeMemberDefinitions.toList.sortBy(_._1).foreach { case (name, definition) =>
         typeMembersByName.get(name) match {
@@ -2185,17 +2388,20 @@ trait Classes { this: MacroCommons =>
 
       val overriddenFinals = overrides.keys.filter(_.isFinal).toList
       overriddenFinals.foreach { m =>
-        errors += AnonymousInstanceError.CannotOverrideFinalMethod(m.asTyped[A]).message
+        errors += new AnonymousInstanceError.CannotOverrideFinalMethod(m.asTyped[A]).message
       }
 
       val missingRequired = mustOverride.filterNot(cm => overrides.contains(cm.method.asUntyped))
       missingRequired.foreach { cm =>
-        errors += AnonymousInstanceError.MissingRequiredOverride(cm.method).message
+        errors += new AnonymousInstanceError.MissingRequiredOverride(cm.method).message
       }
 
       val unresolvedDiamonds = diamondConflicts.filterNot(cm => overrides.contains(cm.method.asUntyped))
       unresolvedDiamonds.foreach { cm =>
-        errors += AnonymousInstanceError.DiamondConflict(cm.method.name, conflictingImplementationSources(cm)).message
+        errors += new AnonymousInstanceError.DiamondConflict(
+          cm.method.name,
+          conflictingImplementationSources(cm)
+        ).message
       }
 
       classParent match {
@@ -2489,9 +2695,9 @@ trait Classes { this: MacroCommons =>
 
       val incompatibility: Option[AnonymousInstanceError] =
         firstPart(_.asUntyped.isFinal)
-          .map(AnonymousInstanceError.TypeIsFinal(_))
-          .orElse(firstPart(_.asUntyped.isSealed).map(AnonymousInstanceError.TypeIsSealed(_)))
-          .orElse(firstPart(!_.asUntyped.isAvailable(AtCallSite)).map(AnonymousInstanceError.TypeInaccessible(_)))
+          .map(new AnonymousInstanceError.TypeIsFinal(_))
+          .orElse(firstPart(_.asUntyped.isSealed).map(new AnonymousInstanceError.TypeIsSealed(_)))
+          .orElse(firstPart(!_.asUntyped.isAvailable(AtCallSite)).map(new AnonymousInstanceError.TypeInaccessible(_)))
       incompatibility match {
         case Some(error) => ClassViewResult.Incompatible(error.message)
         case None        => parseParents[A](targetParts ++ mixins.flatMap(classParts))
@@ -2504,7 +2710,7 @@ trait Classes { this: MacroCommons =>
       val traitParentsList = allParentTypes.filter(p => p.asUntyped.isTrait)
 
       if (classParents.sizeIs > 1)
-        ClassViewResult.Incompatible(AnonymousInstanceError.MultipleClassParents(classParents).message)
+        ClassViewResult.Incompatible(new AnonymousInstanceError.MultipleClassParents(classParents).message)
       else {
         val classParentValidation: Either[String, Option[(??, List[Method])]] = classParents.headOption match {
           case None     => Right(None)
@@ -2514,7 +2720,7 @@ trait Classes { this: MacroCommons =>
             if (accessibleCtors.isEmpty)
               Left(
                 ctors.headOption
-                  .map(c => AnonymousInstanceError.ConstructorInaccessible(cp, c).message)
+                  .map(c => new AnonymousInstanceError.ConstructorInaccessible(cp, c).message)
                   .getOrElse(s"${cp.plainPrint} has no constructors")
               )
             else
