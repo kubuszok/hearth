@@ -93,6 +93,7 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
       * @return
       *   uncolored, source-like rendering of `expr`
       */
+    @deprecated("use Expr.print(expr, PrintOptions.plain)", "0.5.0")
     def plainPrint[A](expr: Expr[A]): String
 
     /** ANSI-colored, source-like rendering for human display only (compiler messages, logs); use [[plainPrint]] for
@@ -115,6 +116,7 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
       * @return
       *   colored, source-like rendering of `expr`
       */
+    @deprecated("use Expr.print(expr, PrintOptions.pretty)", "0.5.0")
     def prettyPrint[A](expr: Expr[A]): String
 
     /** Uncolored dump of the raw compiler AST (tree structure, not source-like code) — for debugging tree shape; see
@@ -127,6 +129,7 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
       * @return
       *   uncolored dump of the underlying compiler AST
       */
+    @deprecated("use Expr.printAST(expr, PrintOptions.plain)", "0.5.0")
     def plainAST[A](expr: Expr[A]): String
 
     /** ANSI-colored dump of the raw compiler AST (tree structure, not source-like code) — for debugging tree shape; see
@@ -139,7 +142,31 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
       * @return
       *   colored dump of the underlying compiler AST
       */
+    @deprecated("use Expr.printAST(expr, PrintOptions.pretty)", "0.5.0")
     def prettyAST[A](expr: Expr[A]): String
+
+    /** Renders `expr` as source-like code, as `options` say: with [[PrintOptions.plain]] for comparing and asserting,
+      * with [[PrintOptions.pretty]] (ANSI colors) for logs and compiler messages.
+      *
+      * @see
+      *   https://scala-hearth.readthedocs.io/en/stable/better-printers/
+      *
+      * @since 0.5.0
+      */
+    final def print[A](expr: Expr[A], options: PrintOptions): String =
+      if (options.shortTypeNames) ???
+      else if (options.highlighted) prettyPrint(expr)
+      else plainPrint(expr)
+
+    /** Renders the compiler's tree of `expr` (its structure, not source-like code), as `options` say - for debugging
+      * the shape of a tree.
+      *
+      * @since 0.5.0
+      */
+    final def printAST[A](expr: Expr[A], options: PrintOptions): String =
+      if (options.shortTypeNames) ???
+      else if (options.highlighted) prettyAST(expr)
+      else plainAST(expr)
 
     /** Summons an implicit / given of type `A` at the macro-expansion point, returning a [[SummoningResult]] that
       * distinguishes found / ambiguous / diverging / not-found outcomes without ever throwing.
@@ -874,6 +901,7 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
       *
       * @since 0.1.0
       */
+    @deprecated("use print(PrintOptions.plain)", "0.5.0")
     def plainPrint: String = Expr.plainPrint(expr)
 
     /** ANSI-colored source-like rendering for human display only; use [[plainPrint]] for comparisons — see
@@ -881,19 +909,28 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
       *
       * @since 0.1.0
       */
+    @deprecated("use print(PrintOptions.pretty)", "0.5.0")
     def prettyPrint: String = Expr.prettyPrint(expr)
 
     /** Uncolored dump of the raw compiler AST (tree structure, not source) — see [[ExprModule.plainAST]].
       *
       * @since 0.1.0
       */
+    @deprecated("use printAST(PrintOptions.plain)", "0.5.0")
     def plainAST: String = Expr.plainAST(expr)
 
     /** ANSI-colored dump of the raw compiler AST (tree structure, not source) — see [[ExprModule.prettyAST]].
       *
       * @since 0.1.0
       */
+    @deprecated("use printAST(PrintOptions.pretty)", "0.5.0")
     def prettyAST: String = Expr.prettyAST(expr)
+
+    /** Renders the expression as source-like code, see [[ExprModule.print]]. */
+    def print(options: PrintOptions): String = Expr.print(expr, options)
+
+    /** Renders the compiler's tree of the expression, see [[ExprModule.printAST]]. */
+    def printAST(options: PrintOptions): String = Expr.printAST(expr, options)
 
     def upcast[B](implicit A: Type[A], B: Type[B]): Expr[B] = Expr.upcast(expr)
     def suppressUnused(implicit A: Type[A]): Expr[Unit] = Expr.suppressUnused(expr)
@@ -973,6 +1010,7 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
       *
       * @since 0.1.0
       */
+    @deprecated("use print(PrintOptions.plain)", "0.5.0")
     def plainPrint: String = Expr.plainPrint(expr.value)
 
     /** ANSI-colored source-like rendering for human display only; use [[plainPrint]] for comparisons — see
@@ -980,19 +1018,28 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
       *
       * @since 0.1.0
       */
+    @deprecated("use print(PrintOptions.pretty)", "0.5.0")
     def prettyPrint: String = Expr.prettyPrint(expr.value)
 
     /** Uncolored dump of the raw compiler AST (tree structure, not source) — see [[ExprModule.plainAST]].
       *
       * @since 0.1.0
       */
+    @deprecated("use printAST(PrintOptions.plain)", "0.5.0")
     def plainAST: String = Expr.plainAST(expr.value)
 
     /** ANSI-colored dump of the raw compiler AST (tree structure, not source) — see [[ExprModule.prettyAST]].
       *
       * @since 0.1.0
       */
+    @deprecated("use printAST(PrintOptions.pretty)", "0.5.0")
     def prettyAST: String = Expr.prettyAST(expr.value)
+
+    /** Renders the expression as source-like code, see [[ExprModule.print]]. */
+    def print(options: PrintOptions): String = Expr.print(expr.value, options)
+
+    /** Renders the compiler's tree of the expression, see [[ExprModule.printAST]]. */
+    def printAST(options: PrintOptions): String = Expr.printAST(expr.value, options)
 
     def asUntyped: UntypedExpr = UntypedExpr.fromTyped(expr.value)
   }

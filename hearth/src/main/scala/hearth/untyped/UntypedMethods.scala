@@ -663,11 +663,25 @@ trait UntypedMethods { this: MacroCommons =>
       sb.result()
     }
 
+    @deprecated("use print(instanceTpe, PrintOptions.plain)", "0.5.0")
     final def plainPrint(instanceTpe: UntypedType): String =
       renderSignature(instanceTpe, hearth.treeprinter.SyntaxHighlight.plain)
 
+    @deprecated("use print(instanceTpe, PrintOptions.pretty)", "0.5.0")
     final def prettyPrint(instanceTpe: UntypedType): String =
       renderSignature(instanceTpe, hearth.treeprinter.SyntaxHighlight.ANSI)
+
+    /** Renders the signature of this method, resolved against `instanceTpe`, as `options` say.
+      *
+      * @since 0.5.0
+      */
+    final def print(instanceTpe: UntypedType, options: hearth.PrintOptions): String =
+      if (options.shortTypeNames) ???
+      else
+        renderSignature(
+          instanceTpe,
+          if (options.highlighted) hearth.treeprinter.SyntaxHighlight.ANSI else hearth.treeprinter.SyntaxHighlight.plain
+        )
   }
 
   implicit final lazy val UntypedMethodOrdering: Ordering[UntypedMethod] = {

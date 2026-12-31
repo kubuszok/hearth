@@ -35,8 +35,16 @@ trait UntypedTypes { this: MacroCommons =>
 
     final def shortName(untyped: UntypedType): String = toTyped[Any](untyped).shortName
     final def fqcn(untyped: UntypedType): String = toTyped[Any](untyped).fqcn
+    @deprecated("use UntypedType.print(untyped, PrintOptions.plain)", "0.5.0")
     final def plainPrint(untyped: UntypedType): String = toTyped[Any](untyped).plainPrint
+    @deprecated("use UntypedType.print(untyped, PrintOptions.pretty)", "0.5.0")
     final def prettyPrint(untyped: UntypedType): String = toTyped[Any](untyped).prettyPrint
+
+    /** Renders the type as text, see `Type.print`.
+      *
+      * @since 0.5.0
+      */
+    final def print(untyped: UntypedType, options: hearth.PrintOptions): String = toTyped[Any](untyped).print(options)
 
     def position(untyped: UntypedType): Option[Position]
 
@@ -840,8 +848,13 @@ trait UntypedTypes { this: MacroCommons =>
 
     def shortName: String = UntypedType.shortName(untyped)
     def fqcn: String = UntypedType.fqcn(untyped)
+    @deprecated("use print(PrintOptions.plain)", "0.5.0")
     def plainPrint: String = UntypedType.plainPrint(untyped)
+    @deprecated("use print(PrintOptions.pretty)", "0.5.0")
     def prettyPrint: String = UntypedType.prettyPrint(untyped)
+
+    /** Renders the type as text, see `Type.print`. */
+    def print(options: hearth.PrintOptions): String = UntypedType.print(untyped, options)
 
     def position: Option[Position] = UntypedType.position(untyped)
 

@@ -596,8 +596,16 @@ trait Methods { this: MacroCommons =>
       loop(this)
     }
 
+    @deprecated("use print(PrintOptions.plain)", "0.5.0")
     final def plainPrint: String = asUntyped.plainPrint(untypedInstanceType)
+    @deprecated("use print(PrintOptions.pretty)", "0.5.0")
     final def prettyPrint: String = asUntyped.prettyPrint(untypedInstanceType)
+
+    /** Renders the signature of this method, resolved against its instance type, as `options` say.
+      *
+      * @since 0.5.0
+      */
+    final def print(options: PrintOptions): String = asUntyped.print(untypedInstanceType, options)
 
     @scala.annotation.nowarn("msg=unused value")
     final override def toString: String = {

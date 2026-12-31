@@ -105,7 +105,9 @@ trait Types extends TypeConstructors with TypesCrossQuotes with TypesCompat { th
       */
     final def symbolFullName[A: Type]: Option[String] = UntypedType.fromTyped[A].symbolFullName
 
+    @deprecated("use Type.print[A](PrintOptions.plain)", "0.5.0")
     def plainPrint[A: Type]: String
+    @deprecated("use Type.print[A](PrintOptions.pretty)", "0.5.0")
     def prettyPrint[A: Type]: String
 
     /** Builds a runtime expression that prints the type name, substituting overridden type arguments with runtime
@@ -113,19 +115,44 @@ trait Types extends TypeConstructors with TypesCrossQuotes with TypesCompat { th
       *
       * @since 0.3.0
       */
+    @deprecated("use Type.runtimePrint[A](PrintOptions.plain)(overrideForType)", "0.5.0")
     def runtimePlainPrint[A: Type](overrideForType: ?? => Option[Expr[String]]): Expr[String]
 
     /** Like [[runtimePlainPrint]] but the non-overridden parts use ANSI-colored output (like [[prettyPrint]]).
       *
       * @since 0.3.0
       */
+    @deprecated("use Type.runtimePrint[A](PrintOptions.pretty)(overrideForType)", "0.5.0")
     def runtimePrettyPrint[A: Type](overrideForType: ?? => Option[Expr[String]]): Expr[String]
 
     /** Like [[runtimePlainPrint]] but the non-overridden parts use short names (like [[shortName]]).
       *
       * @since 0.3.0
       */
+    @deprecated("use Type.runtimePrint[A](PrintOptions.plain.withShortTypeNames(true))(overrideForType)", "0.5.0")
     def runtimeShortPrint[A: Type](overrideForType: ?? => Option[Expr[String]]): Expr[String]
+
+    /** Renders `A` as text, as `options` say: with [[PrintOptions.plain]] for comparing, sorting and keys, with
+      * [[PrintOptions.pretty]] (ANSI colors) for logs and compiler messages.
+      *
+      * @since 0.5.0
+      */
+    final def print[A: Type](options: PrintOptions): String =
+      if (options.shortTypeNames) ???
+      else if (options.highlighted) prettyPrint[A]
+      else plainPrint[A]
+
+    /** Builds an expression that renders `A` at runtime, as `options` say, with the types for which `overrideForType`
+      * returns an expression rendered by that expression instead (e.g. the runtime name of a type parameter passed in
+      * by the caller). The rest is rendered as [[print]] would.
+      *
+      * @since 0.5.0
+      */
+    final def runtimePrint[A: Type](options: PrintOptions)(overrideForType: ?? => Option[Expr[String]]): Expr[String] =
+      if (options.shortTypeNames) {
+        if (options.highlighted) ??? else runtimeShortPrint[A](overrideForType)
+      } else if (options.highlighted) runtimePrettyPrint[A](overrideForType)
+      else runtimePlainPrint[A](overrideForType)
 
     /** Resolves the runtime `java.lang.Class` of `A` when it is available on the classpath.
       *
@@ -1451,15 +1478,27 @@ trait Types extends TypeConstructors with TypesCrossQuotes with TypesCompat { th
 
     def shortName: String = Type.shortName(using tpe)
     def fqcn: String = Type.fqcn(using tpe)
+    @deprecated("use print(PrintOptions.plain)", "0.5.0")
     def plainPrint: String = Type.plainPrint(using tpe)
+    @deprecated("use print(PrintOptions.pretty)", "0.5.0")
     def prettyPrint: String = Type.prettyPrint(using tpe)
 
+    /** Renders the type as text, see [[TypeModule.print]]. */
+    def print(options: PrintOptions): String = Type.print(options)(using tpe)
+
+    @deprecated("use runtimePrint(PrintOptions.plain)(overrideForType)", "0.5.0")
     def runtimePlainPrint(overrideForType: ?? => Option[Expr[String]]): Expr[String] =
       Type.runtimePlainPrint(overrideForType)(using tpe)
+    @deprecated("use runtimePrint(PrintOptions.pretty)(overrideForType)", "0.5.0")
     def runtimePrettyPrint(overrideForType: ?? => Option[Expr[String]]): Expr[String] =
       Type.runtimePrettyPrint(overrideForType)(using tpe)
+    @deprecated("use runtimePrint(PrintOptions.plain.withShortTypeNames(true))(overrideForType)", "0.5.0")
     def runtimeShortPrint(overrideForType: ?? => Option[Expr[String]]): Expr[String] =
       Type.runtimeShortPrint(overrideForType)(using tpe)
+
+    /** Builds an expression rendering the type at runtime, see [[TypeModule.runtimePrint]]. */
+    def runtimePrint(options: PrintOptions)(overrideForType: ?? => Option[Expr[String]]): Expr[String] =
+      Type.runtimePrint(options)(overrideForType)(using tpe)
 
     def position: Option[Position] = Type.position(using tpe)
 
@@ -1594,15 +1633,27 @@ trait Types extends TypeConstructors with TypesCrossQuotes with TypesCompat { th
 
     def shortName: String = Type.shortName(using tpe.Underlying)
     def fqcn: String = Type.fqcn(using tpe.Underlying)
+    @deprecated("use print(PrintOptions.plain)", "0.5.0")
     def plainPrint: String = Type.plainPrint(using tpe.Underlying)
+    @deprecated("use print(PrintOptions.pretty)", "0.5.0")
     def prettyPrint: String = Type.prettyPrint(using tpe.Underlying)
 
+    /** Renders the type as text, see [[TypeModule.print]]. */
+    def print(options: PrintOptions): String = Type.print(options)(using tpe.Underlying)
+
+    @deprecated("use runtimePrint(PrintOptions.plain)(overrideForType)", "0.5.0")
     def runtimePlainPrint(overrideForType: ?? => Option[Expr[String]]): Expr[String] =
       Type.runtimePlainPrint(overrideForType)(using tpe.Underlying)
+    @deprecated("use runtimePrint(PrintOptions.pretty)(overrideForType)", "0.5.0")
     def runtimePrettyPrint(overrideForType: ?? => Option[Expr[String]]): Expr[String] =
       Type.runtimePrettyPrint(overrideForType)(using tpe.Underlying)
+    @deprecated("use runtimePrint(PrintOptions.plain.withShortTypeNames(true))(overrideForType)", "0.5.0")
     def runtimeShortPrint(overrideForType: ?? => Option[Expr[String]]): Expr[String] =
       Type.runtimeShortPrint(overrideForType)(using tpe.Underlying)
+
+    /** Builds an expression rendering the type at runtime, see [[TypeModule.runtimePrint]]. */
+    def runtimePrint(options: PrintOptions)(overrideForType: ?? => Option[Expr[String]]): Expr[String] =
+      Type.runtimePrint(options)(overrideForType)(using tpe.Underlying)
 
     def asUntyped: UntypedType = UntypedType.fromTyped(using tpe.Underlying)
   }
