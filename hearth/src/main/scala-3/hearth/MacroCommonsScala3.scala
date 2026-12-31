@@ -63,9 +63,32 @@ class MacroCommonsScala3(using val quotes: scala.quoted.Quotes)
     with EnvironmentsScala3
     with MacroUntypedCommonsScala3
     with MacroTypedCommonsScala3
-    with treeprinter.ShowCodePrettyScala3
-    with treeprinter.RuntimeAwareTypePrinterScala3
-    with std.StdExtensions
+    with std.StdExtensions {
+
+  @deprecated(
+    "use expr.printAST(PrintOptions.plain), or mix hearth.treeprinter.ShowCodePrettyScala3 into your own class",
+    "0.5.0"
+  )
+  final lazy val FormattedTreeStructure: quotes.reflect.Printer[quotes.reflect.Tree] =
+    Environment.betterPrinters.FormattedTreeStructure
+
+  @deprecated(
+    "use expr.printAST(PrintOptions.pretty), or mix hearth.treeprinter.ShowCodePrettyScala3 into your own class",
+    "0.5.0"
+  )
+  final lazy val FormattedTreeStructureAnsi: quotes.reflect.Printer[quotes.reflect.Tree] =
+    Environment.betterPrinters.FormattedTreeStructureAnsi
+
+  @deprecated(
+    "use Type.runtimePrint[A](PrintOptions)(overrideForType), or mix hearth.treeprinter.RuntimeAwareTypePrinterScala3 into your own class",
+    "0.5.0"
+  )
+  final def runtimeAwareTypePrint(
+      tpe: quotes.reflect.TypeRepr,
+      overrideFn: quotes.reflect.TypeRepr => Option[scala.quoted.Expr[String]],
+      printType: quotes.reflect.TypeRepr => String
+  ): scala.quoted.Expr[String] = Environment.betterPrinters.runtimeAwareTypePrint(tpe, overrideFn, printType)
+}
 
 object MacroCommonsScala3 {
 

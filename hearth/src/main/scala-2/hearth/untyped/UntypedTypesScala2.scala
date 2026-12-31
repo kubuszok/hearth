@@ -291,7 +291,8 @@ trait UntypedTypesScala2 extends UntypedTypes { this: MacroCommonsScala2 =>
           case Everywhere => isPublic
           case AtCallSite =>
             isPublic || isPrivateButInTheSameClass || isProtectedButInTheSameClass || isPrivateWithinButInTheRightPlace
-          case Anywhere => true
+          case Anywhere                          => true
+          case Accessible.ReservedForFutureCases => false
         }
       }
 

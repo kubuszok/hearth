@@ -93,6 +93,7 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
       * @return
       *   uncolored, source-like rendering of `expr`
       */
+    @deprecated("use Expr.print(expr, PrintOptions.plain)", "0.5.0")
     def plainPrint[A](expr: Expr[A]): String
 
     /** ANSI-colored, source-like rendering for human display only (compiler messages, logs); use [[plainPrint]] for
@@ -115,6 +116,7 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
       * @return
       *   colored, source-like rendering of `expr`
       */
+    @deprecated("use Expr.print(expr, PrintOptions.pretty)", "0.5.0")
     def prettyPrint[A](expr: Expr[A]): String
 
     /** Uncolored dump of the raw compiler AST (tree structure, not source-like code) — for debugging tree shape; see
@@ -127,6 +129,7 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
       * @return
       *   uncolored dump of the underlying compiler AST
       */
+    @deprecated("use Expr.printAST(expr, PrintOptions.plain)", "0.5.0")
     def plainAST[A](expr: Expr[A]): String
 
     /** ANSI-colored dump of the raw compiler AST (tree structure, not source-like code) — for debugging tree shape; see
@@ -139,7 +142,31 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
       * @return
       *   colored dump of the underlying compiler AST
       */
+    @deprecated("use Expr.printAST(expr, PrintOptions.pretty)", "0.5.0")
     def prettyAST[A](expr: Expr[A]): String
+
+    /** Renders `expr` as source-like code, as `options` say: with [[PrintOptions.plain]] for comparing and asserting,
+      * with [[PrintOptions.pretty]] (ANSI colors) for logs and compiler messages.
+      *
+      * @see
+      *   https://scala-hearth.readthedocs.io/en/stable/better-printers/
+      *
+      * @since 0.5.0
+      */
+    final def print[A](expr: Expr[A], options: PrintOptions): String =
+      if (options.shortTypeNames) ???
+      else if (options.highlighted) prettyPrint(expr)
+      else plainPrint(expr)
+
+    /** Renders the compiler's tree of `expr` (its structure, not source-like code), as `options` say - for debugging
+      * the shape of a tree.
+      *
+      * @since 0.5.0
+      */
+    final def printAST[A](expr: Expr[A], options: PrintOptions): String =
+      if (options.shortTypeNames) ???
+      else if (options.highlighted) prettyAST(expr)
+      else plainAST(expr)
 
     /** Summons an implicit / given of type `A` at the macro-expansion point, returning a [[SummoningResult]] that
       * distinguishes found / ambiguous / diverging / not-found outcomes without ever throwing.
@@ -550,6 +577,7 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
       * @return
       *   `Right(value)` if statically evaluable, else `Left` with the aggregated reasons
       */
+    @deprecated("use Expr.evaluating(expr).withOverrides(overrides).resolve", "0.5.0")
     def semiEval[A](
         expr: Expr[A],
         overrides: UntypedType => Existential[EvalOverride]
@@ -565,6 +593,7 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
       * @return
       *   `Right(value)` if statically evaluable, else `Left` with the aggregated reasons
       */
+    @deprecated("use Expr.evaluating(expr).resolve", "0.5.0")
     final def semiEval[A](expr: Expr[A]): Either[NonEmptyVector[String], A] = semiEval(expr, null)
 
     /** Turns a runtime value into an expression tree at macro time — the inverse of `semiEval`.
@@ -593,6 +622,7 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
       * @return
       *   `Right(expr)` if the value is quotable, else `Left` with the reason
       */
+    @deprecated("use Expr.quoting(value).withOverrides(overrides).resolveAsEither", "0.5.0")
     def semiQuote[A: Type](value: A, overrides: UntypedType => Existential[QuoteOverride]): Either[String, Expr[A]]
 
     /** Turns a runtime value into an expression tree at macro time with no custom overrides — see the two-argument
@@ -605,7 +635,101 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
       * @return
       *   `Right(expr)` if the value is quotable, else `Left` with the reason
       */
+    @deprecated("use Expr.quoting(value).resolveAsEither", "0.5.0")
     final def semiQuote[A: Type](value: A): Either[String, Expr[A]] = semiQuote(value, null)
+
+    /** Starts evaluating `expr` at macro time (by reflection, without running the compiled program): add per-type
+      * overrides with [[Evaluating.withOverrides]], then evaluate with [[Evaluating.resolve]] (all the reasons of a
+      * failure), [[Evaluating.resolveAsEither]] (one message) or [[Evaluating.resolveAsOption]].
+      *
+      * {{{
+      * Expr.evaluating(configExpr).resolve                         // Either[NonEmptyVector[String], Config]
+      * Expr.evaluating(configExpr).withOverrides(byType).resolveAsEither
+      * }}}
+      *
+      * What can be evaluated, and when definitions compiled in the same run can be followed to their right-hand sides,
+      * is described on `semiEval`. Later options of the evaluation (e.g. whether same-run definitions are followed)
+      * become new steps.
+      *
+      * @since 0.5.0
+      *
+      * @param expr
+      *   the expression tree to evaluate at macro time
+      */
+    final def evaluating[A](expr: Expr[A]): Evaluating[A] = new Evaluating[A](expr, null)
+
+    /** A macro-time evaluation of an expression, started by [[evaluating]]. Immutable: every step returns a new value,
+      * and nothing is evaluated until a terminal is called.
+      *
+      * @since 0.5.0
+      */
+    final class Evaluating[A] private[hearth] (expr: Expr[A], overrides: UntypedType => Existential[EvalOverride]) {
+
+      /** Custom evaluation for nested values, keyed by their erased [[UntypedType]] and checked before the built-in
+        * reflection path; each entry is an [[EvalOverride]] (`Some(f)` to override, `None` to fall through). Replaces
+        * the overrides of earlier steps.
+        */
+      def withOverrides(overrides: UntypedType => Existential[EvalOverride]): Evaluating[A] =
+        new Evaluating[A](expr, overrides)
+
+      /** Evaluates: the value, or all the reasons it could not be evaluated. Never throws. */
+      def resolve: Either[NonEmptyVector[String], A] = semiEval(expr, overrides)
+
+      /** Evaluates: the value, or the reasons it could not be evaluated joined into one message. */
+      def resolveAsEither: Either[String, A] = resolve.left.map(_.mkString("\n"))
+
+      /** Evaluates: the value, if it could be evaluated. */
+      def resolveAsOption: Option[A] = resolve.toOption
+
+      override def toString: String = s"Expr.evaluating(${plainPrint(expr)})"
+    }
+
+    /** Starts turning a macro-time `value` into an expression building it - the inverse of [[evaluating]]: add per-type
+      * overrides with [[Quoting.withOverrides]], then quote with [[Quoting.resolve]], [[Quoting.resolveAsEither]] or
+      * [[Quoting.resolveAsOption]].
+      *
+      * {{{
+      * Expr.quoting(config).resolve                                // Either[NonEmptyVector[String], Expr[Config]]
+      * }}}
+      *
+      * Supported without overrides: primitives, `String`, `BigInt`/`BigDecimal`, `Data`, case classes (quoted
+      * field-by-field), enums / sealed traits (dispatched to the matching child at runtime), and singletons / case
+      * objects.
+      *
+      * @since 0.5.0
+      *
+      * @param value
+      *   the macro-time value to build an expression of
+      */
+    final def quoting[A: Type](value: A): Quoting[A] = new Quoting[A](value, null)
+
+    /** A quoting of a macro-time value, started by [[quoting]]. Immutable: every step returns a new value, and nothing
+      * is quoted until a terminal is called.
+      *
+      * @since 0.5.0
+      */
+    final class Quoting[A: Type] private[hearth] (value: A, overrides: UntypedType => Existential[QuoteOverride]) {
+
+      /** Custom quoting for nested values, keyed by their erased [[UntypedType]] and checked before the built-in path;
+        * each entry is a [[QuoteOverride]] (`Some(f)` to override, `None` to fall through). Replaces the overrides of
+        * earlier steps.
+        */
+      def withOverrides(overrides: UntypedType => Existential[QuoteOverride]): Quoting[A] =
+        new Quoting[A](value, overrides)
+
+      /** Quotes: the expression, or the reasons the value could not be quoted (the same error shape as
+        * [[Evaluating.resolve]]).
+        */
+      def resolve: Either[NonEmptyVector[String], Expr[A]] = semiQuote(value, overrides).left.map(NonEmptyVector.one)
+
+      /** Quotes: the expression, or the reasons the value could not be quoted joined into one message. */
+      def resolveAsEither: Either[String, Expr[A]] = resolve.left.map(_.mkString("\n"))
+
+      /** Quotes: the expression, if the value could be quoted. */
+      def resolveAsOption: Option[Expr[A]] = resolve.toOption
+
+      override def toString: String = s"Expr.quoting[${Type.plainPrint[A]}]($value)"
+    }
 
     def NullExprCodec: ExprCodec[Null]
     def UnitExprCodec: ExprCodec[Unit]
@@ -777,6 +901,7 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
       *
       * @since 0.1.0
       */
+    @deprecated("use print(PrintOptions.plain)", "0.5.0")
     def plainPrint: String = Expr.plainPrint(expr)
 
     /** ANSI-colored source-like rendering for human display only; use [[plainPrint]] for comparisons — see
@@ -784,19 +909,28 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
       *
       * @since 0.1.0
       */
+    @deprecated("use print(PrintOptions.pretty)", "0.5.0")
     def prettyPrint: String = Expr.prettyPrint(expr)
 
     /** Uncolored dump of the raw compiler AST (tree structure, not source) — see [[ExprModule.plainAST]].
       *
       * @since 0.1.0
       */
+    @deprecated("use printAST(PrintOptions.plain)", "0.5.0")
     def plainAST: String = Expr.plainAST(expr)
 
     /** ANSI-colored dump of the raw compiler AST (tree structure, not source) — see [[ExprModule.prettyAST]].
       *
       * @since 0.1.0
       */
+    @deprecated("use printAST(PrintOptions.pretty)", "0.5.0")
     def prettyAST: String = Expr.prettyAST(expr)
+
+    /** Renders the expression as source-like code, see [[ExprModule.print]]. */
+    def print(options: PrintOptions): String = Expr.print(expr, options)
+
+    /** Renders the compiler's tree of the expression, see [[ExprModule.printAST]]. */
+    def printAST(options: PrintOptions): String = Expr.printAST(expr, options)
 
     def upcast[B](implicit A: Type[A], B: Type[B]): Expr[B] = Expr.upcast(expr)
     def suppressUnused(implicit A: Type[A]): Expr[Unit] = Expr.suppressUnused(expr)
@@ -820,6 +954,7 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
       *
       * @since 0.3.0
       */
+    @deprecated("use Expr.evaluating(expr).resolve", "0.5.0")
     def semiEval: Either[NonEmptyVector[String], A] = Expr.semiEval(expr)
 
     /** Evaluates this expression at macro time with per-type overrides — see `semiEval`.
@@ -829,6 +964,7 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
       * @param overrides
       *   per-type evaluation dispatch, keyed by [[UntypedType]]
       */
+    @deprecated("use Expr.evaluating(expr).withOverrides(overrides).resolve", "0.5.0")
     def semiEval(overrides: UntypedType => Existential[EvalOverride]): Either[NonEmptyVector[String], A] =
       Expr.semiEval(expr, overrides)
 
@@ -874,6 +1010,7 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
       *
       * @since 0.1.0
       */
+    @deprecated("use print(PrintOptions.plain)", "0.5.0")
     def plainPrint: String = Expr.plainPrint(expr.value)
 
     /** ANSI-colored source-like rendering for human display only; use [[plainPrint]] for comparisons — see
@@ -881,19 +1018,28 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
       *
       * @since 0.1.0
       */
+    @deprecated("use print(PrintOptions.pretty)", "0.5.0")
     def prettyPrint: String = Expr.prettyPrint(expr.value)
 
     /** Uncolored dump of the raw compiler AST (tree structure, not source) — see [[ExprModule.plainAST]].
       *
       * @since 0.1.0
       */
+    @deprecated("use printAST(PrintOptions.plain)", "0.5.0")
     def plainAST: String = Expr.plainAST(expr.value)
 
     /** ANSI-colored dump of the raw compiler AST (tree structure, not source) — see [[ExprModule.prettyAST]].
       *
       * @since 0.1.0
       */
+    @deprecated("use printAST(PrintOptions.pretty)", "0.5.0")
     def prettyAST: String = Expr.prettyAST(expr.value)
+
+    /** Renders the expression as source-like code, see [[ExprModule.print]]. */
+    def print(options: PrintOptions): String = Expr.print(expr.value, options)
+
+    /** Renders the compiler's tree of the expression, see [[ExprModule.printAST]]. */
+    def printAST(options: PrintOptions): String = Expr.printAST(expr.value, options)
 
     def asUntyped: UntypedExpr = UntypedExpr.fromTyped(expr.value)
   }
@@ -956,6 +1102,16 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
 
     def toExpr(value: A): Expr[A]
     def fromExpr(expr: Expr[A]): Option[A]
+
+    /** As [[fromExpr]], but with the reasons why `expr` could not be decoded.
+      *
+      * Hearth calls this one (e.g. in `ExprCodec.derived`). A codec that knows the reasons (e.g. one evaluating `expr`
+      * with `Expr.evaluating`) should override it; the default only says that [[fromExpr]] returned `None`.
+      *
+      * @since 0.5.0
+      */
+    def fromExprWithReason(expr: Expr[A]): Either[NonEmptyVector[String], A] =
+      fromExpr(expr).toRight(NonEmptyVector.one(s"Cannot decode a value from the expression ${expr.plainPrint}"))
   }
   object ExprCodec extends ExprCodecImplicits0 {
 

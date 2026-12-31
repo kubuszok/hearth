@@ -192,6 +192,16 @@ trait EnvironmentsScala3 extends Environments { this: MacroCommonsScala3 =>
 
   object Environment extends EnvironmentModule {
 
+    // Composed instead of mixed into the bundle, so that their members do not become members of every user's bundle
+    // (where no option and no method could ever be added to them).
+    private[hearth] lazy val betterPrinters
+        : treeprinter.ShowCodePrettyScala3 & treeprinter.RuntimeAwareTypePrinterScala3 {
+          val quotes: EnvironmentsScala3.this.quotes.type
+        } = {
+      val q: EnvironmentsScala3.this.quotes.type = EnvironmentsScala3.this.quotes
+      new treeprinter.ShowCodePrettyScala3 with treeprinter.RuntimeAwareTypePrinterScala3 { val quotes: q.type = q }
+    }
+
     // A non-transparent inline macro expands after the types of all members are inferred.
     override private[hearth] def uninferredMembersOf(enclosure: Enclosure): List[Enclosure.UninferredMember] = Nil
 

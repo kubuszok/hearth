@@ -200,8 +200,48 @@ trait Methods { this: MacroCommons =>
   sealed trait MethodExpectation extends Product with Serializable
   object MethodExpectation {
     case object NeedsInstance extends MethodExpectation
-    case class NeedsTypes(typeParameters: TypeParameters) extends MethodExpectation
-    case class NeedsValues(parameters: Parameters) extends MethodExpectation
+    class NeedsTypes private[hearth] (val typeParameters: TypeParameters) extends MethodExpectation {
+      override def productPrefix: String = "NeedsTypes"
+      override def productArity: Int = 1
+      override def productElement(n: Int): Any = n match {
+        case 0 => typeParameters; case _ => throw new IndexOutOfBoundsException(n.toString)
+      }
+      override def canEqual(that: Any): Boolean = that.isInstanceOf[NeedsTypes]
+      override def equals(other: Any): Boolean = other match {
+        case that: NeedsTypes => that.canEqual(this) && productIterator.sameElements(that.productIterator)
+        case _                => false
+      }
+      override def hashCode: Int = (productPrefix, productIterator.toList).##
+      override def toString: String = scala.runtime.ScalaRunTime._toString(this)
+    }
+    object NeedsTypes {
+      @deprecated("NeedsTypes is created by Hearth; it will not be constructible in 1.0", "0.5.0")
+      def apply(typeParameters: TypeParameters): NeedsTypes = new NeedsTypes(typeParameters)
+
+      /** Extracts the fields of 0.4. Fields added later are read through the accessors. */
+      def unapply(value: NeedsTypes): Some[TypeParameters] = Some(value.typeParameters)
+    }
+    class NeedsValues private[hearth] (val parameters: Parameters) extends MethodExpectation {
+      override def productPrefix: String = "NeedsValues"
+      override def productArity: Int = 1
+      override def productElement(n: Int): Any = n match {
+        case 0 => parameters; case _ => throw new IndexOutOfBoundsException(n.toString)
+      }
+      override def canEqual(that: Any): Boolean = that.isInstanceOf[NeedsValues]
+      override def equals(other: Any): Boolean = other match {
+        case that: NeedsValues => that.canEqual(this) && productIterator.sameElements(that.productIterator)
+        case _                 => false
+      }
+      override def hashCode: Int = (productPrefix, productIterator.toList).##
+      override def toString: String = scala.runtime.ScalaRunTime._toString(this)
+    }
+    object NeedsValues {
+      @deprecated("NeedsValues is created by Hearth; it will not be constructible in 1.0", "0.5.0")
+      def apply(parameters: Parameters): NeedsValues = new NeedsValues(parameters)
+
+      /** Extracts the fields of 0.4. Fields added later are read through the accessors. */
+      def unapply(value: NeedsValues): Some[Parameters] = Some(value.parameters)
+    }
   }
 
   /** Represents a method as a builder chain, where each variant partially applies one layer of arguments and returns
@@ -596,8 +636,16 @@ trait Methods { this: MacroCommons =>
       loop(this)
     }
 
+    @deprecated("use print(PrintOptions.plain)", "0.5.0")
     final def plainPrint: String = asUntyped.plainPrint(untypedInstanceType)
+    @deprecated("use print(PrintOptions.pretty)", "0.5.0")
     final def prettyPrint: String = asUntyped.prettyPrint(untypedInstanceType)
+
+    /** Renders the signature of this method, resolved against its instance type, as `options` say.
+      *
+      * @since 0.5.0
+      */
+    final def print(options: PrintOptions): String = asUntyped.print(untypedInstanceType, options)
 
     @scala.annotation.nowarn("msg=unused value")
     final override def toString: String = {
@@ -716,6 +764,7 @@ trait Methods { this: MacroCommons =>
       * @return
       *   every constructor of `A` as a [[Method]]
       */
+    @deprecated("use Method.select[A].constructors.toList", "0.5.0")
     def constructorsOf[A: Type]: List[Method] =
       UntypedType.fromTyped[A].constructors.map(_.asTyped[A])
 
@@ -732,6 +781,7 @@ trait Methods { this: MacroCommons =>
       * @return
       *   every method visible on `A` as a [[Method]], in deterministic order
       */
+    @deprecated("use Method.select[A].sorted.toList", "0.5.0")
     def methodsOf[A: Type]: List[Method] =
       methodsOfCache.getOrPut(Type[A])(UntypedMethod.sortMethodsBy(untypedMethodsOf[A])(identity).map(_.asTyped[A]))
 
@@ -743,6 +793,7 @@ trait Methods { this: MacroCommons =>
       *
       * @since 0.4.1
       */
+    @deprecated("use Method.select[A].toList", "0.5.0")
     def unsortedMethodsOf[A: Type]: List[Method] =
       unsortedMethodsOfCache.getOrPut(Type[A])(untypedMethodsOf[A].map(_.asTyped[A]))
 
@@ -758,6 +809,7 @@ trait Methods { this: MacroCommons =>
       *
       * @since 0.4.1
       */
+    @deprecated("use Method.select[A].named(name).toList", "0.5.0")
     def unsortedMethodsNamed[A: Type](name: String): List[Method] =
       namedLookupCache
         .getOrPut(Type[A])(new NamedLookup)
@@ -774,6 +826,98 @@ trait Methods { this: MacroCommons =>
               untyped.map(_.asTyped[A])
           }
         )
+
+    /** Starts selecting members of `A`: narrow down which ones with steps ([[Selection.named]],
+      * [[Selection.implicitOnly]], [[Selection.constructors]]), choose the order ([[Selection.sorted]]), then list them
+      * with [[Selection.toList]] (builder chains resolved against `A`) or [[Selection.toUntypedList]].
+      *
+      * {{{
+      * Method.select[A].named("apply").toList          // List[Method { type Instance = A }]
+      * Method.select[A].constructors.toList
+      * Method.select[A].implicitOnly.toUntypedList     // e.g. the implicits to pass to Expr.summoning(...).ignoring
+      * Method.select[A].sorted.toList                  // a stable order, for code emitted in a reproducible sequence
+      * }}}
+      *
+      * Without [[Selection.sorted]] the order is unspecified: sorting resolves the position of every declared member,
+      * which is comparatively expensive, and most callers only search by name. The filters run on the untyped members,
+      * so only the selected ones pay for the typed conversion.
+      *
+      * For a type known only as an `UntypedType`: `import tpe.as_??.Underlying as T; Method.select[T].toUntypedList`.
+      *
+      * Later filters (e.g. declared-only members, or which type counts as declaring a member of a self-typed class)
+      * become new steps. The primary and the default constructor stay [[primaryConstructorOf]] and
+      * `Type[A].defaultConstructor`: there is one of each, not a selection.
+      *
+      * @since 0.5.0
+      *
+      * @tparam A
+      *   the type whose members are selected and against which they are resolved
+      */
+    def select[A: Type]: Selection[A] =
+      new Selection[A](Type[A], selectsConstructors = false, isSorted = false, name = None, isImplicitOnly = false)
+
+    /** A selection of members of `A`, started by [[select]]. Immutable: every step returns a new value, and nothing is
+      * listed until a terminal is called.
+      *
+      * @since 0.5.0
+      */
+    final class Selection[A] private[hearth] (
+        tpe: Type[A],
+        val selectsConstructors: Boolean,
+        val isSorted: Boolean,
+        val name: Option[String],
+        val isImplicitOnly: Boolean
+    ) {
+
+      /** Selects the constructors instead of the methods. */
+      def constructors: Selection[A] = new Selection[A](tpe, selectsConstructors = true, isSorted, name, isImplicitOnly)
+
+      /** Selects only the members named `name` (all overloads). */
+      def named(name: String): Selection[A] =
+        new Selection[A](tpe, selectsConstructors, isSorted, Some(name), isImplicitOnly)
+
+      /** Selects only the `implicit` / `given` members. */
+      def implicitOnly: Selection[A] = new Selection[A](tpe, selectsConstructors, isSorted, name, isImplicitOnly = true)
+
+      /** Lists the members in a stable order, the same on both Scala versions: constructor arguments first (by their
+        * position in the primary constructor), then declared members by their position, then inherited and synthetic
+        * members by name.
+        */
+      def sorted: Selection[A] = new Selection[A](tpe, selectsConstructors, isSorted = true, name, isImplicitOnly)
+
+      /** Lists the selected members as builder chains resolved against `A`. */
+      def toList: List[Method { type Instance = A }] = {
+        implicit val A: Type[A] = tpe
+        val typed =
+          if (selectsConstructors) constructorsOf[A]
+          else if (isImplicitOnly) toUntypedList.map(_.asTyped[A])
+          else
+            name match {
+              case Some(n) if isSorted => UntypedMethod.sortMethodsBy(unsortedMethodsNamed[A](n))(_.asUntyped)
+              case Some(n)             => unsortedMethodsNamed[A](n)
+              case None if isSorted    => methodsOf[A]
+              case None                => unsortedMethodsOf[A]
+            }
+        typed.map(_.asInstanceOf[Method { type Instance = A }])
+      }
+
+      /** Lists the selected members untyped. */
+      def toUntypedList: List[UntypedMethod] = {
+        val untyped = UntypedType.fromTyped[A](using tpe)
+        val listed =
+          if (selectsConstructors) UntypedMethod.constructors(untyped)
+          else if (isImplicitOnly) UntypedMethod.implicitMethods(untyped).filter(m => name.forall(_ == m.name))
+          else
+            name match {
+              case Some(n) => UntypedMethod.unsortedMethodsNamed(untyped, n)
+              case None    => UntypedMethod.unsortedMethods(untyped)
+            }
+        if (isSorted) UntypedMethod.sortMethodsBy(listed)(identity) else listed
+      }
+
+      override def toString: String =
+        s"Method.select[${tpe.plainPrint}](constructors = $selectsConstructors, sorted = $isSorted, name = $name, implicitOnly = $isImplicitOnly)"
+    }
 
     /** The case fields of `A` in raw discovery order - `unsortedMethodsOf[A].filter(_.isCaseField)`, but unless all the
       * methods of `A` were already listed in this expansion, only the case fields are looked up and converted.
@@ -1255,41 +1399,61 @@ trait Methods { this: MacroCommons =>
     *
     * Passed as the `visibility` parameter to construction and enumeration APIs (e.g. [[CaseClass.construct]],
     * [[CaseClass.copyMethod]], [[CaseClass.caseFieldValuesAt]]) to decide which members are usable. The three cases
-    * trade off safety against reach - see [[Everywhere]], [[AtCallSite]] and [[Anywhere]].
+    * trade off safety against reach - see [[Accessible.Everywhere]], [[Accessible.AtCallSite]] and
+    * [[Accessible.Anywhere]].
+    *
+    * New cases may be added (e.g. "accessible inside this class or its companion"), so a match on an `Accessible` needs
+    * a `case _`.
     *
     * @since 0.4.0
     */
   sealed trait Accessible extends Product with Serializable
+  object Accessible {
 
-  /** Requires the class/method to be public (reachable from everywhere).
-    *
-    * The strictest scope: only members with no visibility restriction match.
-    *
-    * @since 0.4.0
-    */
-  case object Everywhere extends Accessible
+    /** Requires the class/method to be public (reachable from everywhere).
+      *
+      * The strictest scope: only members with no visibility restriction match.
+      *
+      * @since 0.4.0
+      */
+    case object Everywhere extends Accessible
 
-  /** Requires the class/method to be reachable at the macro-expansion point.
-    *
-    * A member may be `private[pkg]`/`protected` yet still match if the macro expands within a scope that can reach it.
-    * This is the safe default for generated code, since the emitted access (e.g. `instance.field`) has to compile at
-    * that point.
-    *
-    * @since 0.4.0
-    */
-  case object AtCallSite extends Accessible
+    /** Requires the class/method to be reachable at the macro-expansion point.
+      *
+      * A member may be `private[pkg]`/`protected` yet still match if the macro expands within a scope that can reach
+      * it. This is the safe default for generated code, since the emitted access (e.g. `instance.field`) has to compile
+      * at that point.
+      *
+      * @since 0.4.0
+      */
+    case object AtCallSite extends Accessible
 
-  /** No accessibility requirement - every class/method matches, regardless of its visibility.
-    *
-    * Useful when we only want to enumerate members (e.g. all case fields) without filtering out the non-public ones.
-    *
-    * Do not put the expressions built for such members into the generated code, e.g. the values that
-    * [[CaseClass.caseFieldValuesAt]] returns for a `private val` field: they get around the member's visibility
-    * (through a synthetic public accessor on Scala 2, by selecting the private member on Scala 3), so the generated
-    * code would read what handwritten code at the same place could not. It compiles today, but nothing guarantees it
-    * will.
-    *
-    * @since 0.4.0
-    */
-  case object Anywhere extends Accessible
+    /** No accessibility requirement - every class/method matches, regardless of its visibility.
+      *
+      * Useful when we only want to enumerate members (e.g. all case fields) without filtering out the non-public ones.
+      *
+      * Do not put the expressions built for such members into the generated code, e.g. the values that
+      * [[CaseClass.caseFieldValuesAt]] returns for a `private val` field: they get around the member's visibility
+      * (through a synthetic public accessor on Scala 2, by selecting the private member on Scala 3), so the generated
+      * code would read what handwritten code at the same place could not. It compiles today, but nothing guarantees it
+      * will.
+      *
+      * @since 0.4.0
+      */
+    case object Anywhere extends Accessible
+
+    /** Not a scope: it exists so that a match on [[Accessible]] needs a `case _`, which keeps such a match compiling
+      * and working when a later version adds a case.
+      */
+    private[hearth] case object ReservedForFutureCases extends Accessible
+  }
+
+  @deprecated("use Accessible.Everywhere", "0.5.0")
+  final val Everywhere: Accessible.Everywhere.type = Accessible.Everywhere
+
+  @deprecated("use Accessible.AtCallSite", "0.5.0")
+  final val AtCallSite: Accessible.AtCallSite.type = Accessible.AtCallSite
+
+  @deprecated("use Accessible.Anywhere", "0.5.0")
+  final val Anywhere: Accessible.Anywhere.type = Accessible.Anywhere
 }

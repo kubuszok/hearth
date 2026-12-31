@@ -149,6 +149,9 @@ val settings = Seq(
         "-Wconf:msg=Missing symbol position:s",
         "-Wconf:msg=should be provided with a .using. clause:s",
         "-Wconf:msg=with as a type operator has been deprecated:s",
+        // 0.5 API sketch: Hearth's own code and tests still call the APIs deprecated in 0.5.0 (Scala 2 already
+        // silences deprecations of hearth.* symbols below); the real migration moves them to the new API and drops this.
+        "-Wconf:cat=deprecation&msg=0[.]5[.]0:s",
         "-Wnonunit-statement",
         "-Wunused:privates",
         "-Wunused:locals",

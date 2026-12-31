@@ -35,8 +35,16 @@ trait UntypedTypes { this: MacroCommons =>
 
     final def shortName(untyped: UntypedType): String = toTyped[Any](untyped).shortName
     final def fqcn(untyped: UntypedType): String = toTyped[Any](untyped).fqcn
+    @deprecated("use UntypedType.print(untyped, PrintOptions.plain)", "0.5.0")
     final def plainPrint(untyped: UntypedType): String = toTyped[Any](untyped).plainPrint
+    @deprecated("use UntypedType.print(untyped, PrintOptions.pretty)", "0.5.0")
     final def prettyPrint(untyped: UntypedType): String = toTyped[Any](untyped).prettyPrint
+
+    /** Renders the type as text, see `Type.print`.
+      *
+      * @since 0.5.0
+      */
+    final def print(untyped: UntypedType, options: hearth.PrintOptions): String = toTyped[Any](untyped).print(options)
 
     def position(untyped: UntypedType): Option[Position]
 
@@ -466,6 +474,10 @@ trait UntypedTypes { this: MacroCommons =>
       *
       * @since 0.4.0
       */
+    @deprecated(
+      "use AnonymousInstance.parse[A] / parseWithMixins and its construction builder; the untyped tree generator will not be public in 1.0",
+      "0.5.0"
+    )
     final case class UntypedOverride(
         method: UntypedMethod,
         body: (UntypedExpr, List[UntypedExpr], UntypedType, List[UntypedType], Boolean) => UntypedExpr
@@ -493,6 +505,10 @@ trait UntypedTypes { this: MacroCommons =>
       * @return
       *   the synthesized instance expression, or `Left` with error messages when the input is invalid
       */
+    @deprecated(
+      "use AnonymousInstance.parse[A] / parseWithMixins and its construction builder; the untyped tree generator will not be public in 1.0",
+      "0.5.0"
+    )
     def unsafeNewSubtype(
         targetType: UntypedType,
         parentTypes: List[UntypedType],
@@ -509,6 +525,10 @@ trait UntypedTypes { this: MacroCommons =>
       *
       * @since 0.4.6
       */
+    @deprecated(
+      "use AnonymousInstance.parse[A] / parseWithMixins and its construction builder; the untyped tree generator will not be public in 1.0",
+      "0.5.0"
+    )
     sealed trait UntypedTypeMemberDefinition extends Product with Serializable {
 
       /** The name of the abstract type member being defined. */
@@ -542,6 +562,10 @@ trait UntypedTypes { this: MacroCommons =>
       * @param typeMembers
       *   definitions of the abstract type members of the parents which the refinements do not fix
       */
+    @deprecated(
+      "use AnonymousInstance.parse[A] / parseWithMixins and its construction builder; the untyped tree generator will not be public in 1.0",
+      "0.5.0"
+    )
     def unsafeNewSubtype(
         targetType: UntypedType,
         parentTypes: List[UntypedType],
@@ -633,6 +657,7 @@ trait UntypedTypes { this: MacroCommons =>
       *
       * @since 0.1.0
       */
+    @deprecated("use Type.subtypesOf[T] (import tpe.as_??.Underlying as T) and its toUntypedList", "0.5.0")
     def directChildren(instanceTpe: UntypedType): Option[ListMap[String, UntypedType]]
 
     /** Like [[directChildren]], but returns an ordered `List` instead of a `ListMap` keyed by simple name.
@@ -645,6 +670,7 @@ trait UntypedTypes { this: MacroCommons =>
       *
       * @since 0.4.1
       */
+    @deprecated("use Type.subtypesOf[T] (import tpe.as_??.Underlying as T) and its toUntypedList", "0.5.0")
     def directChildrenList(instanceTpe: UntypedType): Option[List[(String, UntypedType)]] =
       directChildren(instanceTpe).map(_.toList)
 
@@ -663,6 +689,7 @@ trait UntypedTypes { this: MacroCommons =>
       * @param instanceTpe
       *   the sealed / `enum` type to decompose
       */
+    @deprecated("use Type.subtypesOf[T] (import tpe.as_??.Underlying as T) and its toUntypedList", "0.5.0")
     final def exhaustiveChildren(instanceTpe: UntypedType): Option[NonEmptyMap[String, UntypedType]] = {
       val isEnum = instanceTpe.isEnumeration
       directChildren(instanceTpe)
@@ -837,8 +864,13 @@ trait UntypedTypes { this: MacroCommons =>
 
     def shortName: String = UntypedType.shortName(untyped)
     def fqcn: String = UntypedType.fqcn(untyped)
+    @deprecated("use print(PrintOptions.plain)", "0.5.0")
     def plainPrint: String = UntypedType.plainPrint(untyped)
+    @deprecated("use print(PrintOptions.pretty)", "0.5.0")
     def prettyPrint: String = UntypedType.prettyPrint(untyped)
+
+    /** Renders the type as text, see `Type.print`. */
+    def print(options: hearth.PrintOptions): String = UntypedType.print(untyped, options)
 
     def position: Option[Position] = UntypedType.position(untyped)
 
@@ -908,28 +940,45 @@ trait UntypedTypes { this: MacroCommons =>
     def =:=(other: UntypedType): Boolean = UntypedType.isSameAs(untyped, other)
 
     def primaryConstructor: Option[UntypedMethod] = UntypedMethod.primaryConstructor(untyped)
+    @deprecated(
+      "use Method.select[T] (import tpe.as_??.Underlying as T) and its toUntypedList, with constructors",
+      "0.5.0"
+    )
     def constructors: List[UntypedMethod] = UntypedMethod.constructors(untyped)
 
     /** Methods in stable, deterministic order - see [[UntypedMethod.methods]]. Costlier than [[unsortedMethods]]. */
+    @deprecated("use Method.select[T] (import tpe.as_??.Underlying as T) and its toUntypedList, with sorted", "0.5.0")
     def methods: List[UntypedMethod] = UntypedMethod.methods(untyped)
 
     /** Methods in raw discovery order (cheaper - no position sort) - see [[UntypedMethod.unsortedMethods]]. Recommended
       * when only searching/filtering by name.
       */
+    @deprecated("use Method.select[T] (import tpe.as_??.Underlying as T) and its toUntypedList", "0.5.0")
     def unsortedMethods: List[UntypedMethod] = UntypedMethod.unsortedMethods(untyped)
 
     /** Only the implicit members, without describing the others - see [[UntypedMethod.implicitMethods]]. */
+    @deprecated(
+      "use Method.select[T] (import tpe.as_??.Underlying as T) and its toUntypedList, with implicitOnly",
+      "0.5.0"
+    )
     def implicitMethods: List[UntypedMethod] = UntypedMethod.implicitMethods(untyped)
 
     /** Only the members named `name`, without describing the others - see [[UntypedMethod.unsortedMethodsNamed]]. */
+    @deprecated(
+      "use Method.select[T] (import tpe.as_??.Underlying as T) and its toUntypedList, with named(name)",
+      "0.5.0"
+    )
     def unsortedMethodsNamed(name: String): List[UntypedMethod] = UntypedMethod.unsortedMethodsNamed(untyped, name)
 
     def companionObject: Option[(UntypedType, UntypedExpr)] = UntypedType.companionObject(untyped)
     def pseudoCompanionObject: Option[(UntypedType, UntypedExpr)] = UntypedType.pseudoCompanionObject(untyped)
     def prefixObject: Option[(UntypedType, UntypedExpr)] = UntypedType.prefixObject(untyped)
 
+    @deprecated("use Type.subtypesOf[T] (import tpe.as_??.Underlying as T) and its toUntypedList", "0.5.0")
     def directChildren: Option[ListMap[String, UntypedType]] = UntypedType.directChildren(untyped)
+    @deprecated("use Type.subtypesOf[T] (import tpe.as_??.Underlying as T) and its toUntypedList", "0.5.0")
     def directChildrenList: Option[List[(String, UntypedType)]] = UntypedType.directChildrenList(untyped)
+    @deprecated("use Type.subtypesOf[T] (import tpe.as_??.Underlying as T) and its toUntypedList", "0.5.0")
     def exhaustiveChildren: Option[NonEmptyMap[String, UntypedType]] = UntypedType.exhaustiveChildren(untyped)
 
     def defaultValue(param: UntypedParameter): Option[UntypedMethod] = UntypedMethod.defaultValue(untyped)(param)

@@ -990,9 +990,10 @@ trait UntypedMethodsScala3 extends UntypedMethods { this: MacroCommonsScala3 =>
       Iterator.iterate(Symbol.spliceOwner)(_.owner).takeWhile(!_.isNoSymbol).contains(transparentWithin)
 
     override def isAvailable(scope: Accessible): Boolean = scope match {
-      case Everywhere => false
-      case AtCallSite => isCalledWithinDefiningScope && super.isAvailable(AtCallSite)
-      case Anywhere   => true
+      case Everywhere                        => false
+      case AtCallSite                        => isCalledWithinDefiningScope && super.isAvailable(AtCallSite)
+      case Anywhere                          => true
+      case Accessible.ReservedForFutureCases => false
     }
   }
 

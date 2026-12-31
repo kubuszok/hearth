@@ -13,6 +13,7 @@ as well as guide agentic coding and debugging.
  4. [Binary compatibility and mix-ins](binary-compatibility-and-mixins.md) - how MiMa is configured and which breakages actually affect users (mix-in linearization vs. nested additions); read before suppressing any MiMa error
  5. [Typed (symbol-aware) Cross-Quotes on Scala 3](typed-cross-quotes-on-scala-3.md) - the default (since 0.4.8) symbol-aware mode of the Scala 3 plugin and its `typed=false` fallback: design, test rows, compiler-version compatibility, caveats
  6. [Generated macro entry points (`@CrossMacroBundle`, `@CrossMacro`)](cross-macro.md) - the Scala 2 macro annotations and the Scala 3 plugin phase that generate bundles and entry points from one shared source file: design, the facts of both compilers it relies on, how each mistake is reported (once), test matrix
+ 7. [0.5 API sketch](0.5-api-sketch.md) - (research/0.5 only) the 0.5 entry points of every API family that could not grow backward-compatibly, the 0.4 APIs they deprecate, the growth mechanism of each, and the open questions for the maintainer
 
 
 ## Instructions for adding new code, tests and documentation

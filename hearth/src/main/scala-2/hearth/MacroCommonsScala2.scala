@@ -58,11 +58,63 @@ trait MacroCommonsScala2
     with EnvironmentsScala2
     with MacroUntypedCommonsScala2
     with MacroTypedCommonsScala2
-    with treeprinter.ShowCodePrettyScala2
-    with treeprinter.RuntimeAwareTypePrinterScala2
     with std.StdExtensions {
 
   val c: scala.reflect.macros.blackbox.Context
+
+  @deprecated(
+    "use expr.print(PrintOptions) / Type.print[A](PrintOptions), or mix hearth.treeprinter.ShowCodePrettyScala2 into your own class",
+    "0.5.0"
+  )
+  final def showCodePretty(
+      any: Any,
+      highlight: treeprinter.SyntaxHighlight,
+      printTypes: c.universe.BooleanFlag = None,
+      printIds: c.universe.BooleanFlag = None,
+      printOwners: c.universe.BooleanFlag = None,
+      printPositions: c.universe.BooleanFlag = None,
+      printRootPkg: Boolean = false
+  ): String = Environment.betterPrinters.showCodePretty(
+    any,
+    highlight,
+    printTypes,
+    printIds,
+    printOwners,
+    printPositions,
+    printRootPkg
+  )
+
+  @deprecated(
+    "use expr.printAST(PrintOptions), or mix hearth.treeprinter.ShowCodePrettyScala2 into your own class",
+    "0.5.0"
+  )
+  final def showRawPretty(
+      any: Any,
+      highlight: treeprinter.SyntaxHighlight,
+      printTypes: c.universe.BooleanFlag = None,
+      printIds: c.universe.BooleanFlag = None,
+      printOwners: c.universe.BooleanFlag = None,
+      printPositions: c.universe.BooleanFlag = None,
+      printRootPkg: Boolean = false
+  ): String = Environment.betterPrinters.showRawPretty(
+    any,
+    highlight,
+    printTypes,
+    printIds,
+    printOwners,
+    printPositions,
+    printRootPkg
+  )
+
+  @deprecated(
+    "use Type.runtimePrint[A](PrintOptions)(overrideForType), or mix hearth.treeprinter.RuntimeAwareTypePrinterScala2 into your own class",
+    "0.5.0"
+  )
+  final def runtimeAwareTypePrint(
+      tpe: c.universe.Type,
+      overrideFn: c.universe.Type => Option[c.Expr[String]],
+      printType: c.universe.Type => String
+  ): c.Expr[String] = Environment.betterPrinters.runtimeAwareTypePrint(tpe, overrideFn, printType)
 }
 
 object MacroCommonsScala2 {
