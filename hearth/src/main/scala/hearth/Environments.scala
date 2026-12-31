@@ -246,6 +246,7 @@ trait Environments extends EnvironmentCrossQuotesSupport { env: MacroCommons =>
       *
       * @since 0.1.0
       */
+    @deprecated("use Environment.message(msg).info()", "0.5.0")
     def reportInfo(msg: String): Unit
 
     /** Reports an info message at the given [[Position]] instead of the macro expansion point, e.g. to point at the
@@ -253,12 +254,14 @@ trait Environments extends EnvironmentCrossQuotesSupport { env: MacroCommons =>
       *
       * @since 0.4.0
       */
+    @deprecated("use Environment.message(msg).at(position).info()", "0.5.0")
     def reportInfo(msg: String, position: Position): Unit
 
     /** Reports a warning at the macro expansion point.
       *
       * @since 0.1.0
       */
+    @deprecated("use Environment.message(msg).warn()", "0.5.0")
     def reportWarn(msg: String): Unit
 
     /** Reports a warning at the given [[Position]] instead of the macro expansion point, e.g. to point at the specific
@@ -266,6 +269,7 @@ trait Environments extends EnvironmentCrossQuotesSupport { env: MacroCommons =>
       *
       * @since 0.4.0
       */
+    @deprecated("use Environment.message(msg).at(position).warn()", "0.5.0")
     def reportWarn(msg: String, position: Position): Unit
 
     /** Reports an error at the macro expansion point, without aborting the expansion.
@@ -276,6 +280,7 @@ trait Environments extends EnvironmentCrossQuotesSupport { env: MacroCommons =>
       *
       * @since 0.1.0
       */
+    @deprecated("use Environment.message(msg).error()", "0.5.0")
     def reportError(msg: String): Unit
 
     /** Reports an error at the given [[Position]] instead of the macro expansion point, e.g. to point at the specific
@@ -283,6 +288,7 @@ trait Environments extends EnvironmentCrossQuotesSupport { env: MacroCommons =>
       *
       * @since 0.4.0
       */
+    @deprecated("use Environment.message(msg).at(position).error()", "0.5.0")
     def reportError(msg: String, position: Position): Unit
 
     /** Reports an error at the macro expansion point and aborts the expansion; this is the terminal reporter that
@@ -296,6 +302,7 @@ trait Environments extends EnvironmentCrossQuotesSupport { env: MacroCommons =>
       * @param msg
       *   the error message to report
       */
+    @deprecated("use Environment.message(msg).errorAndAbort()", "0.5.0")
     def reportErrorAndAbort(msg: String): Nothing
 
     /** Reports an error at the given [[Position]] instead of the macro expansion point and aborts the expansion, e.g.
@@ -303,7 +310,70 @@ trait Environments extends EnvironmentCrossQuotesSupport { env: MacroCommons =>
       *
       * @since 0.4.0
       */
+    @deprecated("use Environment.message(msg).at(position).errorAndAbort()", "0.5.0")
     def reportErrorAndAbort(msg: String, position: Position): Nothing
+
+    /** Starts a diagnostic to report to the compiler: choose where with [[Message.at]] (the macro expansion point by
+      * default), then report it with one of the terminals [[Message.info]], [[Message.warn]], [[Message.error]] or
+      * [[Message.errorAndAbort]].
+      *
+      * {{{
+      * Environment.message("Field `x` is ignored").at(field.position.get).warn()
+      * Environment.message(s"Cannot derive ${Type.prettyPrint[A]}").errorAndAbort()
+      * }}}
+      *
+      * Hearth passes every report straight to the compiler's reporter and does not de-duplicate anything. Both
+      * compilers show only the first info reported at a position, and Scala 2 also only the first error, so aggregate
+      * the messages and report them once per expansion to get the same result on both.
+      *
+      * Nothing is reported until a terminal is called.
+      *
+      * @since 0.5.0
+      *
+      * @param msg
+      *   the text of the diagnostic
+      */
+    final def message(msg: String): Message = new Message(msg, None)
+
+    /** A diagnostic to report, started by [[message]]. Immutable: every step returns a new value.
+      *
+      * Later options of a diagnostic (e.g. an explanation, or a category for `-Wconf`) become new steps here.
+      *
+      * @since 0.5.0
+      */
+    final class Message private[hearth] (val text: String, val position: Option[Position]) {
+
+      /** Reports at `position` instead of the macro expansion point, e.g. at the field or parameter that a derivation
+        * step refers to.
+        */
+      def at(position: Position): Message = new Message(text, Some(position))
+
+      /** Reports the message as an info. */
+      def info(): Unit = position match {
+        case Some(pos) => reportInfo(text, pos)
+        case None      => reportInfo(text)
+      }
+
+      /** Reports the message as a warning. */
+      def warn(): Unit = position match {
+        case Some(pos) => reportWarn(text, pos)
+        case None      => reportWarn(text)
+      }
+
+      /** Reports the message as an error without aborting the expansion. */
+      def error(): Unit = position match {
+        case Some(pos) => reportError(text, pos)
+        case None      => reportError(text)
+      }
+
+      /** Reports the message as an error and aborts the expansion. */
+      def errorAndAbort(): Nothing = position match {
+        case Some(pos) => reportErrorAndAbort(text, pos)
+        case None      => reportErrorAndAbort(text)
+      }
+
+      override def toString: String = s"Environment.message($text)${position.fold("")(p => s".at(${p.prettyPrint})")}"
+    }
 
     /** Pass position like "File.scala:12" or "File.scala:12:34", and it will check if current expansion matches it.
       *
@@ -497,6 +567,65 @@ trait Environments extends EnvironmentCrossQuotesSupport { env: MacroCommons =>
       value <- setting.asString
     } yield value
 
+    /** A run of the `MIO` program of a macro expansion, started by `io.runToExpr(macroName)`. Immutable: every step
+      * returns a new value, and nothing runs until [[orFail]] is called.
+      *
+      * The steps set one setting each; [[using]] takes all of them from a reusable [[MioRunSettings]]. Later settings
+      * become new steps (and new `withX` methods of [[MioRunSettings]]).
+      *
+      * @since 0.5.0
+      */
+    final class MioExprRun[A] private[hearth] (
+        io: fp.effect.MIO[Expr[A]],
+        val macroName: String,
+        val settings: MioRunSettings
+    ) {
+
+      /** How info logs are rendered (not at all by default). */
+      def renderingInfo(rendering: fp.effect.LogRendering): MioExprRun[A] =
+        new MioExprRun[A](io, macroName, settings.withInfoRendering(rendering))
+
+      /** How warn logs are rendered (from the warn level by default). */
+      def renderingWarn(rendering: fp.effect.LogRendering): MioExprRun[A] =
+        new MioExprRun[A](io, macroName, settings.withWarnRendering(rendering))
+
+      /** How error logs are rendered (from the error level by default). */
+      def renderingError(rendering: fp.effect.LogRendering): MioExprRun[A] =
+        new MioExprRun[A](io, macroName, settings.withErrorRendering(rendering))
+
+      /** Whether an error log fails the expansion even if the program succeeded (no by default). */
+      def failingOnErrorLog(fails: Boolean): MioExprRun[A] =
+        new MioExprRun[A](io, macroName, settings.withFailingOnErrorLog(fails))
+
+      /** The timeout guarding against a looping derivation (10 seconds by default), see [[MioRunSettings.withTimeout]].
+        */
+      def withTimeout(timeout: scala.concurrent.duration.FiniteDuration): MioExprRun[A] =
+        new MioExprRun[A](io, macroName, settings.withTimeout(timeout))
+
+      /** Replaces all the settings with `settings`, e.g. ones that a library built once from its `-Xmacro-settings`. */
+      def using(settings: MioRunSettings): MioExprRun[A] = new MioExprRun[A](io, macroName, settings)
+
+      /** Runs the program and returns its expression, or fails the expansion.
+        *
+        * The contract of `runToExprOrFail` holds: call it once per expansion, at the top level, never nested; a
+        * `StackOverflowError` fails the expansion with an explanation instead of crashing the compiler.
+        *
+        * @param renderFailure
+        *   renders the error message from the rendered logs and the errors of the failed program
+        */
+      def orFail(renderFailure: (String, NonEmptyVector[Throwable]) => String): Expr[A] =
+        new MioExprOps[A](io).runToExprOrFail(
+          macroName = macroName,
+          infoRendering = settings.infoRendering,
+          warnRendering = settings.warnRendering,
+          errorRendering = settings.errorRendering,
+          failOnErrorLog = settings.failsOnErrorLog,
+          timeout = settings.timeout
+        )(renderFailure)
+
+      override def toString: String = s"MioExprRun($macroName, $settings)"
+    }
+
     /** Loads all the macro extensions for the given extension type.
       *
       * @since 0.1.0
@@ -508,6 +637,7 @@ trait Environments extends EnvironmentCrossQuotesSupport { env: MacroCommons =>
       *   `SomeFailed(loadedExtensions, errors)` otherwise, `LoaderFailed(error)` if the ServiceLoader failed to load
       *   them in the first place.
       */
+    @deprecated("use Environment.macroExtensions[Extension].load", "0.5.0")
     final def loadMacroExtensions[Extension <: MacroExtension[?]: ClassTag]: ExtensionLoadingResult[Extension] = {
       @scala.annotation.nowarn
       val Extension = classTag[Extension].runtimeClass.asInstanceOf[java.lang.Class[Extension]]
@@ -529,6 +659,7 @@ trait Environments extends EnvironmentCrossQuotesSupport { env: MacroCommons =>
       *   `SomeFailed(loadedExtensions, errors)` otherwise, `LoaderFailed(error)` if the ServiceLoader failed to load
       *   them in the first place.
       */
+    @deprecated("use Environment.macroExtensions[Extension].excluding(excluded*).load", "0.5.0")
     final def loadMacroExtensionsExcluding[Extension <: MacroExtension[?]: ClassTag](
         excluded: String*
     ): ExtensionLoadingResult[Extension] = {
@@ -552,6 +683,7 @@ trait Environments extends EnvironmentCrossQuotesSupport { env: MacroCommons =>
       *   `SomeFailed(loadedExtensions, errors)` otherwise, `LoaderFailed(error)` if the ServiceLoader failed to load
       *   them in the first place.
       */
+    @deprecated("use Environment.macroExtensions[Extension].when(condition).load", "0.5.0")
     final def loadMacroExtensionsWhen[Extension <: MacroExtension[?]: ClassTag](
         condition: java.lang.Class[?] => Boolean
     ): ExtensionLoadingResult[Extension] = {
@@ -560,6 +692,79 @@ trait Environments extends EnvironmentCrossQuotesSupport { env: MacroCommons =>
       loadMacroExtensionsFrom(
         platformSpecificServiceLoader.loadWhen[Extension](Extension, env.getClass.getClassLoader)(condition)
       )
+    }
+
+    /** Starts loading the macro extensions of type `Extension` (with `java.util.ServiceLoader`): narrow down which ones
+      * with [[MacroExtensions.excluding]] and [[MacroExtensions.when]], then load and apply them with
+      * [[MacroExtensions.load]] (or [[MacroExtensions.loadAsMIO]] inside an `MIO` program).
+      *
+      * {{{
+      * Environment.macroExtensions[MyExtension].load
+      * Environment.macroExtensions[MyExtension].excluding("com.example.Legacy").loadAsMIO
+      * Environment.macroExtensions[MyExtension].when(cls => !cls.getName.contains("Test")).allowingFailures(true).loadAsMIO
+      * }}}
+      *
+      * Extensions already applied in this expansion are not applied again. Nothing is loaded until a terminal is
+      * called.
+      *
+      * @since 0.5.0
+      *
+      * @tparam Extension
+      *   the type of the extensions to load
+      */
+    final def macroExtensions[Extension <: MacroExtension[?]: ClassTag]: MacroExtensions[Extension] =
+      new MacroExtensions[Extension](Nil, Nil, allowsFailures = false)
+
+    /** Macro extensions to load, started by [[macroExtensions]]. Immutable: every step returns a new value.
+      *
+      * @since 0.5.0
+      */
+    final class MacroExtensions[Extension <: MacroExtension[?]: ClassTag] private[hearth] (
+        val excluded: List[String],
+        conditions: List[java.lang.Class[?] => Boolean],
+        val allowsFailures: Boolean
+    ) {
+
+      /** Skips the extensions with these fully-qualified class names (case-sensitive). */
+      def excluding(classNames: String*): MacroExtensions[Extension] =
+        new MacroExtensions[Extension](excluded ++ classNames, conditions, allowsFailures)
+
+      /** Loads only the extensions whose class passes `condition` (all conditions have to pass). */
+      def when(condition: java.lang.Class[?] => Boolean): MacroExtensions[Extension] =
+        new MacroExtensions[Extension](excluded, conditions :+ condition, allowsFailures)
+
+      /** Whether [[loadAsMIO]] succeeds with the extensions that loaded when some others failed (logging the failures)
+        * instead of failing. [[load]] always reports the failures in its result.
+        */
+      def allowingFailures(allow: Boolean): MacroExtensions[Extension] =
+        new MacroExtensions[Extension](excluded, conditions, allow)
+
+      /** Loads and applies the extensions.
+        *
+        * @return
+        *   `AllLoaded(loadedExtensions)` if all the extensions were loaded successfully,
+        *   `SomeFailed(loadedExtensions, errors)` otherwise, `LoaderFailed(error)` if the ServiceLoader failed to load
+        *   them in the first place.
+        */
+      def load: ExtensionLoadingResult[Extension] = {
+        @scala.annotation.nowarn
+        val Extension = classTag[Extension].runtimeClass.asInstanceOf[java.lang.Class[Extension]]
+        val excludedSet = excluded.toSet
+        loadMacroExtensionsFrom(
+          platformSpecificServiceLoader.loadWhen[Extension](Extension, env.getClass.getClassLoader) { cls =>
+            !excludedSet.contains(cls.getName) && conditions.forall(_(cls))
+          }
+        )
+      }
+
+      /** Loads and applies the extensions inside an `MIO` program, logging which ones were loaded; fails the program
+        * when some failed, unless [[allowingFailures]] was set.
+        */
+      def loadAsMIO: fp.effect.MIO[ExtensionLoadingResult.Loaded[Extension]] =
+        new ExtensionLoadingResultMioOps[Extension](load).toMIO(allowsFailures)
+
+      override def toString: String =
+        s"Environment.macroExtensions[${classTag[Extension].runtimeClass.getName}](excluded = ${excluded.mkString("[", ", ", "]")}, conditions = ${conditions.size}, allowsFailures = $allowsFailures)"
     }
 
     final private def loadMacroExtensionsFrom[Extension <: MacroExtension[?]](

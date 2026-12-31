@@ -550,6 +550,7 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
       * @return
       *   `Right(value)` if statically evaluable, else `Left` with the aggregated reasons
       */
+    @deprecated("use Expr.evaluating(expr).withOverrides(overrides).resolve", "0.5.0")
     def semiEval[A](
         expr: Expr[A],
         overrides: UntypedType => Existential[EvalOverride]
@@ -565,6 +566,7 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
       * @return
       *   `Right(value)` if statically evaluable, else `Left` with the aggregated reasons
       */
+    @deprecated("use Expr.evaluating(expr).resolve", "0.5.0")
     final def semiEval[A](expr: Expr[A]): Either[NonEmptyVector[String], A] = semiEval(expr, null)
 
     /** Turns a runtime value into an expression tree at macro time — the inverse of `semiEval`.
@@ -593,6 +595,7 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
       * @return
       *   `Right(expr)` if the value is quotable, else `Left` with the reason
       */
+    @deprecated("use Expr.quoting(value).withOverrides(overrides).resolveAsEither", "0.5.0")
     def semiQuote[A: Type](value: A, overrides: UntypedType => Existential[QuoteOverride]): Either[String, Expr[A]]
 
     /** Turns a runtime value into an expression tree at macro time with no custom overrides — see the two-argument
@@ -605,7 +608,101 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
       * @return
       *   `Right(expr)` if the value is quotable, else `Left` with the reason
       */
+    @deprecated("use Expr.quoting(value).resolveAsEither", "0.5.0")
     final def semiQuote[A: Type](value: A): Either[String, Expr[A]] = semiQuote(value, null)
+
+    /** Starts evaluating `expr` at macro time (by reflection, without running the compiled program): add per-type
+      * overrides with [[Evaluating.withOverrides]], then evaluate with [[Evaluating.resolve]] (all the reasons of a
+      * failure), [[Evaluating.resolveAsEither]] (one message) or [[Evaluating.resolveAsOption]].
+      *
+      * {{{
+      * Expr.evaluating(configExpr).resolve                         // Either[NonEmptyVector[String], Config]
+      * Expr.evaluating(configExpr).withOverrides(byType).resolveAsEither
+      * }}}
+      *
+      * What can be evaluated, and when definitions compiled in the same run can be followed to their right-hand sides,
+      * is described on `semiEval`. Later options of the evaluation (e.g. whether same-run definitions are followed)
+      * become new steps.
+      *
+      * @since 0.5.0
+      *
+      * @param expr
+      *   the expression tree to evaluate at macro time
+      */
+    final def evaluating[A](expr: Expr[A]): Evaluating[A] = new Evaluating[A](expr, null)
+
+    /** A macro-time evaluation of an expression, started by [[evaluating]]. Immutable: every step returns a new value,
+      * and nothing is evaluated until a terminal is called.
+      *
+      * @since 0.5.0
+      */
+    final class Evaluating[A] private[hearth] (expr: Expr[A], overrides: UntypedType => Existential[EvalOverride]) {
+
+      /** Custom evaluation for nested values, keyed by their erased [[UntypedType]] and checked before the built-in
+        * reflection path; each entry is an [[EvalOverride]] (`Some(f)` to override, `None` to fall through). Replaces
+        * the overrides of earlier steps.
+        */
+      def withOverrides(overrides: UntypedType => Existential[EvalOverride]): Evaluating[A] =
+        new Evaluating[A](expr, overrides)
+
+      /** Evaluates: the value, or all the reasons it could not be evaluated. Never throws. */
+      def resolve: Either[NonEmptyVector[String], A] = semiEval(expr, overrides)
+
+      /** Evaluates: the value, or the reasons it could not be evaluated joined into one message. */
+      def resolveAsEither: Either[String, A] = resolve.left.map(_.mkString("\n"))
+
+      /** Evaluates: the value, if it could be evaluated. */
+      def resolveAsOption: Option[A] = resolve.toOption
+
+      override def toString: String = s"Expr.evaluating(${plainPrint(expr)})"
+    }
+
+    /** Starts turning a macro-time `value` into an expression building it - the inverse of [[evaluating]]: add per-type
+      * overrides with [[Quoting.withOverrides]], then quote with [[Quoting.resolve]], [[Quoting.resolveAsEither]] or
+      * [[Quoting.resolveAsOption]].
+      *
+      * {{{
+      * Expr.quoting(config).resolve                                // Either[NonEmptyVector[String], Expr[Config]]
+      * }}}
+      *
+      * Supported without overrides: primitives, `String`, `BigInt`/`BigDecimal`, `Data`, case classes (quoted
+      * field-by-field), enums / sealed traits (dispatched to the matching child at runtime), and singletons / case
+      * objects.
+      *
+      * @since 0.5.0
+      *
+      * @param value
+      *   the macro-time value to build an expression of
+      */
+    final def quoting[A: Type](value: A): Quoting[A] = new Quoting[A](value, null)
+
+    /** A quoting of a macro-time value, started by [[quoting]]. Immutable: every step returns a new value, and nothing
+      * is quoted until a terminal is called.
+      *
+      * @since 0.5.0
+      */
+    final class Quoting[A: Type] private[hearth] (value: A, overrides: UntypedType => Existential[QuoteOverride]) {
+
+      /** Custom quoting for nested values, keyed by their erased [[UntypedType]] and checked before the built-in path;
+        * each entry is a [[QuoteOverride]] (`Some(f)` to override, `None` to fall through). Replaces the overrides of
+        * earlier steps.
+        */
+      def withOverrides(overrides: UntypedType => Existential[QuoteOverride]): Quoting[A] =
+        new Quoting[A](value, overrides)
+
+      /** Quotes: the expression, or the reasons the value could not be quoted (the same error shape as
+        * [[Evaluating.resolve]]).
+        */
+      def resolve: Either[NonEmptyVector[String], Expr[A]] = semiQuote(value, overrides).left.map(NonEmptyVector.one)
+
+      /** Quotes: the expression, or the reasons the value could not be quoted joined into one message. */
+      def resolveAsEither: Either[String, Expr[A]] = resolve.left.map(_.mkString("\n"))
+
+      /** Quotes: the expression, if the value could be quoted. */
+      def resolveAsOption: Option[Expr[A]] = resolve.toOption
+
+      override def toString: String = s"Expr.quoting[${Type.plainPrint[A]}]($value)"
+    }
 
     def NullExprCodec: ExprCodec[Null]
     def UnitExprCodec: ExprCodec[Unit]
@@ -820,6 +917,7 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
       *
       * @since 0.3.0
       */
+    @deprecated("use Expr.evaluating(expr).resolve", "0.5.0")
     def semiEval: Either[NonEmptyVector[String], A] = Expr.semiEval(expr)
 
     /** Evaluates this expression at macro time with per-type overrides — see `semiEval`.
@@ -829,6 +927,7 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
       * @param overrides
       *   per-type evaluation dispatch, keyed by [[UntypedType]]
       */
+    @deprecated("use Expr.evaluating(expr).withOverrides(overrides).resolve", "0.5.0")
     def semiEval(overrides: UntypedType => Existential[EvalOverride]): Either[NonEmptyVector[String], A] =
       Expr.semiEval(expr, overrides)
 
@@ -956,6 +1055,16 @@ trait Exprs extends ExprsCrossQuotes with ExprsCompat { this: MacroCommons =>
 
     def toExpr(value: A): Expr[A]
     def fromExpr(expr: Expr[A]): Option[A]
+
+    /** As [[fromExpr]], but with the reasons why `expr` could not be decoded.
+      *
+      * Hearth calls this one (e.g. in `ExprCodec.derived`). A codec that knows the reasons (e.g. one evaluating `expr`
+      * with `Expr.evaluating`) should override it; the default only says that [[fromExpr]] returned `None`.
+      *
+      * @since 0.5.0
+      */
+    def fromExprWithReason(expr: Expr[A]): Either[NonEmptyVector[String], A] =
+      fromExpr(expr).toRight(NonEmptyVector.one(s"Cannot decode a value from the expression ${expr.plainPrint}"))
   }
   object ExprCodec extends ExprCodecImplicits0 {
 

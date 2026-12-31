@@ -66,6 +66,27 @@ trait MIOIntegrations { this: MacroTypedCommons & MacroUntypedCommons =>
       * @return
       *   the final expression OR fails the macro expansion with the error message
       */
+    /** Starts running this `MIO` program as the whole macro expansion (its "`main`"): configure the run with steps,
+      * then run it with [[Environment.MioExprRun.orFail]].
+      *
+      * {{{
+      * derive[A].runToExpr("MyMacro").orFail(renderFailure)
+      * derive[A].runToExpr("MyMacro").renderingInfo(RenderFrom(Log.Level.Info)).withTimeout(30.seconds).orFail(renderFailure)
+      * derive[A].runToExpr("MyMacro").using(settingsBuiltOnceByTheLibrary).orFail(renderFailure)
+      * }}}
+      *
+      * Call it exactly once per expansion, at the top level; the contract, the timeout and the stack-overflow handling
+      * are described on `runToExprOrFail`.
+      *
+      * @since 0.5.0
+      *
+      * @param macroName
+      *   name of the macro that is being expanded, it will be used as the top scope of the logs tree
+      */
+    def runToExpr(macroName: String): Environment.MioExprRun[A] =
+      new Environment.MioExprRun[A](io, macroName, MioRunSettings.default)
+
+    @deprecated("use io.runToExpr(macroName).<settings>.orFail(renderFailure)", "0.5.0")
     def runToExprOrFail(
         macroName: String,
         infoRendering: LogRendering = DontRender,
@@ -363,6 +384,7 @@ trait MIOIntegrations { this: MacroTypedCommons & MacroUntypedCommons =>
       * @return
       *   a MIO that will log the result of the extension loading
       */
+    @deprecated("use Environment.macroExtensions[Extension].allowingFailures(allowFailures).loadAsMIO", "0.5.0")
     def toMIO(allowFailures: Boolean = false): MIO[ExtensionLoadingResult.Loaded[Extension]] = MIO(result).flatMap {
       case ExtensionLoadingResult.AllLoaded(loadedExtensions) =>
         MIO
