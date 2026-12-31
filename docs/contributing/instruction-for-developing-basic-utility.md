@@ -95,9 +95,8 @@ new functionality:
    final lazy val myProp: Boolean = asUntyped.myProp
    ```
 5. Add to test fixtures in `hearth-tests/src/main/scala/hearth/typed/MethodsFixturesImpl.scala`
-6. Add Scala 2 macro bridge in `hearth-tests/src/main/scala-2/hearth/typed/MethodsFixtures.scala`
-7. Add Scala 3 macro bridge in `hearth-tests/src/main/scala-3/hearth/typed/MethodsFixtures.scala`
-8. Add tests in `hearth-tests/src/test/scala/hearth/typed/MethodsSpec.scala`
+6. Add a `@CrossMacro` entry point in `hearth-tests/src/main/scala/hearth/typed/MethodsFixtures.scala`
+7. Add tests in `hearth-tests/src/test/scala/hearth/typed/MethodsSpec.scala`
 
 Key patterns in the `Method` API:
 

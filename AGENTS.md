@@ -313,10 +313,32 @@ The same applies to test names: describe the behavior being tested, not the repo
 
 Tests follow a macro fixture pattern with cross-platform assertions:
 
-1. **Shared fixture** (`hearth-tests/src/main/scala/hearth/typed/XxxFixturesImpl.scala`) — macro implementations returning `Expr[Data]` or `Expr[String]`
-2. **Scala 2 bridge** (`hearth-tests/src/main/scala-2/hearth/typed/XxxFixtures.scala`) — `macro` definitions delegating to the shared fixture
-3. **Scala 3 bridge** (`hearth-tests/src/main/scala-3/hearth/typed/XxxFixtures.scala`) — `inline def` + `${ impl }` delegating to the shared fixture
-4. **Test spec** (`hearth-tests/src/test/scala/hearth/typed/XxxSpec.scala`) — assertions using `<==>` operator
+1. **Shared fixture** (`hearth-tests/src/main/scala/hearth/typed/XxxFixturesImpl.scala`) — a `@CrossMacroBundle` trait
+   with the macro implementations returning `Expr[Data]` or `Expr[String]`
+2. **Shared entry points** (`hearth-tests/src/main/scala/hearth/typed/XxxFixtures.scala`) — `@CrossMacro` defs,
+   `@CrossMacro def testXxx[A](value: A): Data = CrossMacroBundle[XxxFixturesImpl](_.testXxx[A](value))`, which become
+   a `macro` def on Scala 2 and an `inline def` on Scala 3
+3. **Test spec** (`hearth-tests/src/test/scala/hearth/typed/XxxSpec.scala`) — assertions using `<==>` operator
+
+Per-version code stays only where the code differs per version, next to the shared files:
+
+- `XxxFixturesBundle extends XxxFixturesImpl` (`scala-2/`, `scala-3/`, the same name in both) — when the shared trait
+  needs the platform's API (`c`, `quotes`): the shared trait declares those members abstract, and this per-version
+  `@CrossMacroBundle` trait (self-typed `MacroCommonsScala2`/`MacroCommonsScala3`) overrides them; the shared entry
+  points call `CrossMacroBundle[XxxFixturesBundle](...)`. (Declare in it only overrides of non-`Expr` hooks or
+  members the entry points do not select: on Scala 2 the body of an entry point sees the types written in a
+  self-typed trait as the platform's, not as `CrossMacroBundle.Selection`'s);
+- `XxxFixturesVersionSpecific` (`scala-2/`, `scala-3/`, may be empty) — a trait the shared `object XxxFixtures` extends,
+  with entry points of one version only (Scala 3 syntax, Scala 2-only trees), as `@CrossMacro` defs over a
+  version-only `@CrossMacroBundle` trait;
+- Scala 3-only or Scala 2-only fixtures use `@CrossMacro` in their version's directory.
+
+Hand-written entry points (a Scala 2 bundle class with `def ... = macro`, a Scala 3 `inline def ... = ${ ... }`) are
+reserved for the tests that are about hand-written wiring: the macro wiring suite
+(`hearth-tests/src/{main,test}/scala*/hearth/macrowiring/`, every supported way of wiring an entry point, each run on
+every version and platform), the user guide's demos (`hearth/demo/`), and fixtures whose subject is a hand-written
+entry point (e.g. `Type.CtorN.of` from the macro's own type parameter, a non-`inline` receiver, plain macros that do
+not use Hearth). See "Tests" in [Generated macro entry points](docs/contributing/cross-macro.md).
 
 **Assertion style — always use `<==>` with full `Data` structures:**
 ```scala
@@ -420,8 +442,7 @@ The `Method` API has a layered architecture with platform-specific untyped code 
 
 **Test infrastructure:**
 - `hearth-tests/src/main/scala/hearth/typed/MethodsFixturesImpl.scala` — shared fixture implementations
-- `hearth-tests/src/main/scala-2/hearth/typed/MethodsFixtures.scala` — Scala 2 macro bridges
-- `hearth-tests/src/main/scala-3/hearth/typed/MethodsFixtures.scala` — Scala 3 macro bridges
+- `hearth-tests/src/main/scala/hearth/typed/MethodsFixtures.scala` — `@CrossMacro` entry points
 - `hearth-tests/src/test/scala/hearth/typed/MethodsSpec.scala` — cross-platform tests
 - `hearth-tests/src/main/scala/hearth/examples/methods_overhaul.scala` — test data classes
 
@@ -471,8 +492,7 @@ The `Method` API has a layered architecture with platform-specific untyped code 
 
 **Test infrastructure:**
 - `hearth-tests/src/main/scala/hearth/typed/AnonymousInstanceFixturesImpl.scala` — shared fixtures
-- `hearth-tests/src/main/scala-2/hearth/typed/AnonymousInstanceFixtures.scala` — Scala 2 macro bridges
-- `hearth-tests/src/main/scala-3/hearth/typed/AnonymousInstanceFixtures.scala` — Scala 3 macro bridges
+- `hearth-tests/src/main/scala/hearth/typed/AnonymousInstanceFixtures.scala` — `@CrossMacro` entry points
 - `hearth-tests/src/test/scala/hearth/typed/AnonymousInstanceSpec.scala` — cross-platform tests (incl. refined types and type members)
 - `hearth-tests/src/main/scala/hearth/examples/anonymous_instances.scala` — test data classes
 
@@ -505,8 +525,7 @@ The `Method` API has a layered architecture with platform-specific untyped code 
 
 **Test infrastructure:**
 - `hearth-tests/src/main/scala/hearth/typed/DestructuredExprsFixturesImpl.scala` — shared fixtures
-- `hearth-tests/src/main/scala-2/hearth/typed/DestructuredExprsFixtures.scala` — Scala 2 macro bridges
-- `hearth-tests/src/main/scala-3/hearth/typed/DestructuredExprsFixtures.scala` — Scala 3 macro bridges
+- `hearth-tests/src/main/scala/hearth/typed/DestructuredExprsFixtures.scala` — `@CrossMacro` entry points (Scala 3-only ones in `scala-3/.../DestructuredExprsFixturesVersionSpecific.scala`)
 - `hearth-tests/src/test/scala/hearth/typed/DestructuredExprsSpec.scala` — cross-platform tests (incl. bindings, references, receivers)
 - `hearth-tests/src/test/scala-3/hearth/typed/DestructuredExprsScala3Spec.scala` — Scala 3-only context function / extension tests
 - `hearth-tests/src/main/scala/hearth/examples/parsed_exprs.scala` — test data + DSL extensions (implicit class) + `grammar_dsl` (block-shaped DSL)
@@ -556,8 +575,7 @@ The `Method` API has a layered architecture with platform-specific untyped code 
 **Test infrastructure:**
 - `hearth-tests/src/main/scala/hearth/examples/expr_codecs.scala` — test data (case classes, sealed traits, singletons, `DataHolder` with `Data` field)
 - `hearth-tests/src/main/scala/hearth/typed/ExprCodecFixturesImpl.scala` — shared round-trip fixtures
-- `hearth-tests/src/main/scala-2/hearth/typed/ExprCodecFixtures.scala` — Scala 2 macro bridges
-- `hearth-tests/src/main/scala-3/hearth/typed/ExprCodecFixtures.scala` — Scala 3 macro bridges
+- `hearth-tests/src/main/scala/hearth/typed/ExprCodecFixtures.scala` — `@CrossMacro` entry points
 - `hearth-tests/src/test/scala/hearth/typed/ExprCodecSpec.scala` — cross-platform tests (7 tests)
 
 ### Annotation type preservation

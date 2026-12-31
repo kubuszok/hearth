@@ -124,4 +124,28 @@ plugin's pre-typer phases (`CrossQuotesPhase`, `GenerateCtorPhase`, `CrossMacroP
 | Scaladoc of documented bundles and entry points (Scala 2; Scala 3 Scaladoc reads TASTy, so neither the annotations nor the plugin run in it) | `hearth-tests/src/test/scalajvm/hearth/CrossMacroCompileErrorsSpec.scala` (`NegCompiler.scaladoc`) |
 | Shared rules | `hearth-tests/src/test/scala-2/hearth/cq/CrossMacroRulesSpec.scala` |
 
+### Every supported way of wiring an entry point
+
+The macro wiring suite (`hearth-tests/src/{main,test}/scala*/hearth/macrowiring/`) wires one shared trait,
+`MacroWiringFixturesImpl`, in every way users can, and `MacroWiringSpec` (Scala 3-only ways: `MacroWiringScala3Spec`)
+checks that each gives the same result. It runs on every row of `hearth-tests`: Scala 2.13 and 3 on JVM, Scala.js and
+Scala Native, plus the Next-LTS, Next and untyped cross-quotes JVM rows.
+
+| Way | Scala 2 | Scala 3 | Fixture |
+|-----|---------|---------|---------|
+| Shared trait with thin hand-written adapters (as in the user guide): blackbox | bundle class `(val c: blackbox.Context) extends MacroCommonsScala2 with Impl`, `def f = macro Bundle.fImpl[A]` | class `(q: Quotes) extends MacroCommonsScala3(using q), Impl` and a static method creating it, `inline def f = ${ ... }` | `MacroWiringHandWritten` |
+| ... whitebox | bundle class with a `whitebox.Context` | `transparent inline def` | `MacroWiringHandWritten.describeNarrowed` |
+| ... on a receiver | implicit class, `Expr.macroReceiver` | `extension` method | `MacroWiringHandWritten.describeReceiver` |
+| ... implicit macro in a companion object | `implicit def derived[A] = macro ...` in a trait the companion extends | `implicit inline def`, the cake created anonymously (`new MacroCommonsScala3(using q) with Impl {}`) | `HandWrittenShowDerivation` |
+| ... `inline given` | - | `inline given` | `MacroWiringHandWrittenScala3` |
+| Platform-only macro, without a shared trait | `MacroCommonsScala2` with `c.WeakTypeTag`/`c.Expr` | `MacroCommonsScala3` with `quoted.Type`/`quoted.Expr` | `MacroWiringPlatformOnly` |
+| `@CrossMacroBundle` + `@CrossMacro`: blackbox, `.whitebox`, implicit class receiver, `this`, implicit in a companion | generated | generated | `MacroWiringGenerated`, `WiringBuilder`, `GeneratedShowDerivation` |
+| ... in an `extension` block, `given` | - | generated | `MacroWiringGeneratedScala3` |
+| Hand-written and generated entry points in one object, calling the same bundle trait | per-version trait the object extends | per-version trait the object extends | `MacroWiringMixed` |
+| A whole derivation with per-version companion adapters, as in the user guide's index | hand-written | hand-written | `hearth-tests/src/main/scala*/hearth/demo/` |
+
+The generator is tested in depth (every parameter shape, holder, error) by the `CrossMacro*Spec`s in the table above.
+Every other fixture of `hearth-tests` uses `@CrossMacro` entry points (see "Test Conventions" in `AGENTS.md`), so
+hand-written adapters appear only here and in the fixtures whose subject is a hand-written entry point.
+
 After changing the generators, clean `hearthCrossQuotes`, `hearth` and the test modules (see the table in `AGENTS.md`).

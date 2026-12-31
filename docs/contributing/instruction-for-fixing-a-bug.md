@@ -39,11 +39,12 @@ Follow the rules from [guidelines for tests](guidelines-for-tests.md):
 **Prefer extending an existing fixture** over creating a new one when the bug relates to existing functionality.
 For example, if the bug is about `Expr.quote` behavior, extend `CrossExprsFixturesImpl.scala` rather than creating a new fixture.
 
-**If a new fixture IS needed**, follow the 3-level pattern:
+**If a new fixture IS needed**, follow the 2-file pattern (both in `hearth-tests/src/main/scala/`):
 
-1. `*FixturesImpl.scala` in `hearth-tests/src/main/scala/` — cross-compiled macro logic using `hearth.data.Data`
-2. `*Fixtures.scala` in `hearth-tests/src/main/scala-2/` — Scala 2 macro adapter
-3. `*Fixtures.scala` in `hearth-tests/src/main/scala-3/` — Scala 3 inline macro adapter
+1. `*FixturesImpl.scala` — a `@CrossMacroBundle` trait with cross-compiled macro logic using `hearth.data.Data`
+2. `*Fixtures.scala` — `@CrossMacro` entry points calling it (`CrossMacroBundle[XxxFixturesImpl](_.testXxx[A](value))`)
+
+Write per-version adapters only when the bug is about hand-written wiring (see "Test Conventions" in `AGENTS.md`).
 
 **For bugs where code does not compile** (the bug IS a compilation error):
 
