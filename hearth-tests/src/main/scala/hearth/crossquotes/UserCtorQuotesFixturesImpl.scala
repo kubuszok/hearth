@@ -5,6 +5,7 @@ import hearth.data.Data
 import hearth.examples.userctors.*
 
 /** Hand-written user-defined type constructors used as evidences by Cross-Quotes (typed rewriting only). */
+@CrossMacroBundle
 trait UserCtorQuotesFixturesImpl extends UserCtorFixturesImpl { this: MacroCommons =>
 
   def testUserCtorsInQuotes: Expr[Data] = {

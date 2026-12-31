@@ -13,6 +13,7 @@ import hearth.data.Data
   * So the definition being initialized has to be excluded from that search, and `Type.of`/`Type.CtorN.of` materialize
   * directly from the literal type argument instead.
   */
+@CrossMacroBundle
 trait CrossTypeSelfRefFixturesImpl { this: MacroTypedCommons =>
 
   /** A class-level `implicit val` whose own RHS calls `Type.of` for the very type it provides - a common pattern in

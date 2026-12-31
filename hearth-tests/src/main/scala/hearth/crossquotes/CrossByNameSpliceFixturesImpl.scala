@@ -1,6 +1,7 @@
 package hearth
 package crossquotes
 
+@CrossMacroBundle
 trait CrossByNameSpliceFixturesImpl { this: MacroCommons =>
 
   private val AnyType: Type[Any] = Type.of[Any]

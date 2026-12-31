@@ -6,6 +6,7 @@ import hearth.examples.kinds.{Arity2, HigherKinded1}
 import hearth.examples.userctors.*
 
 /** Type constructors of kinds that Hearth does not ship, defined the way users define them. */
+@CrossMacroBundle
 trait UserCtorFixturesImpl { this: MacroCommons =>
 
   // F[_[_], _]

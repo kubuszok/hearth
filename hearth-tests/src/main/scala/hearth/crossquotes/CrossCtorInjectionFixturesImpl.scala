@@ -3,6 +3,7 @@ package crossquotes
 
 import hearth.data.Data
 
+@CrossMacroBundle
 trait CrossCtorInjectionFixturesImpl extends CrossCtorInjectionFixturesImplGen { this: MacroCommons =>
 
   def testTypeOfWithImportedCtor1[A: Type]: Expr[Data] = {

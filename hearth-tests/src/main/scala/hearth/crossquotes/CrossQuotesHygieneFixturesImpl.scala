@@ -7,6 +7,7 @@ import hearth.data.Data
   * scope defines members called `scala`, `java`, `hearth` and `hygienepkg`, so any non-`_root_`-anchored path printed
   * by the (Scala 2) Cross-Quotes would be captured by them.
   */
+@CrossMacroBundle
 trait CrossQuotesHygieneFixturesImpl { this: MacroCommons =>
 
   def testQuoteHygiene[A: Type](value: Expr[A]): Expr[Data] = Expr.quote {

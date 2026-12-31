@@ -3,6 +3,7 @@ package crossquotes
 
 import hearth.data.Data
 
+@CrossMacroBundle
 trait CrossQuotesEdgeCasesScala3FixturesImpl { this: MacroCommons =>
 
   def testOpaqueTypes: Expr[Data] = {

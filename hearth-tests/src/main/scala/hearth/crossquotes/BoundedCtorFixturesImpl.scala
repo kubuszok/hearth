@@ -7,6 +7,7 @@ import hearth.data.Data
   * `Type.CtorN.UpperBounded.of` / `Type.CtorN.Bounded.of` need their own cross-quotes plugin rewrite, or they expand to
   * the `@compileTimeOnly` stub.
   */
+@CrossMacroBundle
 trait BoundedCtorFixturesImpl { this: MacroCommons =>
 
   def testUpperBounded1[In: Type]: Expr[Data] = {

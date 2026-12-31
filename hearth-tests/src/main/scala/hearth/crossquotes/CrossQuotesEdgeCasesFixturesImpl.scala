@@ -3,6 +3,7 @@ package crossquotes
 
 import hearth.data.Data
 
+@CrossMacroBundle
 trait CrossQuotesEdgeCasesFixturesImpl { this: MacroCommons =>
 
   private val EdgeIntType = Type.of[Int]
@@ -468,6 +469,9 @@ trait CrossQuotesEdgeCasesFixturesImpl { this: MacroCommons =>
 
   def testMacroOfTheSameModuleInQuote[A: Type]: Expr[String] =
     Expr.quote(hearth.crossquotes.ConfigDsl.requireConcrete[A] + " " + hearth.crossquotes.ConfigDsl.describe("literal"))
+
+  def testQuotesInNestedMethodsOf[F[_], A: Type](fa: Expr[F[A]])(implicit F: Type.Ctor1[F]): Expr[Data] =
+    testQuotesInNestedMethods[F, A](F, fa)
 
   def testQuotesInNestedMethods[F[_], A](FC: Type.Ctor1[F], fa: Expr[F[A]])(implicit A: Type[A]): Expr[Data] = {
     implicit val F: Type.Ctor1[F] = FC

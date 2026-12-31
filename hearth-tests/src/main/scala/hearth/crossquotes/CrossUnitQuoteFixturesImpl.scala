@@ -9,6 +9,7 @@ package crossquotes
   *
   * Scala 3 quotes are hygienic and already qualify these references, so the same test passes there unchanged.
   */
+@CrossMacroBundle
 trait CrossUnitQuoteFixturesImpl { this: MacroTypedCommons =>
 
   def testCrossUnitQuote(value: Expr[String]): Expr[String] = Expr.quote {

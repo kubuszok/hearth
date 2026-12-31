@@ -7,6 +7,7 @@ import hearth.examples.kinds.*
 /** Type constructors built on the shared `CtorEngine`: behaviours that every kind of constructor gets from it, and
   * `Type.of`/`Expr.quote` of the types it builds.
   */
+@CrossMacroBundle
 trait CtorEngineFixturesImpl { this: MacroCommons =>
 
   private def printedOrNone(result: Option[String]): Data = Data(result.getOrElse("<none>"))

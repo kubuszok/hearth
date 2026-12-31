@@ -13,6 +13,7 @@ import hearth.data.Data
 // `baseType(HKT.typeSymbol)` as a PACKED `ExistentialType(_, TypeRef(...))` rather than a bare `TypeRef`. (When the
 // constructor's prefix is captured via an alias in a SEPARATE library, the structural-`==` fallback misses too - but
 // that needs separate compilation, a single compilation unit cannot reproduce it.)
+@CrossMacroBundle
 private[crossquotes] trait BoundedCtorWildcardMatchFixturesImpl { this: MacroCommons =>
 
   private object Types {

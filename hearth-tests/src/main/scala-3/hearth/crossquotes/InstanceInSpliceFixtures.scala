@@ -1,8 +1,6 @@
 package hearth
 package crossquotes
 
-import scala.quoted.*
-
 trait IntShow { def show(a: Int): String }
 
 /** Two things must hold when deriving instances inside a splice:
@@ -16,7 +14,8 @@ trait IntShow { def show(a: Int): String }
   * against it), so here we only verify that the generated code runs correctly. Kept non-generic to avoid the unrelated
   * `Type[A]` self-given loop of a generic `A: Type` bound.
   */
-final class InstanceInSpliceFixtures(q: Quotes) extends hearth.MacroCommonsScala3(using q) {
+@CrossMacroBundle
+trait InstanceInSpliceFixtures { this: hearth.MacroCommonsScala3 =>
 
   private lazy val cachedSuffix: Expr[String] = Expr.quote("!")
 
@@ -50,11 +49,9 @@ final class InstanceInSpliceFixtures(q: Quotes) extends hearth.MacroCommonsScala
 
 object InstanceInSpliceFixtures {
 
-  inline def deriveWithVal: IntShow = ${ deriveWithValImpl }
-  private def deriveWithValImpl(using q: Quotes): Expr[IntShow] =
-    new InstanceInSpliceFixtures(q).deriveWithVal
+  @CrossMacro
+  def deriveWithVal: IntShow = CrossMacroBundle[InstanceInSpliceFixtures](_.deriveWithVal)
 
-  inline def deriveTwoWithCache: (IntShow, IntShow) = ${ deriveTwoWithCacheImpl }
-  private def deriveTwoWithCacheImpl(using q: Quotes): Expr[(IntShow, IntShow)] =
-    new InstanceInSpliceFixtures(q).deriveTwoWithCache
+  @CrossMacro
+  def deriveTwoWithCache: (IntShow, IntShow) = CrossMacroBundle[InstanceInSpliceFixtures](_.deriveTwoWithCache)
 }

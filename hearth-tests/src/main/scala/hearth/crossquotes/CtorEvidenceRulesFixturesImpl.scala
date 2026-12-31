@@ -6,6 +6,7 @@ import hearth.examples.kinds.Arity2
 import hearth.examples.userctors.{Alg, OtherAlg, ValBox}
 
 /** Which type constructor evidence Cross-Quotes use when there are several in scope, and where they look for them. */
+@CrossMacroBundle
 trait CtorEvidenceRulesFixturesImpl { this: MacroCommons =>
 
   trait EvidenceK2[HKT[_[_], _]] extends Type.Ctor

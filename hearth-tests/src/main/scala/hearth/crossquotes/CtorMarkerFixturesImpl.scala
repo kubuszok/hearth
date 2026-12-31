@@ -5,6 +5,7 @@ import hearth.data.Data
 import hearth.examples.kinds.*
 
 /** Cross-Quotes recognise type constructor evidences by their type (they extend `Type.Ctor`), not by their names. */
+@CrossMacroBundle
 trait CtorMarkerFixturesImpl { this: MacroCommons =>
 
   /** An evidence of a kind that Hearth does not ship: only `asUntyped` matters to Cross-Quotes. */

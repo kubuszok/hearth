@@ -3,6 +3,7 @@ package crossquotes
 
 import hearth.data.Data
 
+@CrossMacroBundle
 trait CrossExprsFixturesImpl { this: MacroTypedCommons =>
 
   def testExprOf[ExampleType: Type](example: Expr[ExampleType]): Expr[Data] = {

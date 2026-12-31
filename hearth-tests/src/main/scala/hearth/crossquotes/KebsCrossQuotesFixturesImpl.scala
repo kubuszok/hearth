@@ -1,6 +1,7 @@
 package hearth
 package crossquotes
 
+@CrossMacroBundle
 trait KebsCrossQuotesFixturesImpl { this: MacroCommons =>
 
   /** Issue: on Scala 2 cross-quotes, a type from the macro's own package is printed unqualified in the expansion, so it

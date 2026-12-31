@@ -6,6 +6,7 @@ import hearth.data.Data
 /** Code that only the typed (symbol-aware) Scala 3 cross-quotes can compile: the untyped rewriting would also rewrite
   * the lookalike `Expr.quote`/`Expr.splice`/`Type.of` calls below.
   */
+@CrossMacroBundle
 trait CrossQuotesTypedFixturesImpl { this: MacroCommons =>
 
   private def lookalikeQuoteAndSplice: Int = {

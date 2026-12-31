@@ -12,6 +12,7 @@ import hearth.data.Data
   * on the lazy-val `CountDownLatch` with no diagnostic. So sibling template-level Type givens are excluded while
   * initializing any one of them.
   */
+@CrossMacroBundle
 trait SiblingTypeGivensFixturesImpl { this: MacroTypedCommons =>
 
   implicit lazy val UnitT: Type[Unit] = Type.of[Unit]
