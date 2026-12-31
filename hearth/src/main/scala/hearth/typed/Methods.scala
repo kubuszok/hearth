@@ -200,8 +200,48 @@ trait Methods { this: MacroCommons =>
   sealed trait MethodExpectation extends Product with Serializable
   object MethodExpectation {
     case object NeedsInstance extends MethodExpectation
-    case class NeedsTypes(typeParameters: TypeParameters) extends MethodExpectation
-    case class NeedsValues(parameters: Parameters) extends MethodExpectation
+    class NeedsTypes private[hearth] (val typeParameters: TypeParameters) extends MethodExpectation {
+      override def productPrefix: String = "NeedsTypes"
+      override def productArity: Int = 1
+      override def productElement(n: Int): Any = n match {
+        case 0 => typeParameters; case _ => throw new IndexOutOfBoundsException(n.toString)
+      }
+      override def canEqual(that: Any): Boolean = that.isInstanceOf[NeedsTypes]
+      override def equals(other: Any): Boolean = other match {
+        case that: NeedsTypes => that.canEqual(this) && productIterator.sameElements(that.productIterator)
+        case _                => false
+      }
+      override def hashCode: Int = (productPrefix, productIterator.toList).##
+      override def toString: String = scala.runtime.ScalaRunTime._toString(this)
+    }
+    object NeedsTypes {
+      @deprecated("NeedsTypes is created by Hearth; it will not be constructible in 1.0", "0.5.0")
+      def apply(typeParameters: TypeParameters): NeedsTypes = new NeedsTypes(typeParameters)
+
+      /** Extracts the fields of 0.4. Fields added later are read through the accessors. */
+      def unapply(value: NeedsTypes): Some[TypeParameters] = Some(value.typeParameters)
+    }
+    class NeedsValues private[hearth] (val parameters: Parameters) extends MethodExpectation {
+      override def productPrefix: String = "NeedsValues"
+      override def productArity: Int = 1
+      override def productElement(n: Int): Any = n match {
+        case 0 => parameters; case _ => throw new IndexOutOfBoundsException(n.toString)
+      }
+      override def canEqual(that: Any): Boolean = that.isInstanceOf[NeedsValues]
+      override def equals(other: Any): Boolean = other match {
+        case that: NeedsValues => that.canEqual(this) && productIterator.sameElements(that.productIterator)
+        case _                 => false
+      }
+      override def hashCode: Int = (productPrefix, productIterator.toList).##
+      override def toString: String = scala.runtime.ScalaRunTime._toString(this)
+    }
+    object NeedsValues {
+      @deprecated("NeedsValues is created by Hearth; it will not be constructible in 1.0", "0.5.0")
+      def apply(parameters: Parameters): NeedsValues = new NeedsValues(parameters)
+
+      /** Extracts the fields of 0.4. Fields added later are read through the accessors. */
+      def unapply(value: NeedsValues): Some[Parameters] = Some(value.parameters)
+    }
   }
 
   /** Represents a method as a builder chain, where each variant partially applies one layer of arguments and returns

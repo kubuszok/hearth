@@ -1500,10 +1500,32 @@ trait Classes { this: MacroCommons =>
     object Matched {
 
       /** The value is already typed as the matched subtype. */
-      case class Subtype[A](matchedCase: Case.Subtype[A], value: Expr_??<:[A]) extends Matched[A]
+      class Subtype[A] private[hearth] (val matchedCase: Case.Subtype[A], val value: Expr_??<:[A]) extends Matched[A] {
+        override def productPrefix: String = "Subtype"
+        override def productArity: Int = 2
+        override def productElement(n: Int): Any = n match {
+          case 0 => matchedCase; case 1 => value; case _ => throw new IndexOutOfBoundsException(n.toString)
+        }
+        override def canEqual(that: Any): Boolean = that.isInstanceOf[Subtype[?]]
+        override def equals(other: Any): Boolean = other match {
+          case that: Subtype[?] => that.canEqual(this) && productIterator.sameElements(that.productIterator)
+          case _                => false
+        }
+        override def hashCode: Int = (productPrefix, productIterator.toList).##
+        override def toString: String = scala.runtime.ScalaRunTime._toString(this)
+      }
+      object Subtype {
+        @deprecated("Subtype is created by Hearth; it will not be constructible in 1.0", "0.5.0")
+        def apply[A](matchedCase: Case.Subtype[A], value: Expr_??<:[A]): Subtype[A] = new Subtype[A](matchedCase, value)
+
+        /** Extracts the fields of 0.4. Fields added later are read through the accessors. */
+        def unapply[A](value: Subtype[A]): Some[(Case.Subtype[A], Expr_??<:[A])] = Some(
+          (value.matchedCase, value.value)
+        )
+      }
 
       /** The value is typed as `A`, since it might be of any of the grouped subtypes. */
-      case class Group[A](matchedCase: Case.Group[A], value: Expr[A]) extends Matched[A] {
+      class Group[A] private[hearth] (val matchedCase: Case.Group[A], val value: Expr[A]) extends Matched[A] {
 
         /** The value typed as `B`, available when every grouped subtype is a subtype of `B`.
           *
@@ -1537,6 +1559,25 @@ trait Classes { this: MacroCommons =>
         private def cast[From: Type, To: Type](expr: Expr[From]): Expr[To] = Expr.quote {
           Expr.splice(expr).asInstanceOf[To]
         }
+        override def productPrefix: String = "Group"
+        override def productArity: Int = 2
+        override def productElement(n: Int): Any = n match {
+          case 0 => matchedCase; case 1 => value; case _ => throw new IndexOutOfBoundsException(n.toString)
+        }
+        override def canEqual(that: Any): Boolean = that.isInstanceOf[Group[?]]
+        override def equals(other: Any): Boolean = other match {
+          case that: Group[?] => that.canEqual(this) && productIterator.sameElements(that.productIterator)
+          case _              => false
+        }
+        override def hashCode: Int = (productPrefix, productIterator.toList).##
+        override def toString: String = scala.runtime.ScalaRunTime._toString(this)
+      }
+      object Group {
+        @deprecated("Group is created by Hearth; it will not be constructible in 1.0", "0.5.0")
+        def apply[A](matchedCase: Case.Group[A], value: Expr[A]): Group[A] = new Group[A](matchedCase, value)
+
+        /** Extracts the fields of 0.4. Fields added later are read through the accessors. */
+        def unapply[A](value: Group[A]): Some[(Case.Group[A], Expr[A])] = Some((value.matchedCase, value.value))
       }
     }
   }
