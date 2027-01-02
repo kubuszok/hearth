@@ -58,15 +58,6 @@ val dev = new DevProperties(
   platforms = versions.platforms
 )
 
-val only1VersionInIDE = dev.only1VersionInIDE :+ MatrixAction
-  .ForPlatform(VirtualAxis.jvm)
-  .Configure(
-    _.settings(
-      // There is a bug in Scala Native 0.5.14 which crashes when seeing this flag, so we disable it for non-JVM.
-      scalacOptions ++= { if (scalaVersion.value == versions.scala3) Seq("-Yfuture-lazy-vals") else Seq.empty }
-    )
-  )
-
 // IDE skip predicate for Scala 2 rows.
 val scala2IdeSkip: String => Boolean = {
   val ideScala = dev.prop("ide.scala").getOrElse("3")
@@ -136,7 +127,7 @@ val settings = Seq(
         "-encoding", "UTF-8",
         "-release", if (isScala3RequiresJdk17(sv)) "17" else "11",
         // format: on
-      ) ++ (if (sv == versions.scala3) Seq("-rewrite", "-source", "3.3-migration")
+      ) ++ (if (sv == versions.scala3) Seq("-rewrite", "-source", "3.3-migration", "-Yfuture-lazy-vals")
             else Seq()) ++ Seq(
         "-unchecked",
         "-deprecation",
@@ -207,10 +198,6 @@ val settings = Seq(
          else Seq.empty)
     )
   }
-)
-
-val jvmOnlySettings = Seq(
-  scalacOptions ++= { if (scalaVersion.value == versions.scala3) Seq("-Yfuture-lazy-vals") else Seq.empty }
 )
 
 // Scala 3.9.0 crashes in the backend ("Cyclic reference involving trait CrossQuotesModule") on code that creates a
@@ -713,7 +700,7 @@ lazy val root = (project in file("."))
 lazy val hearthBetterPrinters = projectMatrix
   .in(file("hearth-better-printers"))
   .defaultAxes(scala3DefaultAxes: _*)
-  .someVariations(List(versions.scala3), versions.platforms)(only1VersionInIDE *)
+  .someVariations(List(versions.scala3), versions.platforms)(dev.only1VersionInIDE *)
   .pipe(Scala2Rows.allPlatforms(_, scala2Axis, scala2IdeSkip))
   .disablePlugins(WelcomePlugin)
   .settings(
@@ -734,7 +721,7 @@ lazy val hearthBetterPrinters = projectMatrix
 lazy val hearthCrossQuotes = projectMatrix
   .in(file("hearth-cross-quotes"))
   .defaultAxes(scala3DefaultAxes: _*)
-  .someVariations(List(versions.scala3), versions.platforms)((defineCrossQuotes ++ only1VersionInIDE) *)
+  .someVariations(List(versions.scala3), versions.platforms)((defineCrossQuotes ++ dev.only1VersionInIDE) *)
   .pipe(Scala2Rows.allPlatforms(_, scala2Axis, scala2IdeSkip))
   .enablePlugins(SourceGenPlugin)
   .disablePlugins(WelcomePlugin, MimaPlugin)
@@ -762,13 +749,12 @@ lazy val hearthCrossQuotes = projectMatrix
   )
   .settings(settings *)
   .settings(publishSettings *)
-  .jvmPlatform(Seq(versions.scala3), jvmOnlySettings)
   .dependsOn(hearthBetterPrinters)
 
 lazy val hearthMicroFp = projectMatrix
   .in(file("hearth-micro-fp"))
   .defaultAxes(scala3DefaultAxes: _*)
-  .someVariations(List(versions.scala3), versions.platforms)(only1VersionInIDE *)
+  .someVariations(List(versions.scala3), versions.platforms)(dev.only1VersionInIDE *)
   .pipe(Scala2Rows.allPlatforms(_, scala2Axis, scala2IdeSkip))
   .disablePlugins(WelcomePlugin)
   .settings(
@@ -784,12 +770,11 @@ lazy val hearthMicroFp = projectMatrix
   .settings(publishSettings *)
   .settings(dependencies *)
   .settings(mimaSettings *)
-  .jvmPlatform(Seq(versions.scala3), jvmOnlySettings)
 
 lazy val hearth = projectMatrix
   .in(file("hearth"))
   .defaultAxes(scala3DefaultAxes: _*)
-  .someVariations(List(versions.scala3), versions.platforms)(((only1VersionInIDE ++ useCrossQuotes)) *)
+  .someVariations(List(versions.scala3), versions.platforms)(((dev.only1VersionInIDE ++ useCrossQuotes)) *)
   .pipe(
     Scala2Rows.allPlatforms(
       _,
@@ -822,14 +807,13 @@ lazy val hearth = projectMatrix
   .settings(dependencies *)
   .settings(mimaSettings *)
   .settings(macroExtensionTraits := Seq("hearth.std.StandardMacroExtension"))
-  .jvmPlatform(Seq(versions.scala3), jvmOnlySettings)
   .dependsOn(hearthMicroFp)
   .dependsOn(hearthBetterPrinters)
 
 lazy val hearthMunit = projectMatrix
   .in(file("hearth-munit"))
   .defaultAxes(scala3DefaultAxes: _*)
-  .someVariations(List(versions.scala3), versions.platforms)(only1VersionInIDE *)
+  .someVariations(List(versions.scala3), versions.platforms)(dev.only1VersionInIDE *)
   .pipe(Scala2Rows.allPlatforms(_, scala2Axis, scala2IdeSkip))
   .disablePlugins(WelcomePlugin)
   .settings(
@@ -840,16 +824,12 @@ lazy val hearthMunit = projectMatrix
       "org.scalameta" %%% "munit" % versions.munit,
       "org.scalacheck" %%% "scalacheck" % versions.scalacheck
     ),
-    // Allow eviction of test-interface for Scala Native (munit requires 0.5.11, scalacheck requires 0.5.8)
-    // Since test-interface 0.5.11 is backwards compatible with 0.5.8, we can safely use the newer version
-    evictionErrorLevel := Level.Warn,
     // Allow munit's Scala 2.13.18 dependency when we compile with 2.13.16 (backwards compatible per SIP-51)
     allowUnsafeScalaLibUpgrade := true
   )
   .settings(settings *)
   .settings(publishSettings *)
   .settings(mimaSettings *)
-  .jvmPlatform(Seq(versions.scala3), jvmOnlySettings)
   .dependsOn(hearth)
 
 // Test normal use cases
@@ -857,7 +837,7 @@ lazy val hearthMunit = projectMatrix
 lazy val hearthTests = projectMatrix
   .in(file("hearth-tests"))
   .defaultAxes(scala3DefaultAxes: _*)
-  .someVariations(List(versions.scala3), versions.platforms)((only1VersionInIDE ++ useCrossQuotes) *)
+  .someVariations(List(versions.scala3), versions.platforms)((dev.only1VersionInIDE ++ useCrossQuotes) *)
   .pipe(
     Scala2Rows.allPlatforms(
       _,
@@ -931,7 +911,6 @@ lazy val hearthTests = projectMatrix
       for2_13 = Seq("org.scala-lang.modules" %% "scala-xml" % versions.scalaXml)
     ),
     coverageExcludedFiles := ".*Fixtures;.*FixturesImpl;.*FixturesImplGen;.*/hearth/examples/.*",
-    evictionErrorLevel := Level.Warn,
     // `@CrossMacroBundle`/`@CrossMacro` fixtures
     scalacOptions ++= foldVersion(scalaVersion.value)(for3 = Seq.empty, for2_13 = Seq("-Ymacro-annotations")),
     scalacOptions ++= Seq(
@@ -978,7 +957,6 @@ lazy val hearthTests = projectMatrix
       else Seq.empty
     )
   )
-  .jvmPlatform(Seq(versions.scala3), jvmOnlySettings)
   .dependsOn(hearth)
   .dependsOn(hearthMunit)
   // Next-LTS tier: 3.9 regression (LTS axis trick — scalaABIVersion matches hearth's LTS row)
@@ -1090,7 +1068,6 @@ lazy val hearthSandwichExamples3 = projectMatrix
     name := "hearth-sandwich-examples-3",
     description := "Tests cases compiled with Scala 3 to test macros in 2.13x3 cross-compilation (non-publishable)"
   )
-  .jvmPlatform(Seq(versions.scala3), jvmOnlySettings)
   // Next-LTS tier: 3.9 sandwich examples (LTS axis trick)
   .customRow(true, None, Seq(versions.scala3), Seq(tierNextLts, VirtualAxis.jvm)) { p =>
     p.settings(scalaVersion := versions.scala3NextLts)
@@ -1102,7 +1079,7 @@ lazy val hearthSandwichExamples3 = projectMatrix
 lazy val hearthSandwichTests = projectMatrix
   .in(file("hearth-sandwich-tests"))
   .defaultAxes(scala3DefaultAxes: _*)
-  .someVariations(List(versions.scala3), List(VirtualAxis.jvm))(only1VersionInIDE *)
+  .someVariations(List(versions.scala3), List(VirtualAxis.jvm))(dev.only1VersionInIDE *)
   .pipe(Scala2Rows.jvmOnly(_, scala2Axis, scala2IdeSkip))
   .settings(settings *)
   .settings(publishSettings *)
@@ -1114,7 +1091,6 @@ lazy val hearthSandwichTests = projectMatrix
     name := "hearth-sandwich-tests",
     description := "Tests macros in 2.13x3 cross-compilation (non-publishable)"
   )
-  .jvmPlatform(Seq(versions.scala3), jvmOnlySettings)
   .dependsOn(hearth % s"$Test->$Test;$Compile->$Compile")
   .dependsOn(hearthSandwichExamples213 % s"$Test->$Test;$Compile->$Compile")
   .dependsOn(hearthSandwichExamples3 % s"$Test->$Test;$Compile->$Compile")
@@ -1192,7 +1168,7 @@ lazy val hearthTestsUnusedNowarn = projectMatrix
 lazy val debugHearthBetterPrinters = projectMatrix
   .in(file("debug-hearth-better-printers"))
   .defaultAxes(scala3DefaultAxes: _*)
-  .someVariations(List(versions.scala3), List(VirtualAxis.jvm))(only1VersionInIDE *)
+  .someVariations(List(versions.scala3), List(VirtualAxis.jvm))(dev.only1VersionInIDE *)
   .pipe(Scala2Rows.jvmOnly(_, scala2Axis, scala2IdeSkip))
   .settings(settings *)
   .settings(publishSettings *)
@@ -1203,13 +1179,12 @@ lazy val debugHearthBetterPrinters = projectMatrix
     name := "debug-hearth-better-printers",
     description := "Debugging module for hearth-better-printers, intended to recompile as little as possible when working on better-printers issue, should not be published not contain any commited code"
   )
-  .jvmPlatform(Seq(versions.scala3), jvmOnlySettings)
   .dependsOn(hearthBetterPrinters)
 
 lazy val debugHearth = projectMatrix
   .in(file("debug-hearth"))
   .defaultAxes(scala3DefaultAxes: _*)
-  .someVariations(List(versions.scala3), List(VirtualAxis.jvm))(only1VersionInIDE *)
+  .someVariations(List(versions.scala3), List(VirtualAxis.jvm))(dev.only1VersionInIDE *)
   .pipe(Scala2Rows.jvmOnly(_, scala2Axis, scala2IdeSkip))
   .settings(settings *)
   .settings(publishSettings *)
@@ -1220,7 +1195,6 @@ lazy val debugHearth = projectMatrix
     name := "debug-hearth",
     description := "Debugging module for hearth, intended to recompile as little as possible when working on hearth issue, should not be published not contain any commited code"
   )
-  .jvmPlatform(Seq(versions.scala3), jvmOnlySettings)
   .dependsOn(hearth)
 
 // when having memory/GC-related errors during build, uncommenting this may be useful:
