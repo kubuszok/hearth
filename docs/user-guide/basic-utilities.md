@@ -1338,11 +1338,17 @@ It handles:
 - **Singleton objects** — `None`, `Nil`, or any `object` on the classpath
 - **Java static fields and enum constants** — `java.math.RoundingMode.FLOOR`, `java.io.File.separator`, also qualified
   and nested in other expressions (e.g. in an annotation's arguments)
+- **Java static methods** (since 0.4.8) — `java.util.List.of("a", "b")`, `Integer.toHexString(255)`, also imported by
+  name and with varargs (`java.util.Arrays.asList("a", "b")`, `String.format("%s", args*)`)
 - **Companion object members** — `MyConfig.default` (val), `MyConfig.create(42)` (def), including chained access like `MyConfig.default.value`
 - **Constructor calls** — `new Foo(arg1, arg2)` where all arguments are also semi-evaluable
 - **Method calls** — `obj.method(args)` where the receiver and all arguments are semi-evaluable, including varargs and overloaded methods,
   and methods added by implicit value classes (`StringOps`, `RichInt`, `ArrayOps`), also when the underlying type has
-  a method with the same name (`s.split('.')` calls `StringOps.split(Char)`, not `String.split(String)`)
+  a method with the same name (`s.split('.')` calls `StringOps.split(Char)`, not `String.split(String)`). A method is
+  called as Java code would call it: when the receiver's class is not accessible (e.g. a JDK-internal class like the
+  one `java.util.List.of(...)` returns), through the public class or interface that declares the method, so
+  `java.util.List.of("a", "b").size()` works on JDK 16+ too (before 0.4.8 it failed with "Method 'size' invocation
+  failed")
 - **Blocks with val definitions** — `{ val x = 1; x + 2 }`, including compiler-generated blocks from implicit resolution
 - **Named and default arguments** — `MyConfig(enabled = true)`
 - **String interpolation** — `s"code-${200}"` and `raw"..."` (Scala 2 rewrites them before the macro sees them, Scala 3
@@ -5677,7 +5683,9 @@ Determines Hearth's version number, [`LanguageVersion`](#languageversion) and [`
     HearthVersion.byHearthLibrary
     ```
 
-Useful for e.g. error reporting.
+Useful for e.g. error reporting. It reads the name of the jar Hearth was loaded from (`hearth_3-...jar`,
+`hearth_sjs1_3-...jar`, `hearth_native0.5_3-...jar`), so it is `None` when Hearth is loaded from a class directory
+(e.g. in Hearth's own tests). Before 0.4.8 it was also `None` for the Scala Native artifacts.
 
 ## `data.Data`
 

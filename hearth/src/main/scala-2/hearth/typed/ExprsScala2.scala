@@ -1199,6 +1199,21 @@ trait ExprsScala2 extends Exprs { this: MacroCommonsScala2 =>
         core match {
           case Select(New(tpt), termNames.CONSTRUCTOR) =>
             evalConstructor(tpt.tpe, allArgTrees, locals, overrides)
+          case Select(_, _) | TypeApply(Select(_, _), _) | Ident(_) | TypeApply(Ident(_), _)
+              if coreSymbol != null && coreSymbol != NoSymbol && coreSymbol.isJava && coreSymbol.isStatic &&
+                coreSymbol.isMethod =>
+            val isVarargs = coreSymbol.asMethod.paramLists.flatten.lastOption.exists { param =>
+              val paramSymbol = param.typeSignature.typeSymbol
+              paramSymbol == definitions.JavaRepeatedParamClass || paramSymbol == definitions.RepeatedParamClass
+            }
+            // Scala 2 passes the variable arguments of a Java varargs method one by one, unless they are `xs: _*`.
+            val varargsSpreadLast = Option.when(isVarargs)(allArgTrees.lastOption.exists {
+              case Typed(_, Ident(typeNames.WILDCARD_STAR)) => true
+              case _                                        => false
+            })
+            allArgTrees.map(a => evalWithLocals(a, locals, overrides)).parSequence.flatMap { argValues =>
+              invokeJavaStaticMethod(coreSymbol, argValues, varargsSpreadLast)
+            }
           case select @ Select(qualifier, name) =>
             evalWithLocals(qualifier, locals, overrides).flatMap { receiver =>
               allArgTrees.map(a => evalWithLocals(a, locals, overrides)).parSequence.flatMap { argValues =>
@@ -1234,6 +1249,45 @@ trait ExprsScala2 extends Exprs { this: MacroCommonsScala2 =>
           flattenApply(inner)
         case other =>
           (other, Nil)
+      }
+
+      // A Java class has no companion module at runtime: its static methods are methods of the class itself, so a
+      // qualified `JavaClass.method(...)` cannot be evaluated by first evaluating `JavaClass`.
+      private def invokeJavaStaticMethod(sym: Symbol, args: List[Any], varargsSpreadLast: Option[Boolean]): Result = {
+        val name = sym.name.decodedName.toString
+        val javaClass = moduleCandidates(sym.owner.fullName).iterator
+          .map(_.stripSuffix("$"))
+          .flatMap(className => scala.util.Try(java.lang.Class.forName(className)).toOption)
+          .nextOption()
+        javaClass match {
+          case None            => Left(NonEmptyVector.one(s"Cannot resolve class for ${sym.owner.fullName}"))
+          case Some(javaClass) =>
+            val candidates = javaClass.getDeclaredMethods.iterator
+              .filter(m => m.getName == name && java.lang.reflect.Modifier.isStatic(m.getModifiers))
+              .toList
+            val resolved = varargsSpreadLast match {
+              case Some(spreadLast) =>
+                candidates.iterator
+                  .flatMap { method =>
+                    ReflectiveInvocation.javaVarargsArguments(method, args, spreadLast).map(method -> _)
+                  }
+                  .nextOption()
+                  .toRight(
+                    NonEmptyVector.one(s"No varargs method '$name' accepting $args found on ${javaClass.getName}")
+                  )
+              case None => findMatchingMethod(candidates.filterNot(_.isVarArgs), args)
+            }
+            resolved.flatMap { case (method, preparedArgs) =>
+              try Right(ReflectiveInvocation.invoke(method, null, preparedArgs))
+              catch {
+                case e: Throwable if semiEvalErrorsIn(e).isDefined  => Left(semiEvalErrorsIn(e).get)
+                case e: java.lang.reflect.InvocationTargetException =>
+                  Left(NonEmptyVector.one(s"Method '$name' threw: ${messageOf(e)}"))
+                case e: Throwable =>
+                  Left(NonEmptyVector.one(s"Method '$name' invocation failed: ${e.getMessage}"))
+              }
+            }
+        }
       }
 
       private def resolveModule(sym: Symbol): Result = {
@@ -1432,10 +1486,8 @@ trait ExprsScala2 extends Exprs { this: MacroCommonsScala2 =>
             (if (encodedName != name) ReflectMethodsCache.methodsOf(clazz, encodedName)
              else Nil)).distinct
           findMatchingMethod(candidates, args).toOption.map { case (method, preparedArgs) =>
-            try {
-              method.setAccessible(true)
-              Right(method.invoke(receiver, preparedArgs.map(_.asInstanceOf[AnyRef])*))
-            } catch {
+            try Right(ReflectiveInvocation.invoke(method, receiver, preparedArgs))
+            catch {
               case e: Throwable if semiEvalErrorsIn(e).isDefined  => Left(semiEvalErrorsIn(e).get)
               case e: java.lang.reflect.InvocationTargetException =>
                 Left(NonEmptyVector.one(s"Method '$name' threw: ${messageOf(e)}"))

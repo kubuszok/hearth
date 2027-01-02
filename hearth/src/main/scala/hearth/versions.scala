@@ -12,15 +12,26 @@ final case class HearthVersion(version: String, languageVersion: LanguageVersion
 }
 object HearthVersion {
 
-  def byHearthLibrary: Option[HearthVersion] = libraryJarName(HearthVersion).flatMap {
-    case s"hearth_2.13-$version.jar"        => Some(HearthVersion(version, LanguageVersion.Scala2_13, Platform.Jvm))
-    case s"hearth_3-$version.jar"           => Some(HearthVersion(version, LanguageVersion.Scala3, Platform.Jvm))
-    case s"hearth_sjs1_2.13-$version.jar"   => Some(HearthVersion(version, LanguageVersion.Scala2_13, Platform.Js))
-    case s"hearth_sjs1_3-$version.jar"      => Some(HearthVersion(version, LanguageVersion.Scala3, Platform.Js))
-    case s"hearth_native_2.13-$version.jar" => Some(HearthVersion(version, LanguageVersion.Scala2_13, Platform.Native))
-    case s"hearth_native_3-$version.jar"    => Some(HearthVersion(version, LanguageVersion.Scala3, Platform.Native))
-    case _                                  => None
+  def byHearthLibrary: Option[HearthVersion] = libraryJarName(HearthVersion).flatMap(fromJarName)
+
+  /** Parses the name of a Hearth artifact's jar, e.g. `hearth_3-0.4.7.jar`, `hearth_sjs1_2.13-0.4.7.jar` or
+    * `hearth_native0.5_3-0.4.7-147-g7477f9d9-SNAPSHOT.jar`.
+    */
+  private[hearth] def fromJarName(jarName: String): Option[HearthVersion] = jarName match {
+    case HearthJarName(platformName, scalaBinaryVersion, version) =>
+      val platform = platformName match {
+        case "sjs"    => Platform.Js
+        case "native" => Platform.Native
+        case _        => Platform.Jvm
+      }
+      val languageVersion = if (scalaBinaryVersion == "3") LanguageVersion.Scala3 else LanguageVersion.Scala2_13
+      Some(HearthVersion(version, languageVersion, platform))
+    case _ => None
   }
+
+  // The platform suffix carries the platform's binary version (`sjs1`, `native0.5`), which changes between releases of
+  // Scala.js and Scala Native.
+  private val HearthJarName = "hearth_(?:(sjs|native)[0-9.]*_)?(2\\.13|3)-(.+)\\.jar".r
 
   private def libraryJarName(ctx: Any): Option[String] = LibraryJar.nameOf(ctx)
 }

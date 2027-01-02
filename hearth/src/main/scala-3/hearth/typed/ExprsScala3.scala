@@ -1113,6 +1113,20 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
         core match {
           case Select(New(tpt), "<init>") =>
             evalConstructor(tpt.tpe, allArgs, locals, overrides)
+          case Select(_, _) | TypeApply(Select(_, _), _) | Ident(_) | TypeApply(Ident(_), _)
+              if coreSymbol.isDefDef && coreSymbol.flags.is(Flags.JavaDefined) &&
+                coreSymbol.flags.is(Flags.JavaStatic) =>
+            // Scala 3 passes the variable arguments of a Java varargs method as one sequence (the ones given one by one
+            // wrapped by the compiler), so only a varargs call ends with a repeated argument.
+            val isVarargs = allArgs.lastOption.exists {
+              case Typed(Repeated(_, _), _) => true
+              case Typed(_, tpt)            => isRepeatedParameter(tpt.tpe)
+              case _                        => false
+            }
+            val varargsSpreadLast = Option.when(isVarargs)(true)
+            allArgs.map(a => evalWithLocals(a, locals, overrides)).parSequence.flatMap { argValues =>
+              invokeJavaStaticMethod(coreSymbol, argValues, varargsSpreadLast)
+            }
           case Select(qualifier, name) =>
             evalWithLocals(qualifier, locals, overrides).flatMap { receiver =>
               allArgs.map(a => evalWithLocals(a, locals, overrides)).parSequence.flatMap { argValues =>
@@ -1283,10 +1297,8 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
           val methods = clazz.getMethods.filter(m => m.getName == name || m.getName == sym.name).distinct
           methods.find(_.getParameterCount == 0) match {
             case Some(method) =>
-              try {
-                method.setAccessible(true)
-                Right(method.invoke(receiver))
-              } catch {
+              try Right(ReflectiveInvocation.invoke(method, receiver, Nil))
+              catch {
                 case e: Throwable if semiEvalErrorsIn(e).isDefined  => Left(semiEvalErrorsIn(e).get)
                 case e: java.lang.reflect.InvocationTargetException =>
                   Left(NonEmptyVector.one(s"Method '${sym.name}' threw: ${messageOf(e)}"))
@@ -1324,6 +1336,50 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
                 NonEmptyVector.one(s"Cannot semi-evaluate expression: ${term.show(using Printer.TreeCode)}")
               )
           }
+        }
+      }
+
+      private def isRepeatedParameter(paramType: TypeRepr): Boolean = paramType match {
+        case AnnotatedType(underlying, _) => underlying.typeSymbol == defn.RepeatedParamClass
+        case tpe                          => tpe.typeSymbol == defn.RepeatedParamClass
+      }
+
+      // A Java class has no companion module at runtime: its static methods are methods of the class itself, so a
+      // qualified `JavaClass.method(...)` cannot be evaluated by first evaluating `JavaClass`.
+      private def invokeJavaStaticMethod(sym: Symbol, args: List[Any], varargsSpreadLast: Option[Boolean]): Result = {
+        val name = sym.name
+        val javaClass = moduleCandidates(sym.owner.fullName).iterator
+          .map(_.stripSuffix("$"))
+          .flatMap(className => scala.util.Try(java.lang.Class.forName(className)).toOption)
+          .nextOption()
+        javaClass match {
+          case None            => Left(NonEmptyVector.one(s"Cannot resolve class for ${sym.owner.fullName}"))
+          case Some(javaClass) =>
+            val candidates = javaClass.getDeclaredMethods.iterator
+              .filter(m => m.getName == name && java.lang.reflect.Modifier.isStatic(m.getModifiers))
+              .toList
+            val resolved = varargsSpreadLast match {
+              case Some(spreadLast) =>
+                candidates.iterator
+                  .flatMap { method =>
+                    ReflectiveInvocation.javaVarargsArguments(method, args, spreadLast).map(method -> _)
+                  }
+                  .nextOption()
+                  .toRight(
+                    NonEmptyVector.one(s"No varargs method '$name' accepting $args found on ${javaClass.getName}")
+                  )
+              case None => findMatchingMethod(candidates.filterNot(_.isVarArgs), args)
+            }
+            resolved.flatMap { case (method, preparedArgs) =>
+              try Right(ReflectiveInvocation.invoke(method, null, preparedArgs))
+              catch {
+                case e: Throwable if semiEvalErrorsIn(e).isDefined  => Left(semiEvalErrorsIn(e).get)
+                case e: java.lang.reflect.InvocationTargetException =>
+                  Left(NonEmptyVector.one(s"Method '$name' threw: ${messageOf(e)}"))
+                case e: Throwable =>
+                  Left(NonEmptyVector.one(s"Method '$name' invocation failed: ${e.getMessage}"))
+              }
+            }
         }
       }
 
@@ -1516,10 +1572,8 @@ trait ExprsScala3 extends Exprs { this: MacroCommonsScala3 =>
             (if encodedName != name then clazz.getMethods.filter(_.getName == encodedName)
              else Array.empty[java.lang.reflect.Method])).distinct.toList
           findMatchingMethod(candidates, args).toOption.map { case (method, preparedArgs) =>
-            try {
-              method.setAccessible(true)
-              Right(method.invoke(receiver, preparedArgs.iterator.map(_.asInstanceOf[AnyRef]).toSeq*))
-            } catch {
+            try Right(ReflectiveInvocation.invoke(method, receiver, preparedArgs))
+            catch {
               case e: Throwable if semiEvalErrorsIn(e).isDefined  => Left(semiEvalErrorsIn(e).get)
               case e: java.lang.reflect.InvocationTargetException =>
                 Left(NonEmptyVector.one(s"Method '$name' threw: ${messageOf(e)}"))

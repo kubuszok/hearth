@@ -17,6 +17,46 @@ final class VersionsSpec extends MacroSuite {
         "Hearth 1.2.3 (Scala 3, Js)"
     }
 
+    test("fromJarName should read the version, Scala version and platform of a JVM artifact") {
+      HearthVersion.fromJarName("hearth_2.13-0.4.7.jar") ==>
+        Some(HearthVersion("0.4.7", LanguageVersion.Scala2_13, Platform.Jvm))
+      HearthVersion.fromJarName("hearth_3-0.4.7.jar") ==>
+        Some(HearthVersion("0.4.7", LanguageVersion.Scala3, Platform.Jvm))
+    }
+
+    test("fromJarName should read the version, Scala version and platform of a Scala.js artifact") {
+      HearthVersion.fromJarName("hearth_sjs1_2.13-0.4.7.jar") ==>
+        Some(HearthVersion("0.4.7", LanguageVersion.Scala2_13, Platform.Js))
+      HearthVersion.fromJarName("hearth_sjs1_3-0.4.7.jar") ==>
+        Some(HearthVersion("0.4.7", LanguageVersion.Scala3, Platform.Js))
+    }
+
+    test("fromJarName should read the version, Scala version and platform of a Scala Native artifact") {
+      HearthVersion.fromJarName("hearth_native0.5_2.13-0.4.7.jar") ==>
+        Some(HearthVersion("0.4.7", LanguageVersion.Scala2_13, Platform.Native))
+      HearthVersion.fromJarName("hearth_native0.5_3-0.4.7.jar") ==>
+        Some(HearthVersion("0.4.7", LanguageVersion.Scala3, Platform.Native))
+      HearthVersion.fromJarName("hearth_native0.4_3-0.4.7.jar") ==>
+        Some(HearthVersion("0.4.7", LanguageVersion.Scala3, Platform.Native))
+    }
+
+    test("fromJarName should keep the pre-release and snapshot suffixes of the version") {
+      HearthVersion.fromJarName("hearth_native0.5_3-0.4.7-147-g7477f9d9-SNAPSHOT.jar") ==>
+        Some(HearthVersion("0.4.7-147-g7477f9d9-SNAPSHOT", LanguageVersion.Scala3, Platform.Native))
+      HearthVersion.fromJarName("hearth_sjs1_2.13-0.5.0-RC1.jar") ==>
+        Some(HearthVersion("0.5.0-RC1", LanguageVersion.Scala2_13, Platform.Js))
+      HearthVersion.fromJarName("hearth_2.13-0.4.7-SNAPSHOT.jar") ==>
+        Some(HearthVersion("0.4.7-SNAPSHOT", LanguageVersion.Scala2_13, Platform.Jvm))
+    }
+
+    test("fromJarName should not recognize jars of other artifacts") {
+      HearthVersion.fromJarName("hearth-micro-fp_3-0.4.7.jar") ==> None
+      HearthVersion.fromJarName("hearth-better-printers_native0.5_3-0.4.7.jar") ==> None
+      HearthVersion.fromJarName("hearth_2.12-0.4.7.jar") ==> None
+      HearthVersion.fromJarName("hearth_3-0.4.7.pom") ==> None
+      HearthVersion.fromJarName("classes") ==> None
+    }
+
     test("should preserve all of its fields") {
       val v = HearthVersion("0.4.0", LanguageVersion.Scala3, Platform.Native)
       v.version ==> "0.4.0"
