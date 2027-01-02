@@ -63,7 +63,8 @@ val artifactsIgnoredInTestClasses: Set[String] = Set("hearth-micro-fp", "hearth-
 val specsCallingCompileTimeApisDirectly: Set[String] = Set(
   "hearth.cq.CrossMacroRulesSpec",
   "hearth.std.ProviderResultSpec",
-  "hearth.std.RulesSpec"
+  "hearth.std.RulesSpec",
+  "hearth.typed.ReflectiveInvocationSpec"
 )
 
 // The root package mixes both kinds of classes, so its classes needed at runtime are listed by name (their companions
