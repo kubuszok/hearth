@@ -1,0 +1,85 @@
+name: Scala 3 forward compatibility
+
+# The Cross-Quotes compiler plugin is compiled against the Scala 3 LTS compiler and runs inside every newer one, so a
+# compiler change can break it before any Scala version that we test against is released. This job checks the plugin
+# against the newest Scala 3 nightly and the newest release (or RC), once a week - not on pull requests.
+on:
+  schedule:
+    - cron: '0 4 * * 1'
+  workflow_dispatch:
+    inputs:
+      scala-versions:
+        description: 'Space-separated Scala 3 versions to check besides the newest nightly and release'
+        required: false
+        default: ''
+
+jobs:
+  cross-quotes-plugin:
+
+    runs-on: ubuntu-latest
+
+    name: Cross-Quotes plugin on the newest Scala 3 nightly and release
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: kubuszok/github-actions/setup-scala@main
+        with:
+          jvm: 'temurin:17.0.15'
+          apps: sbt scala-cli:1.19.0
+      - name: Find the newest Scala 3 nightly and release
+        id: versions
+        env:
+          EXTRA_VERSIONS: ${{ github.event.inputs.scala-versions }}
+        run: |
+          # `3.nightly` in build tools resolves from maven-metadata.xml of the nightlies repository, which is not updated
+          # for every nightly, so the directory listing is read first.
+          nightlies=https://repo.scala-lang.org/artifactory/maven-nightlies/org/scala-lang/scala3-compiler_3
+          nightly=$(curl -fsSL --retry 5 --retry-all-errors "$nightlies/" \
+            | grep -oE '3\.[0-9]+\.[0-9]+[^"/<>]*-NIGHTLY' | sort -uV | tail -n 1 || true)
+          if [ -z "$nightly" ]; then
+            nightly=$(curl -fsSL --retry 5 --retry-all-errors "$nightlies/maven-metadata.xml" \
+              | grep -oE '<version>[^<]*NIGHTLY</version>' | sed -E 's/<\/?version>//g' | sort -uV | tail -n 1 || true)
+          fi
+          if [ -z "$nightly" ]; then
+            echo "Could not find the newest Scala 3 nightly" >&2
+            exit 1
+          fi
+          released=$(cs complete-dep org.scala-lang:scala3-compiler_3: | grep -vE 'NIGHTLY|SNAPSHOT|-bin-')
+          newest=$(echo "$released" | sort -V | tail -n 1)
+          # `sort -V` puts 3.x.y before 3.x.y-RC1, so the newest stable release is checked separately.
+          newest_stable=$(echo "$released" | grep -vE -- '-(RC|M)[0-9]+' | sort -V | tail -n 1)
+          versions=$(echo "$nightly $newest $newest_stable $EXTRA_VERSIONS" | tr ' ' '\n' \
+            | grep -v '^$' | awk '!seen[$0]++' | tr '\n' ' ')
+          echo "Scala 3 versions to check: $versions"
+          echo "versions=$versions" >> "$GITHUB_OUTPUT"
+      - name: Build the plugin and publish Hearth locally
+        id: build
+        run: |
+          sbt "hearthCrossQuotes/package ; publish-local-for-tests"
+          echo "hearth-version=$(sbt --error 'print hearth/version' | tail -n 1 | tr -d '[:space:]')" >> "$GITHUB_OUTPUT"
+      - name: Check that the plugin links against these compilers
+        run: |
+          args=()
+          for version in ${{ steps.versions.outputs.versions }}; do args+=(--scala "$version"); done
+          scala-cli run scripts/check-cross-quotes-plugin-linkage.scala -- \
+            --plugin hearth-cross-quotes/target/jvm-3/classes "${args[@]}"
+      - name: Compile and run a Cross-Quotes macro with these compilers
+        if: success() || failure()
+        run: |
+          failed=()
+          for version in ${{ steps.versions.outputs.versions }}; do
+            for typed in true false; do
+              echo "::group::Scala $version, typed=$typed"
+              if ! MACRO_SCALAC_OPTIONS="-P:hearth.cross-quotes:typed=$typed" \
+                scripts/cross-quotes-smoke-test/run.sh "$version" "${{ steps.build.outputs.hearth-version }}"; then
+                failed+=("$version (typed=$typed)")
+              fi
+              echo "::endgroup::"
+            done
+          done
+          if [ ${#failed[@]} -gt 0 ]; then
+            echo "The Cross-Quotes smoke test failed on Scala ${failed[*]}" >&2
+            exit 1
+          fi

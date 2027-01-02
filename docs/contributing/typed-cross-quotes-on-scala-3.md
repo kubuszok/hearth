@@ -87,17 +87,50 @@ real quotes. It is a `PluginPhase` that rewrites the whole unit in `transformUni
 
 ## One plugin jar for all compiler versions
 
-Hearth publishes one `hearth-cross-quotes_3` jar built with the LTS compiler, and it has to run on 3.3, 3.9 and 3.10.
-Compiler internals are not binary compatible across these versions, so:
+Hearth publishes one `hearth-cross-quotes_3` jar built with the LTS compiler, and it has to run on every later Scala 3
+compiler: 3.3, 3.9, 3.10, and the ones that are not released yet. Compiler internals are not binary compatible across
+these versions, so **the plugin may only call compiler methods that every supported compiler has with the same JVM
+signature**. Where there is no such method, the plugin finds out at runtime which shape the running compiler has and
+calls that one - never a method that only some compilers have. Everything that needed care is in `CompilerApi`
+(`hearth-cross-quotes/src/main/scala-3/hearth/cq/CompilerApi.scala`):
 
+- the helpers of the implicit class `tpd.TreeOps` (`appliedTo`, `appliedToType(s)`, `appliedToArgs`, `select`, `cast`,
+  `existsSubTree`, `filterSubTrees`) are not called: Scala 3.11 turned `tpd.TreeOps` into extension methods
+  ([scala/scala3#27692](https://github.com/scala/scala3/pull/27692)), and the 0.4.8 snapshots crashed on 3.11 nightlies
+  with `NoSuchMethodError: tpd$.TreeOps`. `CompilerApi` rebuilds them (`applyTo`, `applyToTypes`, `selectName`,
+  `selectType`, `castTo`, `hasSubTree`, `subTreesWhere`) from `tpd.Apply`, `tpd.TypeApply`, `tpd.Select`,
+  `tpd.TypeTree` and tree traversers, with the same results for the trees the phase builds. The typed phase imports
+  `tpd.{TreeOps as _, *}`, so calling a `TreeOps` helper there does not compile;
+- the helpers of `TypeApplications` on types (`appliedTo`, `typeParams`, `argInfos`) are called by reflection, as
+  `TypeApplications$.<name>$extension` (up to 3.10) or `Types$.<name>` (3.11+), looked up once per compiler run.
+  They are not rebuilt, because what they do differs between compilers (e.g. how `appliedTo` reduces type lambdas) and
+  the plugin has to do what the running compiler does. `CompilerApi` calls them `typeApplied`, `typeParameters`,
+  `typeArguments`; a compiler that has neither shape stops with an error that names the missing method;
 - `Typer.inferImplicitArg` is called by reflection (3.9 added an `ignored: Set[Symbol]` parameter);
 - `Type#derivesFrom(cls)` is not called (3.9 added a defaulted parameter; the jar failed with `NoSuchMethodError`) -
   `classSymbols.exists(_.derivesFrom(cls))` on the symbol denotation is used instead;
 - `TypeRef(prefix, sym)`/`TermRef(prefix, sym)` are not called (they fail with `Names$Designator` on later
-  compilers) - `prefix.select(sym)` is used instead.
+  compilers) - `prefix.select(sym)` or `TermRef(prefix, name, denotation)` is used instead.
 
-Any new compiler API used by the phase has to be checked on the Next-LTS and Next tiers (`quick-test-next-lts`,
-`quick-test-next`), which run the jar built at the LTS version.
+`scripts/check-cross-quotes-plugin-linkage.scala` lists every class, field and method outside of the plugin that the
+compiled plugin refers to, and looks each of them up in a given compiler's JARs, the way the JVM resolves them:
+
+```bash
+sbt --client "hearthCrossQuotes/compile"
+scala-cli run scripts/check-cross-quotes-plugin-linkage.scala -- \
+  --plugin hearth-cross-quotes/target/jvm-3/classes --scala 3.9.0 --scala 3.10.1 --scala <newest nightly>
+```
+
+References that even the baseline compiler (3.3.9, `--baseline`) does not resolve are ignored, so only what a compiler
+lacks compared to the LTS one is reported. `scripts/cross-quotes-smoke-test/run.sh <scala version> <hearth version>
+[plugin jar]` compiles a small `@CrossMacroBundle`/`@CrossMacro` macro with a raw `dotc` of any version (nightlies
+included, which build tools refuse), then code expanding it, and runs it. The scheduled workflow
+`.github/workflows/scala-3-forward-compatibility.yml` runs both against the newest Scala 3 nightly and release every
+week (and on demand), so a compiler change that breaks the plugin shows up before a release with it.
+
+Any new compiler API used by the plugin has to pass the linkage check against the Next-LTS and Next compilers and the
+newest nightly, and be tested on the Next-LTS and Next tiers (`quick-test-next-lts`, `quick-test-next`), which run the
+jar built at the LTS version.
 
 ## Tests
 

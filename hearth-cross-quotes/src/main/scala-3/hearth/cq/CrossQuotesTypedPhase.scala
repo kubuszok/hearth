@@ -3,7 +3,7 @@ package cq
 
 import dotty.tools.dotc.ast.TreeMapWithImplicits
 import dotty.tools.dotc.ast.tpd
-import dotty.tools.dotc.ast.tpd.*
+import dotty.tools.dotc.ast.tpd.{TreeOps as _, *}
 import dotty.tools.dotc.ast.untpd
 import dotty.tools.dotc.core.Annotations.{ConcreteAnnotation, ConcreteBodyAnnotation}
 import dotty.tools.dotc.core.Constants.Constant
@@ -22,6 +22,7 @@ import dotty.tools.dotc.typer.Implicits.SearchFailureType
 import dotty.tools.dotc.typer.Typer
 import dotty.tools.dotc.util.SourcePosition
 import dotty.tools.dotc.util.Spans.Span
+import hearth.cq.CompilerApi.*
 import java.io.File as JFile
 import scala.jdk.OptionConverters.*
 
@@ -275,7 +276,7 @@ final private class CrossQuotesTypedTreeMap(
 
   private def rewriteQuote(app: Tree, fn: Tree, body: Tree)(using Context): Tree = {
     val commons = commonsOf(fn, app)
-    val definedInBody = body.filterSubTrees(_.isDef).map(_.symbol).toSet
+    val definedInBody = body.subTreesWhere(_.isDef).map(_.symbol).toSet
     val outerDefinitions = quotedDefinitions
     val outerTagged = enclosingTagged
     val freeTypes = collectFreeTypes(List(body), Nil, outerDefinitions ++ definedInBody)
@@ -295,7 +296,7 @@ final private class CrossQuotesTypedTreeMap(
     // the quote unpickler then cannot read back as a path.
     val quotedType = newBody.tpe.widen
     withTagsAndQuotes(commons, freeTypes, app.span) { quotes =>
-      untpd.Quote(newBody, Nil).withBodyType(quotedType).select(nme.apply).appliedTo(quotes).cast(app.tpe)
+      untpd.Quote(newBody, Nil).withBodyType(quotedType).selectName(nme.apply).applyTo(quotes).castTo(app.tpe)
     }
   }
 
@@ -307,7 +308,7 @@ final private class CrossQuotesTypedTreeMap(
       Context
   ): Tree = {
     val commons = enclosingMacroCommons
-    val definedInBodies = bodies.flatMap(_.filterSubTrees(_.isDef).map(_.symbol)).toSet
+    val definedInBodies = bodies.flatMap(_.subTreesWhere(_.isDef).map(_.symbol)).toSet
     val outerDefinitions = quotedDefinitions
     val outerTagged = enclosingTagged
     val freeConstructors =
@@ -316,7 +317,7 @@ final private class CrossQuotesTypedTreeMap(
         collectFreeTypes(bodies, types, outerDefinitions ++ definedInBodies).filter { tpe =>
           // With the given that the untyped rewriting makes from a `Type.Ctor2[AnyK2]`, Staging keeps the label class
           // in the quote instead of the constructor, so a label always gets a given of its own (an inner one, so it wins).
-          tpe.typeSymbol.isConstructorLabel || (tpe.typeParams.nonEmpty && !hasQuotedTypeGiven(tpe, app.span))
+          tpe.typeSymbol.isConstructorLabel || (tpe.typeParameters.nonEmpty && !hasQuotedTypeGiven(tpe, app.span))
         }
     quotedDefinitions = outerDefinitions ++ definedInBodies
     enclosingTagged = outerTagged ++ freeConstructors
@@ -337,7 +338,7 @@ final private class CrossQuotesTypedTreeMap(
 
   // Without a given, the implicit search synthesizes a `scala.quoted.Type.of[T]`, which Staging then cannot heal.
   private def hasQuotedTypeGiven(tpe: Type, span: Span)(using Context): Boolean =
-    summonEvidence(defn.QuotedTypeClass.typeRef.appliedTo(tpe), span).exists {
+    summonEvidence(defn.QuotedTypeClass.typeRef.typeApplied(tpe), span).exists {
       case Apply(TypeApply(fn, _), _) => fn.symbol != defn.QuotedTypeModule_of
       case _                          => true
     }
@@ -356,7 +357,7 @@ final private class CrossQuotesTypedTreeMap(
       super.transform(app)
     } else {
       val commons = commonsOf(fn, app)
-      val quotedExpr = defn.QuotedExprClass.typeRef.appliedTo(tpe)
+      val quotedExpr = defn.QuotedExprClass.typeRef.typeApplied(tpe)
       val closureType =
         ContextualMethodType(List(termName("quotes")))(_ => List(defn.QuotesClass.typeRef), _ => quotedExpr)
       val closure = Lambda(
@@ -373,10 +374,10 @@ final private class CrossQuotesTypedTreeMap(
               spliceQuotes = outerSpliceQuotes
             }
           crossQuotes(commons)
-            .select(termName("nestedCtx"))
-            .appliedToType(quotedExpr)
-            .appliedTo(ref(quotes))
-            .appliedTo(newExpr.cast(quotedExpr))
+            .selectName(termName("nestedCtx"))
+            .applyToTypes(quotedExpr)
+            .applyTo(ref(quotes))
+            .applyTo(newExpr.castTo(quotedExpr))
         }
       )
       tpd.Splice(closure, tpe).withSpan(app.span)
@@ -386,7 +387,7 @@ final private class CrossQuotesTypedTreeMap(
     val commons = commonsOf(fn, app)
     val freeTypes = collectFreeTypes(Nil, List(tpe), quotedDefinitions)
     withTagsAndQuotes(commons, freeTypes, app.span) { quotes =>
-      quotedTypeOf(tpe, quotes).cast(app.tpe)
+      quotedTypeOf(tpe, quotes).castTo(app.tpe)
     }
   }
 
@@ -424,21 +425,22 @@ final private class CrossQuotesTypedTreeMap(
     val freeTypes = collectFreeTypes(Nil, implTargs, quotedDefinitions)
     withTagsAndQuotes(commons, freeTypes, app.span) { quotes =>
       val constructor = implType.typeSymbol.primaryConstructor
-      val newImpl = New(implType).select(implType.select(constructor).asInstanceOf[TermRef]).appliedToTypes(implTargs)
+      val newImpl =
+        New(implType).selectType(implType.select(constructor).asInstanceOf[TermRef]).applyToTypes(implTargs*)
       // The `Impl` takes `scala.quoted.Type` evidences of all its type arguments (in a `using` clause after `()`).
       def applyEvidences(fun: Tree): Tree = fun.tpe.widen match {
         case mt: MethodType =>
-          applyEvidences(fun.appliedToArgs(mt.paramInfos.map { paramType =>
-            paramType.baseType(defn.QuotedTypeClass).argInfos match {
+          applyEvidences(fun.applyTo(mt.paramInfos.map { paramType =>
+            paramType.baseType(defn.QuotedTypeClass).typeArguments match {
               case List(evidenceOf) => quotedTypeOf(evidenceOf, quotes)
               case _                =>
                 report.error(s"Unexpected parameter of ${implType.show}: ${paramType.show}", app.srcPos)
                 EmptyTree
             }
-          }))
+          }*))
         case _ => fun
       }
-      applyEvidences(newImpl).cast(app.tpe)
+      applyEvidences(newImpl).castTo(app.tpe)
     }
   }
 
@@ -464,7 +466,7 @@ final private class CrossQuotesTypedTreeMap(
           fail(
             s"$shown has no type arguments, while by convention the constructor is the last type argument of a Type.Ctor"
           )
-        case Some(hkt) if hkt.typeParams.isEmpty =>
+        case Some(hkt) if hkt.typeParameters.isEmpty =>
           fail(
             s"the last type argument of $shown (${hkt.show}) is not a type constructor, while by convention the constructor is the last type argument of a Type.Ctor"
           )
@@ -483,7 +485,7 @@ final private class CrossQuotesTypedTreeMap(
           withTagsAndQuotes(commons, freeTypes, app.span) { quotes =>
             fn match {
               case Select(ofModule, _) =>
-                ofModule.select(termName("fromQuoted")).appliedToType(evidence).appliedTo(quotedTypeOf(hkt, quotes))
+                ofModule.selectName(termName("fromQuoted")).applyToTypes(evidence).applyTo(quotedTypeOf(hkt, quotes))
               case _ =>
                 report.error(s"Type.Ctor.Of[$shown]: unexpected tree of the implicit: ${fn.show}", app.srcPos)
                 EmptyTree
@@ -522,7 +524,7 @@ final private class CrossQuotesTypedTreeMap(
     ref(commons.select(termName("CrossQuotes")).asInstanceOf[TermRef])
 
   private def quotedTypeOf(tpe: Type, quotes: Tree)(using Context): Tree =
-    ref(defn.QuotedTypeModule_of.termRef).appliedToType(tpe).appliedTo(quotes)
+    ref(defn.QuotedTypeModule_of.termRef).applyToTypes(tpe).applyTo(quotes)
 
   /** Wraps `build` in a block that defines the `scala.quoted.Type` givens Staging needs to heal `freeTypes`, and the
     * `Quotes` to quote with (the enclosing splice's own, or the current Cross-Quotes context).
@@ -544,7 +546,7 @@ final private class CrossQuotesTypedTreeMap(
             defn.QuotesClass.typeRef,
             coord = span
           )
-          val value = crossQuotes(commons).select(termName("ctx")).appliedToType(defn.QuotesClass.typeRef)
+          val value = crossQuotes(commons).selectName(termName("ctx")).applyToTypes(defn.QuotesClass.typeRef)
           (List(ValDef(quotes.asTerm, value)), ref(quotes))
       }
       val result = build(quotesRef)
@@ -586,7 +588,7 @@ final private class CrossQuotesTypedTreeMap(
       else {
         referencedTypeImplicits ++= visible
         visible.foreach(exemptFromUnusedWarnings)
-        List(ref(stubs.ignore).appliedTo(repeated(visible.map(ref(_)), TypeTree(defn.AnyType))))
+        List(ref(stubs.ignore).applyTo(repeated(visible.map(ref(_)), TypeTree(defn.AnyType))))
       }
     }
 
@@ -674,18 +676,18 @@ final private class CrossQuotesTypedTreeMap(
 
   /** `given casted$T: scala.quoted.Type[T] = <Hearth evidence of T>`, if there is one in the implicit scope. */
   private def typeTag(commons: Type, tpe: Type, span: Span)(using Context): Option[Tree] = {
-    val quotedType = defn.QuotedTypeClass.typeRef.appliedTo(tpe)
+    val quotedType = defn.QuotedTypeClass.typeRef.typeApplied(tpe)
     val typeModule = commons.select(termName("Type"))
-    val hkParams = tpe.typeParams
+    val hkParams = tpe.typeParameters
     val (evidenceType, isHigherKinded) =
-      if hkParams.isEmpty then (commons.select(typeName("Type")).appliedTo(tpe), false)
-      else if hkParams.size <= 22 && hkParams.forall(_.paramInfo.hiBound.typeParams.isEmpty) then (
-        typeModule.select(typeName(s"Ctor${hkParams.size}")).appliedTo(tpe),
+      if hkParams.isEmpty then (commons.select(typeName("Type")).typeApplied(tpe), false)
+      else if hkParams.size <= 22 && hkParams.forall(_.paramInfo.hiBound.typeParameters.isEmpty) then (
+        typeModule.select(typeName(s"Ctor${hkParams.size}")).typeApplied(tpe),
         true
       )
-      else if hkParams.size == 1 && hkParams.head.paramInfo.hiBound.typeParams.forall(
-        _.paramInfo.hiBound.typeParams.isEmpty
-      ) then (typeModule.select(typeName("CtorK1")).appliedTo(tpe), true)
+      else if hkParams.size == 1 && hkParams.head.paramInfo.hiBound.typeParameters.forall(
+        _.paramInfo.hiBound.typeParameters.isEmpty
+      ) then (typeModule.select(typeName("CtorK1")).typeApplied(tpe), true)
       else (NoType, true)
     val evidence =
       if !isHigherKinded then summonEvidence(evidenceType, span)
@@ -696,10 +698,10 @@ final private class CrossQuotesTypedTreeMap(
       else {
         val value =
           if isHigherKinded then crossQuotes(commons)
-            .select(termName("untypedToQuotedType"))
-            .appliedTo(found.select(termName("asUntyped")))
-            .cast(quotedType)
-          else found.cast(quotedType)
+            .selectName(termName("untypedToQuotedType"))
+            .applyTo(found.selectName(termName("asUntyped")))
+            .castTo(quotedType)
+          else found.castTo(quotedType)
         val name = tpe.typeSymbol.name.show.filter(_.isLetterOrDigit)
         val tag =
           newSymbol(ctx.owner, termName(s"casted$name$$$counter"), Given | Synthetic, quotedType, coord = span)
@@ -711,9 +713,9 @@ final private class CrossQuotesTypedTreeMap(
 
   private def summonEvidence(evidenceType: Type, span: Span)(using Context): Option[Tree] = {
     // MiniPhase transforms run with `ctx.phase` set to the next phase, where implicit search is no longer allowed.
-    val found = atPhase(phase)(CrossQuotesTypedCompat.inferImplicitArg(evidenceType, span, definedImplicits))
+    val found = atPhase(phase)(CompilerApi.inferImplicitArg(evidenceType, span, definedImplicits))
     if found.tpe.isInstanceOf[SearchFailureType] then None
-    else if found.existsSubTree(t => definedImplicits.contains(t.symbol) || isForwardReference(t.symbol, span))
+    else if found.hasSubTree(t => definedImplicits.contains(t.symbol) || isForwardReference(t.symbol, span))
     then None
     else Some(found)
   }
@@ -764,21 +766,5 @@ final private class CrossQuotesTypedTreeMap(
     trees.foreach(loop)
     types.foreach(collector.traverse)
     found.toList
-  }
-}
-
-private object CrossQuotesTypedCompat {
-
-  // Scala 3.9 added an `ignored: Set[Symbol]` parameter, so a direct call compiled against 3.3 fails on later
-  // compilers - using reflection to keep one plugin jar for all of them.
-  private lazy val inferImplicitArgMethod: java.lang.reflect.Method =
-    classOf[Typer].getMethods.find(m => m.getName == "inferImplicitArg").get
-
-  def inferImplicitArg(formal: Type, span: Span, ignored: Set[Symbol])(using ctx: Context): Tree = {
-    val method = inferImplicitArgMethod
-    val args: Seq[AnyRef] =
-      if method.getParameterCount == 4 then Seq(formal, java.lang.Long.valueOf(span.coords), ignored, ctx)
-      else Seq(formal, java.lang.Long.valueOf(span.coords), ctx)
-    method.invoke(ctx.typer, args*).asInstanceOf[Tree]
   }
 }
