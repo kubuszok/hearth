@@ -135,6 +135,13 @@ final class ExprsJvmSpec extends MacroSuite {
           )
         }
 
+        test("reports the exception thrown by a Java static method") {
+          testSemiEval(java.lang.Integer.parseInt("x")) <==> Data.map(
+            "status" -> Data("failure"),
+            "errors" -> Data.list(Data("Method 'parseInt' threw: For input string: \"x\""))
+          )
+        }
+
         test("calls a Java static method with varargs of a primitive type") {
           testSemiEval(java.util.stream.IntStream.of(1, 2, 3).sum()) <==> Data.map(
             "status" -> Data("success"),
